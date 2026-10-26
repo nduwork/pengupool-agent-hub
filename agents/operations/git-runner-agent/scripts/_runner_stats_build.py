@@ -37,7 +37,7 @@ REPO_INSTANCES = {
     "agenton": ["nduworkstation-agenton"],
     "nduwork": ["nduworkstation-nduwork"],
     "pengutool": ["nduworkstation-pengutool", "nduworkstation-pengutool-2"],
-    "pengupool-agent-hub": ["nduworkstation-pengupool-agent-hub"],
+    "pengupool-agent-hub": ["nduworkstation-pengupool-agent-hub", "nduworkstation-pengupool-agent-hub-2"],
 }
 
 
