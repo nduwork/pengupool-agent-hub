@@ -4,6 +4,7 @@
 import io
 import json
 import re
+import shutil
 import os
 import subprocess
 import time
@@ -562,3 +563,51 @@ def test_excerpt_rejects_a_bad_path_or_line(repo, capsys, args):
     assert pf.main(["excerpt", *args]) == 1
     cap = capsys.readouterr()
     assert cap.err.startswith("ERROR:") and "x = 1" not in cap.out
+
+
+def test_excerpt_redacts_a_secret_split_across_lines_even_when_the_key_is_outside_the_window(repo, capsys):
+    (repo / "src" / "cfg.yml").write_text(
+        "password:\n\n  hunter2hunter2\nz: 1\n"                    # the value on a later line
+        + "a: 1\nb: 2\nc: 3\nd: 4\nAPI_TOKEN=\\\n\n  abcdef123456\ne: 5\n")  # a shell continuation
+    assert pf.main(["excerpt", "src/cfg.yml", "3", "--context", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "LINES=2-4" in out and "hunter2" not in out and "4: z: 1" in out  # numbers survive the redaction
+    assert pf.main(["excerpt", "src/cfg.yml", "11", "--context", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "LINES=10-12" in out and "abcdef123456" not in out and "12: e: 5" in out
+
+
+def test_excerpt_numbers_lines_like_grep(repo, capsys):
+    (repo / "src" / "f.py").write_text("a\x0cb\nsecond\n")  # a form feed is not a line break
+    pf.main(["excerpt", "src/f.py", "2", "--context", "1"])
+    out = capsys.readouterr().out
+    assert "LINES=1-2" in out and "2: second" in out
+
+
+def test_excerpt_strips_control_characters_but_keeps_tabs(repo, capsys):
+    (repo / "src" / "c.py").write_text("x = 1\n\tnul\x00esc\x1b[31m rlo‮ end\r\nlast\n")
+    pf.main(["excerpt", "src/c.py", "2", "--context", "1"])
+    out = capsys.readouterr().out
+    assert "2: \tnulesc[31m rlo end" in out
+    assert not any(c in out for c in ("\x00", "\x1b", "‮", "\r"))
+
+
+def test_compare_files_reads_the_first_page_and_tolerates_files_null(monkeypatch):
+    seen = []
+
+    def fake(*args, stdin=None):
+        seen.append(args)
+        return '["a.py", 1, 0, "modified"]\n'
+    monkeypatch.setattr(pf, "gh", fake)
+    assert pf.compare_files("repos/o/r/compare/abc1234...def") == [("a.py", 1, 0, "modified")]
+    assert "--paginate" not in seen[0]  # later compare pages carry `files: null`
+    jq = seen[0][seen[0].index("--jq") + 1]
+    assert ".files // []" in jq
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="jq not installed")
+def test_the_compare_jq_filter_handles_pages_without_files():
+    jq = "(.files // [])[] | [.filename, .additions, .deletions, .status] | @json"
+    pages = '{"files": [{"filename": "a.py", "additions": 1, "deletions": 0, "status": "added"}]}\n{"files": null}\n{}\n'
+    out = subprocess.run(["jq", "-r", jq], input=pages, capture_output=True, text=True)
+    assert out.returncode == 0 and out.stdout.strip() == '["a.py",1,0,"added"]'
