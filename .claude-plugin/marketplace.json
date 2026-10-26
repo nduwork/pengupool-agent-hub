@@ -89,7 +89,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/git-runner-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "277d1adc237a686614bebb001cbfee72a6e8c6d9"
       },
       "strict": false
     },

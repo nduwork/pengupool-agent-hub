@@ -24,6 +24,7 @@ REPO_OWNERS = {
     "agenton": "nduworker",
     "nduwork": "nduworker",
     "pengutool": "nduwork",
+    "pengupool-agent-hub": "nduwork",
 }
 
 # repo -> list of instance dir names (relative to INSTANCES) or absolute paths.
@@ -36,6 +37,7 @@ REPO_INSTANCES = {
     "agenton": ["nduworkstation-agenton"],
     "nduwork": ["nduworkstation-nduwork"],
     "pengutool": ["nduworkstation-pengutool", "nduworkstation-pengutool-2"],
+    "pengupool-agent-hub": ["nduworkstation-pengupool-agent-hub", "nduworkstation-pengupool-agent-hub-2"],
 }
 
 
