@@ -19,7 +19,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/apps/ios-app-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -36,7 +36,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/research/research-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -52,7 +52,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/git-ci-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -71,7 +71,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/pr-review-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -89,7 +89,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/git-runner-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -105,7 +105,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/apps/frontend-ui-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -124,7 +124,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/team/team-hub-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -144,7 +144,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/dev-workflow-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -162,7 +162,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/api-design-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -180,7 +180,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/security-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -199,7 +199,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/ops-readiness-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -218,7 +218,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/research/data-analysis-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     },
@@ -237,7 +237,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/research/bioinfo-agent",
         "ref": "main",
-        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
       },
       "strict": false
     }
