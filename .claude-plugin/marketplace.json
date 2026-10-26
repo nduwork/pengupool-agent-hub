@@ -73,7 +73,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/pr-review-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "98b25bef22574135d51fda787aeeb2ea36520341"
       },
       "strict": false
     },
