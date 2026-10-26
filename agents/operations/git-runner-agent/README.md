@@ -259,8 +259,9 @@ All runners run locally as launchd KeepAlive services (`git_runners.sh start/sta
 | `nduworker/agenton` | `nduworkstation-agenton` (~/actions-runners/instances/) | 1 | `self-hosted, macOS, ARM64, agenton` | `./setup_runners.sh` (repo-scoped) | online; CI and TestFlight |
 | `nduworker/nduwork` | `nduworkstation-nduwork` (`~/actions-runners/instances/nduworkstation-nduwork`) | 1 | `self-hosted, macOS, ARM64, nduwork` | `svc.sh` single-instance | online; `OLLAMA_MODEL=qwen3.8:27b` var |
 | `nduwork/pengutool` | `nduworkstation-pengutool`, `-2` (~/actions-runners/instances/) | 2 | `self-hosted, macOS, ARM64` | `./setup_runners.sh` (repo-scoped) | online; note: owned by the **`nduwork` org** and **public** |
+| `nduwork/pengupool-agent-hub` | `nduworkstation-pengupool-agent-hub` (~/actions-runners/instances/) | 1 | `self-hosted, macOS, ARM64` | `./setup_runners.sh` (repo-scoped) | online; private, `nduwork` org; `check.yml` runs on it |
 
-**Total: 18 self-hosted runners, all online.**
+**Total: 19 self-hosted runners, all online.**
 
 > Most repos live under the personal user account `nduworker`; `pengutool` is under the **`nduwork` Organization** and is a **public** repo (unlike the rest). Idle runners consume ~no resources (only a keep-alive listener process), so keeping many instances is fine.
 
