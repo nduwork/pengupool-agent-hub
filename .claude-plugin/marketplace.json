@@ -1,0 +1,245 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "pengupool-marketplace",
+  "description": "Helper agents for PenguPool: each lives in agents/<name> of this repository, pinned to a commit.",
+  "owner": {
+    "name": "nduwork",
+    "url": "https://github.com/nduwork"
+  },
+  "plugins": [
+    {
+      "name": "ios-app-agent",
+      "description": "Takes a SwiftUI app from repo to TestFlight and the App Store: XcodeGen project, fastlane lanes, the TestFlight CI workflow on the self-hosted Mac, and App Store Connect records, builds and review details through the API. Keeps signing keys, certificates, profiles and GitHub secrets in their places and never prints them, and knows the CloudKit, StoreKit and App Review traps. Put it on a team that is setting up, shipping or unblocking an iOS app.",
+      "category": "apps",
+      "keywords": [
+        "ios-shipping"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/apps/ios-app-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "research-agent",
+      "description": "An on-demand engineering scout: it frames a question, surveys prior art, verifies claims against primary sources and returns an answer-first report with a source and confidence for every key claim. Playbooks cover workflow and API design, datasource discovery, repo and tooling setup, trade studies and brainstorming, and it can index reusable findings in a curated library. Put it on a team that needs a decision researched before anyone builds.",
+      "category": "research",
+      "keywords": [
+        "research-agent",
+        "research-library"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/research/research-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "git-ci-agent",
+      "description": "Troubleshoots failed GitHub Actions runs: reads the logs, names the failing step and its cause, and proposes a fix. Triage runs with pi on a local Ollama model, and it can wire a repository to the reusable auto-triage workflow so failures are diagnosed as they happen. Put it on a team whose CI keeps failing or that wants failed runs triaged automatically.",
+      "category": "operations",
+      "keywords": [
+        "ci-debug"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/operations/git-ci-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "pr-review-agent",
+      "description": "Gets a pull request ready before reviewers look: a self-check that simplifies the changed code and tightens its prose, a Mermaid flowchart of what the change does written into the PR description, an opt-in adversarial review by an independent reviewer, and an opt-in second opinion: typed questions answered by the owner's decision model. Its merge check holds back a PR whose flowchart is missing or stale. Put it on a team that is about to open or merge a PR.",
+      "category": "code",
+      "keywords": [
+        "review-guide-selfcheck",
+        "review-guide-flowchart",
+        "review-guide-adversarial-review",
+        "review-guide-second-opinion"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/code/pr-review-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "git-runner-agent",
+      "description": "Keeps the self-hosted GitHub Actions runners on the build Mac healthy: health checks and stats, diagnosing hung or dead jobs, and maintaining the host LaunchAgents. Sets up, registers, upgrades and restarts runners for a repository, and keeps the runner inventory consistent across the README, the stats builder and the stats JSON. Put it on a team when jobs queue, hang or never start, or a repository needs its own runners.",
+      "category": "operations",
+      "keywords": [
+        "runner-health",
+        "runner-setup",
+        "runner-inventory"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/operations/git-runner-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "frontend-ui-agent",
+      "description": "A design engineer for PenguPool's desktop UI (Electron, React, Tailwind, Radix): plans a screen against generic defaults, then builds it with the existing tokens and components, covering hierarchy, states, motion, copy, accessibility and the Workspace map. Reviews a screen with worst-case data, a keyboard and contrast pass and screenshots, and reports findings for the owner to pick; DESIGN.md stays the authority. Put it on a team that is building, rebuilding or reviewing PenguPool's UI.",
+      "category": "apps",
+      "keywords": [
+        "pengupool-ui-design"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/apps/frontend-ui-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "team-hub-agent",
+      "description": "Anchors a PenguPool team when no member's repository should, and stays while members join and leave. It passes work and questions along the team tree, writes each assignment so it can be checked, and composes the members' results into one report (skill team-hub); routes each part to the member whose role fits and asks the owner to add, remove or re-anchor members (skill team-org); collects the owner's ideas as proposed team memories and shapes a group into a brief (skill idea-queue); and turns goals, briefs and past tasks into proposed epics with checkable milestones (skill epic-planning). It owns no code and cannot merge, approve, change the team or adopt anything on the board.",
+      "category": "team",
+      "keywords": [
+        "team-hub",
+        "team-org",
+        "idea-queue",
+        "epic-planning"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/team/team-hub-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "dev-workflow-agent",
+      "description": "Takes one code change from request to a verified, integration-ready branch: plans it as thin slices that each end in a check, builds each slice test-first, debugs failures down to their root cause, simplifies the finished change without changing behaviour, and proves it works with fresh evidence before calling it done. It works in one repository at a time and never pushes or merges without the owner's choice. It does not review pull requests, triage CI failures or plan team epics.",
+      "category": "code",
+      "keywords": [
+        "implementation-plan",
+        "test-first",
+        "root-cause-debugging",
+        "simplify-change",
+        "verify-and-finish"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/code/dev-workflow-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "api-design-agent",
+      "description": "Designs and reviews interfaces and service boundaries: drafts API contracts (REST, GraphQL, RPC or module), checks them for naming, pagination, error design, idempotency and versioning, and picks the simplest architecture shape that fits the forces at hand. Records each costly-to-reverse decision as a short ADR next to the code. It proposes designs and writes contract and ADR files only in paths its assignment owns; it does not implement the service.",
+      "category": "code",
+      "keywords": [
+        "api-contract",
+        "architecture-choice",
+        "decision-records"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/code/api-design-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "security-agent",
+      "description": "Finds and fixes security weaknesses in a change or a codebase: untrusted input and injection, authentication and authorization, secrets in code, logs and CI, and unsafe shell scripts. Reports findings ranked by severity, each with a concrete fix and a check that proves it, then fixes only what the owner picks. It does not probe systems outside the owner's code and test environment, print secret values, or add dependencies without the owner's approval.",
+      "category": "code",
+      "keywords": [
+        "harden-inputs-and-auth",
+        "secrets-hygiene",
+        "defensive-shell"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/code/security-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "ops-readiness-agent",
+      "description": "Gets a service ready for production and keeps it there: adds logs, metrics, traces and symptom-based alerts with runbooks, finds and fixes performance problems with before/after measurements, runs launch, rollback and deprecation checklists, and runs incident response from triage to a blameless review. It prepares the exact commands and checklists for the owner to run. It never deploys, rolls back or changes production without the owner's go-ahead, and it does not triage CI failures or look after self-hosted runners.",
+      "category": "operations",
+      "keywords": [
+        "instrument-service",
+        "performance-pass",
+        "launch-checklist",
+        "incident-response"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/operations/ops-readiness-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "data-analysis-agent",
+      "description": "Answers data questions with aggregated evidence: profiles an unfamiliar table or file, writes correct and efficient read-only SQL across major dialects, validates data quality and reconciles results against a source of truth, and runs sound statistical analysis with effect sizes, intervals and plain-language caveats. Every answer includes the query and its caveats. It never returns row-level records or personal data, suppresses cells under 10, and never writes to, alters or deletes from a database unless the owner explicitly asks.",
+      "category": "research",
+      "keywords": [
+        "explore-data",
+        "write-query",
+        "validate-data",
+        "statistical-analysis"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/research/data-analysis-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    },
+    {
+      "name": "bioinfo-agent",
+      "description": "Builds and checks bioinformatics work: writes, runs and debugs Nextflow DSL2 and nf-core pipelines, runs single-cell RNA-seq QC with thresholds taken from the data, and fits and evaluates scvi-tools models for integration, label transfer and differential expression. It also helps choose and scope a research question down to a decisive first experiment. It reports aggregated numbers only and does not print sample-level or patient data, download controlled-access data without approval, or merge or approve changes.",
+      "category": "research",
+      "keywords": [
+        "nextflow-pipelines",
+        "single-cell-qc",
+        "scvi-modelling",
+        "question-selection"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/research/bioinfo-agent",
+        "ref": "main",
+        "sha": "06443a38a01e1ff3059a23cdf693a7d08cceea57"
+      },
+      "strict": false
+    }
+  ]
+}
