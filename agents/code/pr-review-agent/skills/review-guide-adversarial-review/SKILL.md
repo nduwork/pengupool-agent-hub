@@ -1,6 +1,6 @@
 ---
 name: review-guide-adversarial-review
-description: Use when a repo has opted in to the adversarial review (`adversarial_review` on) and the managed review (`preflight.py nudge`) or the user asks for it, or when asked to challenge a change or a PR. Gets an independent reviewer with no stake in the change to attack its approach, design choices and assumptions, returns that reviewer's findings unedited, and leaves the fixes to the author.
+description: Use when the peer-review skill calls for a second, adversarial view of a risky PR, when a repo has opted in (`adversarial_review` on), or when asked to challenge a change or a PR. Gets an independent reviewer with no stake in the change to attack its approach, design choices and assumptions, returns that reviewer's findings unedited, and leaves the fixes to the author. Read-only.
 triggers:
   - adversarial review
   - challenge this PR
@@ -10,24 +10,21 @@ triggers:
 
 # Adversarial review
 
-The first step of the managed review when a repo opts in: an independent reviewer challenges the
-change before the self-check and the flowchart. It attacks the approach, the design choices and the
-assumptions, not only implementation defects.
+An option the `peer-review` skill uses for risky PRs (security and auth, locks and shared state,
+persistence and migrations, release/update/CI, external interfaces): an independent reviewer
+challenges the change. It attacks the approach, the design choices and the assumptions, not only
+implementation defects.
 
-Run it before the PR is opened when the branch is already pushed: the fixes it prompts then land in
-the push that the PR's first CI run sees.
-
-This skill gets the review and returns it. It fixes nothing: the author addresses the findings
-before the self-check and flowchart steps.
+This skill gets the review and returns it. It fixes nothing and writes nothing to the PR.
 
 ## 1. Check it is on
 
-Read `.github/review-guide.yml`. The step runs only with `adversarial_review: true` (the old name
-`codex_review` still works). When it is off, say so and continue the managed review.
+Read `.github/review-guide.yml`. The step runs when `adversarial_review: true` or when the owner or the peer-review skill asks for it on a risky PR. When it is
+off and nobody asked, say so and continue the peer review.
 
 ## 2. Scope it to the change
 
-Review the change, not the whole repository. Check out the branch at its head first.
+Review the change, not the whole repository. Use a temporary worktree at the PR head.
 
 ```bash
 git fetch origin <base>
@@ -45,8 +42,9 @@ change or seen the author's reasoning.
 
 1. **The repo's reviewer command**, when `adversarial_reviewer:` is set in
    `.github/review-guide.yml`. Replace `{base}` in it with `origin/<base>` and run it; it prints
-   its findings. `addons/` holds ready-made reviewer commands.
-2. **A sub-agent with a fresh context**, if your agent can start one. Give it the brief below, the
+   its findings.
+2. **A read-only sub-agent with a fresh context**, if your agent can start one, on the cheap model the
+   user's `preflight.py execution` names. Give it the brief below, the
    diff scope and the file list, and nothing about why the change was made.
 3. **A second model or agent the owner names**, through whatever command they give you.
 4. **Yourself, in a fresh pass**, only when none of the above is available. Say so in the report:
@@ -72,9 +70,9 @@ Give the reviewer this, in its own words if needed:
 
 ## 5. Report and address
 
-Return the reviewer's findings unedited, with which reviewer produced them. Then address each one in
-the working tree, or say why it does not apply. When the approach itself changes, run this review
-again before moving on; otherwise continue with the `review-guide-selfcheck` step.
+Return the reviewer's findings unedited, with which reviewer produced them. The peer review then
+checks each one the way it checks its own: reproduce or prove it, try to disprove it, tag it new or
+pre-existing. The author fixes; this skill never does.
 
 ## Safety
 

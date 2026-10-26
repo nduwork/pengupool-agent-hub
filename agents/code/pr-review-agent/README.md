@@ -1,53 +1,50 @@
 # review-guide
 
-Gets a pull request ready before reviewers look. One stdlib-only script, `scripts/preflight.py`,
-does the filtering and the GitHub plumbing, and four skills drive it, so any agent that can run a
-command can use it. The helper's own guide is `AGENTS.md`.
+A read-only peer review of a pull request. One stdlib-only script, `scripts/preflight.py`, does the
+filtering and the GitHub reads, and the skills drive it, so any agent that can run a command can
+use it. The helper's own guide is `AGENTS.md`.
 
 **What it does**
 
-- The review is **manual**. `python3 scripts/preflight.py nudge [pr]` prints what to run for that PR
-  (or the current branch). Nothing fires on its own.
-- The order is fixed: fix every finding first and add the flowchart **last**, once the head is
-  final, so the diagram describes the head that is reviewed and merged. With no PR yet, the
-  findings are fixed before the PR is opened.
-- **`review-guide-adversarial-review`** (opt-in, `adversarial_review: true`) gets an independent
-  reviewer to attack the change's approach, design and assumptions first: the repo's reviewer
-  command, a fresh-context sub-agent if your agent can start one, or another model the owner names.
-- **`review-guide-selfcheck`** is the author's own cleanup pass: a simplification pass on the changed
-  code plus the unslop rules on prose. It edits only the working tree.
-- **`review-guide-flowchart`** authors a Mermaid flowchart of what a change *does* into the PR
-  description, inside an owned section. The human-written description stays untouched, and the
-  diff it diagrams is secret- and PII-filtered first.
-- **`review-guide-second-opinion`** is an opt-in advisory pass over a filtered summary of the change.
-  It flags; it never gates.
-- `preflight.py merge-guard --command "gh pr merge <pr>"` exits 1 when the PR's flowchart is missing
-  or stale, so a merge can wait for the review.
-
-## Optional add-ons for one agent
-
-These use features only one agent has. The core review works without them.
-
-| Add-on | What it adds | Where |
-| --- | --- | --- |
-| Codex as the reviewer | Makes the Codex CLI the adversarial reviewer (`adversarial_reviewer:`) | `addons/codex/` (see its README) |
-| pi command and merge guard | A `/review-guide` command and an automatic merge guard inside pi | `addons/pi/` (see its README) |
+- **`peer-review`** is the primary mode. It pins base and head, traces every reader of the state the
+  change writes, checks the PR description's claims against the code, runs the documented checks,
+  reproduces each blocker (or proves it statically and says so), and tries to disprove it before
+  reporting. Findings are tagged new or pre-existing. The outcome ("no blocking findings" or "N
+  blocking findings") is separate from severity and never says "merge-ready"; CI is reported
+  separately. Re-review covers only the delta, in at most 3 rounds. It never edits, comments,
+  approves, merges or pushes.
+- The main workflow is one file; the optional steps are separate skills loaded only when the
+  scenario applies: `peer-review-subagents`, `peer-review-rereview`, `peer-review-multi-pr`.
+- **`review-guide-flowchart`** (optional, author-side) authors a Mermaid flowchart of what a change
+  does into an owned section of the PR description; the diff it diagrams is secret- and PII-filtered
+  first. It writes to the PR, so the peer review never loads it. `preflight.py check <pr>` says
+  whether the section is current.
+- **`review-guide-adversarial-review`** is an option the peer review calls for a risky PR: an
+  independent reviewer attacks the approach and the assumptions.
+- Nothing fires on its own: the review runs when asked.
+- **Execution is the user's choice**: `REVIEW_GUIDE_EXECUTION=own | subagents[:N]` (default 3
+  cheap read-only subagents) and `REVIEW_GUIDE_MODEL` (default: the cheapest capable model).
+  `preflight.py execution` prints the result. Subagents get only the filtered input.
+- **`regression-cases.md`** lists three real bugs (#70, #74, #75) and clean PRs to replay by hand
+  after the skill changes.
 
 ## Layout
 
 ```
 pr-review-agent/
 ├── AGENTS.md             # the helper's guide
+├── regression-cases.md   # replayed by hand
 ├── skills/
-│   ├── review-guide-selfcheck/     SKILL.md + references/unslop.md (vendored MIT)
-│   ├── review-guide-flowchart/     SKILL.md + references/graph-format.md
-│   ├── review-guide-second-opinion/  SKILL.md + references/review-pack.v2.json
-│   └── review-guide-adversarial-review/  SKILL.md (opt-in)
+│   ├── peer-review/            SKILL.md: the whole main workflow
+│   ├── peer-review-subagents/  SKILL.md: split work, filtered input, verifier (load when subagents)
+│   ├── peer-review-rereview/   SKILL.md: delta-only, 3 rounds (load on new commits)
+│   ├── peer-review-multi-pr/   SKILL.md: trial merge (load when several PRs are open)
+│   ├── review-guide-flowchart/ SKILL.md + references/graph-format.md (optional, author-side)
+│   └── review-guide-adversarial-review/  SKILL.md (option for risky PRs)
 ├── scripts/
-│   └── preflight.py      # stdlib-only Python: config, excludes, redaction, GitHub, Mermaid
+│   └── preflight.py      # stdlib-only Python: config, excludes, redaction, GitHub reads
 ├── tests/
 │   └── test_preflight.py # pytest
-└── addons/               # optional: addons/pi (command + merge guard), addons/codex (reviewer)
 ```
 
 Skills reference the script relative to themselves (`../../scripts/preflight.py`).
@@ -58,91 +55,57 @@ In the repo you're preparing a PR for, an optional `.github/review-guide.yml`:
 
 ```yaml
 enabled: true        # false turns review-guide off for this repo
-self_check: true     # false turns off only the self-check
 adversarial_review: false  # opt in to the independent adversarial review step
 adversarial_reviewer: ""   # optional reviewer command; {base} becomes origin/<base>
-second_opinion: off  # on | off: ask the owner's decision model (pengupool decide)
-merge_guard: true    # false turns off the pre-merge flowchart check (preflight.py merge-guard)
-direction: LR        # or TD
-max_nodes: 25        # capped at 40
+direction: LR        # flowchart direction, or TD
+max_nodes: 25        # flowchart size, capped at 40
 exclude:             # added to the built-in secret/data excludes
   - "generated/"
   - "tests/fixtures/"
 ```
 
-Set `REVIEW_GUIDE_DISABLE=1` to turn it off everywhere, or `enabled: false` per repo. Nothing blocks
-a push. The one deliberate check is `preflight.py merge-guard`: it exits 1 for a `gh pr merge` whose
-PR has no current flowchart, and `merge_guard: false` disables it.
+Set `REVIEW_GUIDE_DISABLE=1` to turn it off everywhere, or `enabled: false` per repo. The peer
+review writes nothing to a PR and nothing here blocks a push or a merge. The keys of the retired
+self-check, merge guard and second-opinion steps (`self_check`, `merge_guard`, `second_opinion`) are
+ignored.
 
-## Probing the flowchart state
+## Retired steps
 
-Run this to check whether a PR's flowchart section is already current before re-diagramming it:
-
-```bash
-python3 scripts/preflight.py check <pr-number-or-url>
-```
-
-It prints `STATE=CURRENT` and the recorded `SHA` when the section's marker matches the PR head.
-Otherwise it prints `STATE=STALE`, the head SHA, and the marker SHA (or `none`), when the section
-is missing or out of date. It uses the same marker-versus-head rule as `prepare` and the merge
-guard.
-
-## Second opinion (opt-in, advisory)
-
-`second_opinion: on` sends a filtered summary of the change, with a fixed pack of typed questions,
-to the owner's decision model: the one PenguPool uses for triage, through `pengupool decide`. The
-summary goes wherever that model runs, and the output names the provider and model that answered and
-whether it is calibrated. With no decision model set, or outside PenguPool without `--cli`, the step
-says so and skips. The answers are flags to look at: nothing here blocks a merge or approves a
-change. The questions and thresholds are data in
-`skills/review-guide-second-opinion/references/review-pack.v2.json`. The old values `hosted` and
-`local` still mean on, with a warning.
+The self-check, the second opinion and the flowchart merge guard left this helper. The self-check's
+simplification pass is `simplify-change` in dev-workflow-agent; the unslop prose pass and the second
+opinion (which sent the change to an external model) were removed. The flowchart stays, as an
+optional author-side skill.
 
 ## Maintaining this package
 
 ### Naming
 
-User-facing names must stay `review-guide`: the marker tags in PR descriptions are
-`<!-- review-guide:start sha=… -->` / `<!-- review-guide:end -->`, the per-repo config is
-`.github/review-guide.yml`, and the opt-out env var is `REVIEW_GUIDE_DISABLE=1`. Don't reintroduce
-`pr-preflight` / `pr-flow` tokens in user-facing strings.
+User-facing names stay `review-guide`: the per-repo config is `.github/review-guide.yml`, the
+opt-out env var is `REVIEW_GUIDE_DISABLE=1`, and the execution settings are
+`REVIEW_GUIDE_EXECUTION` and `REVIEW_GUIDE_MODEL`.
 
 ### Conventions
 
 - Skill frontmatter is `name` + `description` (lead with WHEN) + optional `triggers`. Directory
   name matches `name:`.
 - Skills reference the bundled script relative to themselves: from `skills/<skill>/SKILL.md` the
-  script is `../../scripts/preflight.py` — which `preflight.py`'s docstring calls "the plugin root,
-  two directories above this file".
-- `references/unslop.md` is vendored MIT from the pstack plugin (see `references/unslop.LICENSE`).
-  Keep the license beside it; a test pins its SHA-256. To update it, fetch
-  `pstack/skills/unslop/SKILL.md` from `cursor/plugins`, review the diff, and update the SHA-256
-  and commit in `tests/test_preflight.py` and the skill's Credits.
-- The second-opinion pack (`skills/review-guide-second-opinion/references/review-pack.v2.json`)
-  is data, and a recorded measurement is only valid for the pack version and the model that
-  produced it. The per-repo `second_opinion` key is `off` (default) or `on`. The step reaches the
-  model only through `pengupool decide`: `$PENGUPOOL_CLI` in a PenguPool session, `--cli` outside
-  one, never a bare `pengupool` from `PATH`. Its limits (32 KiB state, 12 questions) are checked
-  before the call.
+  script is `../../scripts/preflight.py`.
+- Change `peer-review` and replay `regression-cases.md` by hand before the PR.
 
 ### Checks
 
 ```bash
-python3 -m pytest tests -q          # preflight.py + the pinned unslop copy
+python3 -m pytest tests -q          # preflight.py
 ```
-
-The pi add-on has its own checks in `addons/pi/README.md`.
 
 ### Gotchas
 
 - **`preflight.py` runs under `python3` and is stdlib-only.** Callers pass arguments, never a shell
   string, so paths never go through a shell. Keep it that way.
-- **Never commit secrets, credentials, or PII.** The script redacts secret/PII-shaped values and
-  rejects them in labels by design; don't bypass the filter.
-- **Never let the second opinion gate.** `cmd_second_opinion` returns 0 on every path — no decision
-  model, bad state, failed call — and is not reachable from `merge-guard`.
+- **Never commit secrets, credentials, or PII.** The script redacts secret/PII-shaped values by
+  design; don't bypass the filter, and don't hand a subagent anything it did not print.
+- **Only `apply` writes** (the flowchart skill, over stdin to the PR body). The peer review never calls it.
 
 ## License
 
-MIT. `references/unslop.md` is vendored unchanged from the pstack plugin (MIT); see
-`references/unslop.LICENSE`.
+MIT.

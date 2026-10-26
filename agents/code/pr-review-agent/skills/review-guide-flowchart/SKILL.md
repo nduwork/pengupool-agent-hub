@@ -1,6 +1,6 @@
 ---
 name: review-guide-flowchart
-description: Use when asked to add or refresh a PR's flowchart (the managed review, `preflight.py nudge`, asks for it), or when someone opens a PR and wants the diagram. Authors a Mermaid flowchart of what the change does from the secret-filtered diff and writes it into an owned section of the PR description. The human-written text stays unchanged.
+description: Use when asked to add or refresh a PR's flowchart, or when someone opens a PR and wants the diagram. Optional and author-side; the peer review never loads it. Authors a Mermaid flowchart of what the change does from the secret-filtered diff and writes it into an owned section of the PR description. The human-written text stays unchanged.
 triggers:
   - pr flowchart
   - pr diagram
@@ -14,9 +14,9 @@ Keep a Mermaid flowchart of *what the change does* in the PR description. GitHub
 ```` ```mermaid ```` natively. Nothing leaves the machine except the PR-description update to GitHub (`gh api` PATCH):
 no hosted renderers, no uploads, no `npx`.
 
-This is the **last** step of the managed review, after the self-check (and the optional adversarial review) have fixed
-the change: the diagram then describes the head that gets reviewed and merged. A later fix makes it
-stale, and the merge guard blocks the merge until it is refreshed.
+Do it **last**, once the PR head is final: the diagram then describes the head that gets
+reviewed. A later push makes it stale; `preflight.py check <pr>` says so. This skill writes to the
+PR description, so it is for the PR's author, never part of a peer review.
 
 The script is `scripts/preflight.py` at the package root, two directories above this file. Call it
 `S` below.
@@ -24,7 +24,7 @@ The script is `scripts/preflight.py` at the package root, two directories above 
 ## 1. Prepare
 
 ```bash
-python3 "$S" prepare <pr-number-or-url>
+python3 "$S" prepare <pr-number-or-url> --flowchart
 ```
 
 - `SKIP: ...` means stop. Say nothing more than that one line (already current, disabled,
@@ -122,11 +122,10 @@ overwritten text in the description's edit history.
 
 ## Configuration and opt-out
 
-Optional `.github/review-guide.yml` in the repo (shared with the review-guide-selfcheck skill):
+Optional `.github/review-guide.yml` in the repo :
 
 ```yaml
 enabled: true        # false turns review-guide off for this repo
-self_check: true     # false turns off only the self-check
 direction: LR        # or TD
 max_nodes: 25        # capped at 40
 exclude:             # added to the built-in secret/data excludes (or: exclude: [a, b])

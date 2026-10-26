@@ -58,13 +58,15 @@
     },
     {
       "name": "pr-review-agent",
-      "description": "Gets a pull request ready before reviewers look: a self-check that simplifies the changed code and tightens its prose, a Mermaid flowchart of what the change does written into the PR description, an opt-in adversarial review by an independent reviewer, and an opt-in second opinion: typed questions answered by the owner's decision model. Its merge check holds back a PR whose flowchart is missing or stale. Put it on a team that is about to open or merge a PR.",
+      "description": "Peer-reviews a pull request, read-only: traces every reader of the state the change writes, checks the PR description's claims against the code, reproduces or statically proves each blocker and tries to disprove it, tags findings new or pre-existing, and reports the outcome, the findings and CI separately (never \"merge-ready\"). Re-review covers only the delta, in at most 3 rounds. The review runs on cheap read-only subagents by default, or in the reviewer's own session, as each user chooses. An opt-in adversarial review is available for risky PRs, and an optional author-side skill writes a Mermaid flowchart of the change into the PR description. Put it on a team that needs a PR reviewed before the owner merges.",
       "category": "code",
       "keywords": [
-        "review-guide-selfcheck",
+        "peer-review",
+        "peer-review-subagents",
+        "peer-review-rereview",
+        "peer-review-multi-pr",
         "review-guide-flowchart",
-        "review-guide-adversarial-review",
-        "review-guide-second-opinion"
+        "review-guide-adversarial-review"
       ],
       "source": {
         "source": "git-subdir",

@@ -48,7 +48,7 @@ group, change its `category` and move its folder in the same PR.
 | Code (`code`) | `dev-workflow-agent` | Plans a change in thin slices, builds test-first, debugs by root cause, simplifies, verifies |
 | | `api-design-agent` | Drafts and reviews API contracts and boundaries, records decisions as ADRs |
 | | `security-agent` | Hardens inputs, auth, secrets and shell scripts; ranks findings by severity |
-| | `pr-review-agent` | Gets a PR ready for review: self-check, flowchart, optional second opinions |
+| | `pr-review-agent` | Peer-reviews a PR read-only (optional adversarial review, subagents, delta re-review); optional author-side flowchart |
 | Operations (`operations`) | `git-ci-agent` | Triages a failed GitHub Actions run and proposes a fix |
 | | `git-runner-agent` | Sets up and keeps healthy the self-hosted runners |
 | | `ops-readiness-agent` | Instruments, measures, runs launch checklists and incident response |
