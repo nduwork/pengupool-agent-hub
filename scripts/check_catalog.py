@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Check .claude-plugin/marketplace.json against the skill repositories it pins.
+"""Check the helper catalog (.pengupool/catalog.json) against the repositories it pins.
+
+The catalog is a PenguPool-only file: {name?, description?, agents: [{name, repo, sha, path?, ...}]}.
+.claude-plugin/marketplace.json is kept for installs that still read it; both files must describe the
+same helpers with the same pins, and --fix rewrites a stale pin in both. A pin is stale when it is not the
+last commit that touched the helper's folder (a pull request's own changed folders are exempt: they are
+re-pinned after the squash merge).
 
 For every plugin: a unique name, a github or git-subdir source pinned to a 40-hex sha
 that exists on that repo, an AGENTS.md, and skills/<name>/SKILL.md files whose
@@ -13,15 +19,20 @@ named for its harness. Every `pengupool <command>` those files name must be one 
 (needed for private repos). Exits 1 and prints
 every problem found.
 """
+import argparse
 import base64
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
 API = "https://api.github.com"
+CATALOG = ".pengupool/catalog.json"
+MARKETPLACE = ".claude-plugin/marketplace.json"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 MAX_BODY_BYTES, MAX_BODY_LINES = 8192, 500  # PenguPool's skill checklist
 THIS_REPO = "nduwork/pengupool-agent-hub"
@@ -240,17 +251,235 @@ def check_plugin(p, seen):
     return probs
 
 
-def main(path):
-    with open(path) as f:
-        plugins = json.load(f).get("plugins", [])
-    seen, failed = set(), False
-    for p in plugins:
-        probs = check_plugin(p, seen)
-        print(("FAIL " if probs else "ok   ") + p.get("name", "?"))
-        for pr in probs:
+def plugin_to_agent(p):
+    """A marketplace.json plugin as a catalog.json agent (the mapping PenguPool documents)."""
+    src = p.get("source") or {}
+    a = {"name": p.get("name"), "description": p.get("description"), "group": p.get("category"),
+         "capabilities": p.get("keywords")}
+    if src.get("source") == "github":
+        a["repo"] = f"https://github.com/{src.get('repo', '')}.git"
+    else:
+        a["repo"], a["path"] = src.get("url"), src.get("path")
+    a["ref"], a["sha"] = src.get("ref"), src.get("sha")
+    return {k: v for k, v in a.items() if v is not None}
+
+
+def agent_to_plugin(a):
+    """A catalog.json agent as the plugin shape check_plugin reads."""
+    m = re.match(r"^https://github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?$", a.get("repo", ""))
+    if a.get("path") is None and m:
+        src = {"source": "github", "repo": m.group(1)}
+    else:
+        src = {"source": "git-subdir", "url": a.get("repo", ""), "path": a.get("path", "")}
+    src.update({k: a[k] for k in ("ref", "sha") if k in a})
+    return {"name": a.get("name"), "description": a.get("description"), "category": a.get("group"),
+            "keywords": a.get("capabilities"), "source": src}
+
+
+def catalog_problems(doc):
+    """The format PenguPool reads: {name?, description?, agents: [{name, repo, sha, ...}]}."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("agents"), list):
+        return ["catalog must be an object with an `agents` list"]
+    probs, seen = [], set()
+    for i, a in enumerate(doc["agents"]):
+        where = f"agents[{i}]"
+        if not isinstance(a, dict):
+            probs.append(f"{where}: must be an object")
+            continue
+        name = a.get("name")
+        if not isinstance(name, str) or not name.strip():
+            probs.append(f"{where}: name is required")
+            continue
+        where = f"{name}"
+        if name.lower() in seen:
+            probs.append(f"{where}: duplicate name (names are unique, case-insensitive)")
+        seen.add(name.lower())
+        if not (isinstance(a.get("repo"), str) and a["repo"].startswith("https://")):
+            probs.append(f"{where}: repo is required, a https Git URL")
+        if not (isinstance(a.get("sha"), str) and SHA.match(a["sha"])):
+            probs.append(f"{where}: sha is required, 40 hex characters (an entry without one is skipped)")
+        path = a.get("path")
+        if path is not None and (not isinstance(path, str) or path.startswith("/")
+                                 or {".", ".."} & set(path.split("/"))):
+            probs.append(f"{where}: path must be a folder inside the repo, with no '.' or '..'")
+        caps = a.get("capabilities")
+        if caps is not None and not (isinstance(caps, list) and all(isinstance(c, str) for c in caps)):
+            probs.append(f"{where}: capabilities must be a list of strings")
+    return probs
+
+
+def agreement_problems(agents, plugins):
+    """The two catalog files must describe the same helpers with the same pins."""
+    mine = {a.get("name", "").lower(): a for a in agents}
+    theirs = {p.get("name", "").lower(): plugin_to_agent(p) for p in plugins}
+    probs = [f"{n}: in only one catalog file" for n in sorted(set(mine) ^ set(theirs))]
+    for n in sorted(set(mine) & set(theirs)):
+        diff = sorted(k for k in set(mine[n]) | set(theirs[n]) if mine[n].get(k) != theirs[n].get(k))
+        if diff:
+            probs.append(f"{n}: the catalog files disagree on {', '.join(diff)}")
+    return probs
+
+
+def git_out(*args, cwd=None):
+    r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=cwd)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def stale_pins(agents, changed=(), cwd=None):
+    """[(name, pin, want)] for helpers of this repository whose pin is not the last commit that
+    touched their folder. A folder the pull request itself changes is exempt: its pin moves after
+    the squash merge, in a re-pin PR."""
+    out = []
+    for a in agents:
+        path, repo = (a.get("path") or "").strip("/"), a.get("repo", "")
+        if not path or not re.match(r"^https://github\.com/" + re.escape(THIS_REPO) + r"(\.git)?$", repo):
+            continue
+        if any(c == path or c.startswith(path + "/") for c in changed):
+            continue
+        want = git_out("log", "-1", "--format=%H", "--", path, cwd=cwd)
+        if want and want != a.get("sha"):
+            out.append((a["name"], a.get("sha", ""), want))
+    return out
+
+
+def stale_messages(stale):
+    return [f"{n}: stale pin {pin[:7]}; the last commit on main touching its folder is {want[:7]}; "
+            f"pin {want} (run `python3 scripts/check_catalog.py --fix`)" for n, pin, want in stale]
+
+
+def dump(doc):
+    return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+
+
+def fix_pins(stale, catalog_path, marketplace_path):
+    """Rewrite the stale pins in both catalog files; nothing else changes."""
+    want = {n.lower(): w for n, _, w in stale}
+    for path, key in ((catalog_path, "agents"), (marketplace_path, "plugins")):
+        if not path or not os.path.exists(path):
+            continue
+        with open(path) as f:
+            doc = json.load(f)
+        for e in doc[key]:
+            if e.get("name", "").lower() in want:
+                (e if key == "agents" else e["source"])["sha"] = want[e["name"].lower()]
+        with open(path, "w") as f:
+            f.write(dump(doc))
+
+
+def repin_title(stale):
+    shas = {w for _, _, w in stale}
+    names = ", ".join(n for n, _, _ in stale)
+    return f"Re-pin {names} to {next(iter(shas))[:7]}" if len(shas) == 1 else f"Re-pin {names} to their latest commits"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description="Check the helper catalog against the repositories it pins.")
+    ap.add_argument("--catalog", default=CATALOG)
+    ap.add_argument("--marketplace", default=MARKETPLACE, help="kept in step with the catalog until it is removed")
+    ap.add_argument("--base", help="a pull request's base ref: folders changed since it are exempt from the staleness check")
+    ap.add_argument("--fix", action="store_true", help="rewrite stale pins in both catalog files, then stop")
+    args = ap.parse_args(argv)
+    with open(args.catalog) as f:
+        doc = json.load(f)
+    market = args.marketplace if os.path.exists(args.marketplace) else None
+    changed = []
+    if args.base and not args.fix:
+        changed = (git_out("diff", "--name-only", f"{args.base}...HEAD") or "").splitlines()
+    if args.fix:
+        stale = stale_pins(doc.get("agents", []))
+        fix_pins(stale, args.catalog, market)
+        for n, pin, want in stale:
+            print(f"fixed {n}: {pin[:7]} -> {want[:7]}")
+        print(repin_title(stale) if stale else "nothing to fix: every pin is current")
+        return 0
+    probs = {"catalog": catalog_problems(doc)}
+    agents = doc.get("agents", []) if isinstance(doc.get("agents"), list) else []
+    if market:
+        with open(market) as f:
+            probs["catalog files"] = agreement_problems(agents, json.load(f).get("plugins", []))
+    if git_out("rev-parse", "--is-shallow-repository") == "true":
+        probs["pins"] = ["the staleness check needs the full history (checkout with fetch-depth: 0)"]
+    else:
+        probs["pins"] = stale_messages(stale_pins(agents, changed))
+    failed = False
+    for title, ps in probs.items():
+        for pr in ps:
+            print(f"FAIL {title}: {pr}")
+            failed = True
+    seen = set()
+    for a in agents:
+        ps = check_plugin(agent_to_plugin(a), seen) if isinstance(a, dict) and a.get("name") else []
+        print(("FAIL " if ps else "ok   ") + str((a or {}).get("name", "?") if isinstance(a, dict) else "?"))
+        for pr in ps:
             print("     - " + pr)
-        failed |= bool(probs)
+        failed |= bool(ps)
     return 1 if failed else 0
+
+
+def catalog_selftest():
+    ok = {"agents": [{"name": "a", "repo": "https://github.com/o/r.git", "sha": "a" * 40, "path": "agents/code/a"}]}
+    assert catalog_problems(ok) == []
+    assert catalog_problems({"agents": []}) == []
+    assert len(catalog_problems([])) == 1 and len(catalog_problems({"plugins": []})) == 1
+    bad = {"agents": [{"name": "A", "repo": "https://x/y.git", "sha": "a" * 40},
+                      {"name": "a", "repo": "git@x:y", "sha": "abc", "path": "../x", "capabilities": "no"}, {"repo": "r"}]}
+    assert len(catalog_problems(bad)) == 6
+    plug = {"name": "a", "description": "d", "category": "code", "keywords": ["k"], "strict": False,
+            "source": {"source": "git-subdir", "url": "https://github.com/o/r.git", "path": "agents/code/a",
+                       "ref": "main", "sha": "a" * 40}}
+    agent = plugin_to_agent(plug)
+    assert agent == {"name": "a", "description": "d", "group": "code", "capabilities": ["k"],
+                     "repo": "https://github.com/o/r.git", "path": "agents/code/a", "ref": "main", "sha": "a" * 40}
+    assert agent_to_plugin(agent)["source"] == plug["source"] and agreement_problems([agent], [plug]) == []
+    assert agent_to_plugin({"name": "g", "repo": "https://github.com/o/g.git", "sha": "b" * 40})["source"]["source"] == "github"
+    other = {**plug, "source": {**plug["source"], "sha": "b" * 40}}
+    assert agreement_problems([agent], [other]) == ["a: the catalog files disagree on sha"]
+    assert agreement_problems([agent], []) == ["a: in only one catalog file"]
+    with tempfile.TemporaryDirectory() as d:
+        def git(*a):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", *a], cwd=d, check=True,
+                           capture_output=True)
+
+        def commit(path, text):
+            os.makedirs(os.path.join(d, os.path.dirname(path)), exist_ok=True)
+            with open(os.path.join(d, path), "w") as f:
+                f.write(text)
+            git("add", "-A")
+            git("commit", "-q", "-m", path)
+            return git_out("rev-parse", "HEAD", cwd=d)
+        git("init", "-q")
+        a1 = commit("agents/code/a/AGENTS.md", "1")
+        b1 = commit("agents/code/b/AGENTS.md", "1")
+        a2 = commit("agents/code/a/AGENTS.md", "2")
+        commit("README.md", "unrelated")  # a commit outside every folder never makes a pin stale
+        repo = f"https://github.com/{THIS_REPO}.git"
+        cat = [{"name": "a", "repo": repo, "path": "agents/code/a", "sha": a1},
+               {"name": "b", "repo": repo, "path": "agents/code/b", "sha": b1},
+               {"name": "ext", "repo": "https://github.com/o/r.git", "path": "x", "sha": "c" * 40}]
+        assert stale_pins(cat, cwd=d) == [("a", a1, a2)]  # a moved on; b is current; others are not checked
+        assert stale_pins(cat, changed=["agents/code/a/AGENTS.md"], cwd=d) == []  # exempt: this PR changes a
+        assert stale_pins(cat, changed=["agents/code/ab/x"], cwd=d) == [("a", a1, a2)]  # a prefix is not a folder
+        assert stale_pins([{**cat[0], "sha": a2}, cat[1]], cwd=d) == []
+        msg = stale_messages(stale_pins(cat, cwd=d))
+        assert len(msg) == 1 and "a: stale pin" in msg[0] and a2 in msg[0]
+        cpath, mpath = os.path.join(d, "catalog.json"), os.path.join(d, "market.json")
+        plugs = [{**plug, "name": n, "source": {**plug["source"], "url": repo, "path": f"agents/code/{n}", "sha": s}}
+                 for n, s in (("a", a1), ("b", b1))]
+        both = [plugin_to_agent(x) for x in plugs]
+        assert agreement_problems(both, plugs) == []
+        with open(cpath, "w") as f:
+            f.write(dump({"agents": both}))
+        with open(mpath, "w") as f:
+            f.write(dump({"plugins": plugs}))
+        fix_pins(stale_pins(both, cwd=d), cpath, mpath)
+        with open(cpath) as f:
+            fixed = json.load(f)["agents"]
+        with open(mpath) as f:
+            fixed_m = json.load(f)["plugins"]
+        assert [x["sha"] for x in fixed] == [a2, b1] and [x["source"]["sha"] for x in fixed_m] == [a2, b1]
+        assert agreement_problems(fixed, fixed_m) == [] and stale_pins(fixed, cwd=d) == []
+        assert repin_title([("a", a1, a2)]) == f"Re-pin a to {a2[:7]}"
+        assert repin_title([("a", a1, a2), ("b", b1, "d" * 40)]) == "Re-pin a, b to their latest commits"
 
 
 def selftest():
@@ -289,6 +518,7 @@ def selftest():
     assert cli_problems({"logs/x.md": "pengupool ctl describe"}) == []
     bad = {"AGENTS.md": "`pengupool memory propose --kind fact`", "skills/a/SKILL.md": "x\npengupool ctl tree"}
     assert [p.split(":")[:2] for p in cli_problems(bad)] == [["AGENTS.md", "1"], ["skills/a/SKILL.md", "2"]]
+    catalog_selftest()
     print("selftest ok")
 
 
@@ -296,4 +526,4 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--selftest"]:
         selftest()
     else:
-        sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else ".claude-plugin/marketplace.json"))
+        sys.exit(main(sys.argv[1:]))

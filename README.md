@@ -2,18 +2,20 @@
 
 The catalog of helper agents for PenguPool. Use it through PenguPool only.
 
-Each plugin is a helper agent: a folder `agents/<category>/<name>/` in this repository
+Each plugin is a helper agent: a folder `agents/<group>/<name>/` in this repository
 with its own persona (`AGENTS.md`) and skills (`skills/<name>/SKILL.md`),
 pinned to a commit of this repository. A helper is active only while it is
 added to a team or group, and its skills belong to that helper alone.
 
-Do not install these plugins into an agent. The file uses the
-[Claude Code](https://claude.com/claude-code) marketplace format, but
-`/plugin install` would make a helper's skills always on in every session of
-that agent.
+Use the catalog through PenguPool; do not install these helpers into an agent.
+The catalog is `.pengupool/catalog.json`, a PenguPool-only file. The
+`.claude-plugin/marketplace.json` beside it is kept, with the same helpers and
+pins, for PenguPool installs that still read it; it is removed once a PenguPool
+release reads only `.pengupool/catalog.json`. `check_catalog.py` fails when the two
+disagree.
 
 This repository holds the catalog and every helper. Each folder kept the Git
-history of the separate repository it came from (`git log --follow -- agents/<category>/<name>`).
+history of the separate repository it came from (`git log --follow -- agents/<group>/<name>`).
 A helper's memories and task logs are
 not in Git: PenguPool keeps them per skill in its own database
 (`~/.pengupool/v2/agents.db`), so adding or updating a helper never touches
@@ -28,7 +30,7 @@ harness- and model-agnostic and generalizable: `check_catalog.py` enforces it.
 1. Skill library → **Marketplace** → add this repository's URL. PenguPool
    clones it with your Git credentials (it is private) and lists the helpers.
 2. **Add** a helper. PenguPool clones this repository at the helper's pinned
-   commit and registers its `agents/<category>/<name>` folder in the Skill library. A
+   commit and registers its `agents/<group>/<name>` folder in the Skill library. A
    helper already registered from a local checkout shows as added.
 3. Put the helper to work by adding it to a team or group, from the map's
    Skill agent pool or from Teams. It runs there as its own agent session.
@@ -36,11 +38,11 @@ harness- and model-agnostic and generalizable: `check_catalog.py` enforces it.
 ## Helpers by group
 
 Each helper does one kind of work and leaves the rest to the others in its
-group. The group is the entry's `category`, which PenguPool's Helper agents page
+group. The group is the entry's `group`, which PenguPool's Helper agents page
 groups by; give every new helper one of these five. The catalog is the source
-of truth: a helper's folder sits at `agents/<category>/<name>/`, and
+of truth: a helper's folder sits at `agents/<group>/<name>/`, and
 `check_catalog.py` fails when the two disagree. To move a helper to another
-group, change its `category` and move its folder in the same PR.
+group, change its `group` and move its folder in the same PR.
 
 | Group | Helper | Does |
 | --- | --- | --- |
@@ -71,28 +73,45 @@ members that own the code):
 - **Analysis:** `data-analysis-agent` + `research-agent`, with `bioinfo-agent`
   for sequencing or single-cell work.
 
-## Entry format (`.claude-plugin/marketplace.json`)
+## Entry format (`.pengupool/catalog.json`)
+
+`{"name"?, "description"?, "agents": [...]}`. Each entry in `agents`:
 
 | Field | Meaning |
 | --- | --- |
-| `name` | Plugin and skill library name, unique here |
-| `description` | What the skill agent does, one or two sentences |
-| `category` | Its group: `team`, `code`, `operations`, `apps` or `research` |
-| `keywords` | Its skills; PenguPool reads them as capabilities |
-| `tags` | Not used: every helper runs in any agent harness |
-| `source.source` | `git-subdir` |
-| `source.url` | `https://github.com/nduwork/pengupool-agent-hub.git` |
-| `source.path` | `agents/<category>/<name>`: the folder sits under its group |
-| `source.ref` | Branch the pin was taken from |
-| `source.sha` | Full commit SHA of this repository, pushed to GitHub |
-| `strict` | `false`: the entry is the whole plugin definition |
+| `name` | The helper's name, unique here (case-insensitive) |
+| `description` | What the helper does, one or two sentences |
+| `group` | Its group: `team`, `code`, `operations`, `apps` or `research` |
+| `capabilities` | Its skills; PenguPool reads them as capabilities |
+| `harness`, `requires` | Not used: every helper runs in any agent harness |
+| `repo` | `https://github.com/nduwork/pengupool-agent-hub.git` |
+| `path` | `agents/<group>/<name>`: the folder sits under its group |
+| `ref` | Branch the pin was taken from |
+| `sha` | Full 40-character commit of this repository, pushed to GitHub |
 
-`keywords` are the skill names under `skills/<name>/SKILL.md`; PenguPool uses
-them for routing and the map's pool. PenguPool still reads
-`harness:<agent>` and `requires:<a>,<b>` tags, but this catalog sets none: a
-helper here must work in any agent. `strict` is `false` because the helper folders have `skills/` but no
-`plugin.json`. A `github` source (`repo: owner/name`) is still accepted for a
-helper kept in its own repository.
+An entry without a `sha` is skipped by PenguPool and refused by `check_catalog.py`.
+`capabilities` are the skill names under `skills/<name>/SKILL.md`; PenguPool uses
+them for routing and the map's pool. A helper kept in its own repository has a
+`repo` and no `path`.
+
+The old `.claude-plugin/marketplace.json` maps field for field: `plugins` →
+`agents`, `category` → `group`, `keywords` → `capabilities`, `source.url` →
+`repo`, `source.path` → `path`, `source.ref` → `ref`, `source.sha` → `sha`.
+
+## Keeping the pins current
+
+A pin is current when it is the last commit on `main` that touched the helper's
+folder. A squash merge's commit only exists after the merge, so a helper change and
+its re-pin are two PRs:
+
+1. Open the PR that changes `agents/<group>/<name>/`; squash-merge it. On a pull
+   request, the folders it changes are exempt from the staleness check.
+2. On `main`, run `python3 scripts/check_catalog.py --fix`. It rewrites the stale
+   pins in both catalog files and prints a title such as `Re-pin <helpers> to <sha>`.
+   Open that as the re-pin PR and squash-merge it.
+
+Between the two merges the **Check catalog** run on `main` is red: the signal that a
+re-pin is due. `--fix` needs the full history (not a shallow clone).
 
 ## What a helper folder must have
 
@@ -145,16 +164,14 @@ library's checks. It then pushes a branch `propose/<name>-<sha7>` here and
 opens a PR titled `Add <name> at <sha7>` or `Pin <name> to <sha7>`. It needs
 push access to this repository.
 
-By hand, in two commits on one branch: first change `agents/<category>/<name>/` (or add
-a new folder); then set that helper's `source.sha` to the first commit (and
-add its entry if it is new). Run `claude plugin validate .` and open a PR.
-Merge it with a merge commit, not a squash, so the pinned commit stays on
-`main`.
+By hand: change `agents/<group>/<name>/` (or add a new folder and its entry in both
+catalog files) and open a PR. Squash-merge it, then re-pin as described under
+*Keeping the pins current*.
 
-Every PR runs the **Check catalog** workflow. It runs
-`claude plugin validate .` and then `scripts/check_catalog.py`, which checks
-that names are unique, each helper here sits at `agents/<category>/<name>`,
-every `sha` exists on its repository, each helper has
+Every PR runs the **Check catalog** workflow, which runs `scripts/check_catalog.py`. It checks
+that the catalog has the format above, that `.claude-plugin/marketplace.json` agrees with it, that
+names are unique, each helper here sits at `agents/<group>/<name>`,
+every `sha` exists on its repository and is the last commit to touch the helper's folder, each helper has
 an `AGENTS.md`, each `skills/<name>/SKILL.md` has a `description` and a
 `name` matching its folder, and every `pengupool <command>` a helper's
 instructions name is one `pengupool help` lists (`PENGUPOOL_COMMANDS`). Private repositories need the
