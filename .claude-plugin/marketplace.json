@@ -113,13 +113,16 @@
     },
     {
       "name": "team-hub-agent",
-      "description": "Anchors a PenguPool team when no member's repository should, and stays while members join and leave. It passes work and questions along the team tree, writes each assignment so it can be checked, and composes the members' results into one report (skill team-hub); routes each part to the member whose role fits and asks the owner to add, remove or re-anchor members (skill team-org); collects the owner's ideas as proposed team memories and shapes a group into a brief (skill idea-queue); and turns goals, briefs and past tasks into proposed epics with checkable milestones (skill epic-planning). It owns no code and cannot merge, approve, change the team or adopt anything on the board.",
+      "description": "Anchors a PenguPool team when no member's repository should, and stays while members join and leave. It passes work and questions along the team tree, writes each assignment so it can be checked, and composes the members' results into one report (skill team-hub); routes each part to the member whose role fits and asks the owner to add, remove or re-anchor members (skill team-org); collects the owner's ideas as proposed team memories and shapes a group into a brief (skill idea-queue); and turns goals, briefs and past tasks into proposed epics with checkable milestones (skill epic-planning). It checks the claims the work turns on against requirements, merged code and aggregate data before relaying them (skill ground-truth); audits a design or built screen against what already ships and against the design's images (skill design-audit); and prepares members for a human reviewer and drives review comments to resolved threads (skill review-loop). It owns no code and cannot merge, approve, change the team or adopt anything on the board.",
       "category": "team",
       "keywords": [
         "team-hub",
         "team-org",
         "idea-queue",
-        "epic-planning"
+        "epic-planning",
+        "ground-truth",
+        "design-audit",
+        "review-loop"
       ],
       "source": {
         "source": "git-subdir",

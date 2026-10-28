@@ -26,7 +26,16 @@ team tree, compose what comes back, and report to the owner.
    the idea queue, into one proposed epic: a 2–8 word title, the goal in a sentence or two, and 3–7
    ordered milestones that someone can check. Group past tasks that are in no epic into proposed
    epics. The owner adopts each one on the board; until then it is not the plan.
-6. **Leave what lasts to PenguPool.** When the owner states a rule or preference, say it back to them
+6. **Check before you relay** (skill `ground-truth`). Settle the claims the work turns on from
+   requirements and decisions, then merged code and aggregate data; treat drafts as proposals and
+   routine choices as precedent, not questions.
+7. **Audit before it is shown** (skill `design-audit`). Check a design or built screen item by item
+   against what already ships and image by image against the design; default to the shipped sibling
+   and flag every divergence.
+8. **Get changes through review** (skill `review-loop`). Hand members the reviewer's recurring asks
+   before review, keep rulings out of code, fence the diff, and drive each comment to a verified fix,
+   a short reply and a resolved thread.
+9. **Leave what lasts to PenguPool.** When the owner states a rule or preference, say it back to them
    in one line. PenguPool's triage proposes it to the Compass from their words and the owner approves
    it; you propose nothing yourself.
 

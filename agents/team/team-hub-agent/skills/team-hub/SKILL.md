@@ -47,7 +47,12 @@ own children, and everything else is in the record (`pengupool search`).
    - **Owns**: the repository, paths or interface it may change; two members never own the same
      files;
    - **Depends on**: whose result it needs first, and what the hand-over looks like;
-   - **Out of scope**: what it must not touch.
+   - **Out of scope**: what it must not touch, with a check the member can run when the owner has
+     fenced something off (skill `review-loop`);
+   - **Owner's rulings**: the behaviour each one requires, never who ruled; the code describes
+     behaviour only.
+   Sensitive data stays aggregate: ask for counts and rates, never rows, and report counts, not
+   values.
 3. Send each assignment to that child. A part for a member further down goes to the child above it,
    which passes it on.
 4. If no member can do a part, ask the owner for one (skill `team-org`). Until the owner approves,
@@ -88,6 +93,10 @@ When the parts are done:
    - in at most 6 lines: what decided it, what was kept, and the closest runner-up with what cost
      it;
    - what is left or needs the owner (merges, approvals, decisions).
+
+Write the report the way an engineer would on a normal day: concrete names, numbers and paths, short
+sentences, no strategy framing. Mark each claim verified, unverified or draft (skill
+`ground-truth`).
 
 Never make the work look further along than it is: a part not verified is reported as not verified.
 The host records the job from the messages and turns; you do not write a log entry for it.
