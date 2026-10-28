@@ -129,7 +129,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/team/team-hub-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "83967a85cdb16607df13483413ec5a5ba8839722"
       },
       "strict": false
     },
