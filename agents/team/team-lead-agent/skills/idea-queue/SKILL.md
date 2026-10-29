@@ -1,6 +1,6 @@
 ---
 name: idea-queue
-description: Use when you anchor a PenguPool team and the owner talks ideas - a feature they want, a "what if", a half-formed plan, a change of mind - or asks what ideas are waiting. Captures each idea in one line the owner can confirm, points out repeats, groups the queue by outcome, and turns a group into a short brief by asking the owner one question at a time. Turns a ready group into a proposed epic (skill epic-planning); it never applies, reorders or deletes anything itself.
+description: Use when you lead a PenguPool team and the owner talks ideas - a feature they want, a "what if", a half-formed plan, a change of mind - or asks what ideas are waiting. Captures each idea in one line the owner can confirm, points out repeats, groups the queue by outcome, and turns a group into a short brief by asking the owner one question at a time. Turns a ready group into a proposed epic (skill epic-planning); it never applies, reorders or deletes anything itself.
 triggers:
   - idea
   - what if

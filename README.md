@@ -46,7 +46,7 @@ group, change its `group` and move its folder in the same PR.
 
 | Group | Helper | Does |
 | --- | --- | --- |
-| Team (`team`) | `team-hub-agent` | Anchors a team: passes work along the tree, routes by role, queues the owner's ideas and proposes them as epics |
+| Team (`team`) | `team-lead-agent` | Leads a team from the root of its tree: passes work along the tree, routes by role, queues the owner's ideas and proposes them as epics |
 | Code (`code`) | `dev-workflow-agent` | Plans a change in thin slices, builds test-first, debugs by root cause, simplifies, verifies |
 | | `api-design-agent` | Drafts and reviews API contracts and boundaries, records decisions as ADRs |
 | | `security-agent` | Hardens inputs, auth, secrets and shell scripts; ranks findings by severity |
@@ -63,7 +63,7 @@ group, change its `group` and move its folder in the same PR.
 Teams that work well together (add the helpers next to the repository
 members that own the code):
 
-- **Idea to plan:** `team-hub-agent`, with `research-agent` when an idea
+- **Idea to plan:** `team-lead-agent`, with `research-agent` when an idea
   needs facts first.
 - **Feature:** `dev-workflow-agent` + `pr-review-agent`, with
   `api-design-agent` for a new interface and `security-agent` for anything that

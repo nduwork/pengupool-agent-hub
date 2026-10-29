@@ -15,7 +15,7 @@ triggers:
 
 # Ground truth — check a claim before it moves the team
 
-A wrong fact relayed by the anchor reaches every member. Check the claims the work turns on before
+A wrong fact relayed by the LEAD reaches every member. Check the claims the work turns on before
 you pass them along, and say which ones you checked.
 
 ## The order of sources

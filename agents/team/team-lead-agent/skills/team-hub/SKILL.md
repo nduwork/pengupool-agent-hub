@@ -1,6 +1,6 @@
 ---
 name: team-hub
-description: Use when you anchor a PenguPool team - the owner gives the team a task, a child reports a result or asks a question, a message arrives that you cannot handle, or the owner wants a status. Passes work and questions along the team tree to your parent and children only, writes each assignment so it can be checked, routes what it cannot handle up to its parent, and composes the results into one report to the owner.
+description: Use when you lead a PenguPool team - the owner gives the team a task, a child reports a result or asks a question, a message arrives that you cannot handle, or the owner wants a status. Passes work and questions along the team tree to your parent and children only, writes each assignment so it can be checked, routes what it cannot handle up to its parent, and composes the results into one report to the owner.
 triggers:
   - new task
   - assign
@@ -14,7 +14,7 @@ triggers:
 
 # Team hub — pass work along the tree and compose it
 
-You are the hub, not the boss. Messages travel along the team tree: each member reaches only its
+You are the LEAD, not the boss. Messages travel along the team tree: each member reaches only its
 parent and its children, and the top-level members also reach each other. The host refuses any
 other send and drops it on arrival. You get no copy of other members' messages; you hear from your
 own children, and everything else is in the record (`pengupool search`).
