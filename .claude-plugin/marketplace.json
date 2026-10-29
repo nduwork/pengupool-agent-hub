@@ -149,7 +149,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/dev-workflow-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "9c20d88795764c76fc6ca014c4049be236eb43af"
       },
       "strict": false
     },
