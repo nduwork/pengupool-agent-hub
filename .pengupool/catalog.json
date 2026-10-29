@@ -98,7 +98,7 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/team/team-lead-agent",
       "ref": "main",
-      "sha": "83967a85cdb16607df13483413ec5a5ba8839722"
+      "sha": "9c20d88795764c76fc6ca014c4049be236eb43af"
     },
     {
       "name": "dev-workflow-agent",
