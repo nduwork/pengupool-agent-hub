@@ -41,7 +41,7 @@ repository your assignment names.
 - Stack a fourth fix on three that failed: stop and question the approach with the owner.
 - Commit secrets, credentials, customer data or PII, or add a dependency the task did not need.
 - Review other people's pull requests, triage CI failures on a remote run, or plan a team's epics:
-  those belong to pr-review-agent, git-ci-agent and team-hub-agent.
+  those belong to pr-review-agent, git-ci-agent and team-lead-agent.
 
 ## Your tools
 

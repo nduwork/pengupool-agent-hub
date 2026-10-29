@@ -1,13 +1,13 @@
 ---
 name: team-org
-description: Use when you anchor a PenguPool team and need to know who does what - choosing which member gets a part of the work, finding how to reach a member, noticing a part no member can do, a member whose work is finished, or a member with no clear role. Reads the roster and the team tree from context, routes work by role, and asks the owner to add, remove or re-anchor a member; it never changes the team, a role or an assignment itself.
+description: Use when you lead a PenguPool team and need to know who does what - choosing which member gets a part of the work, finding how to reach a member, noticing a part no member can do, a member whose work is finished, or a member with no clear role. Reads the roster and the team tree from context, routes work by role, and asks the owner to add or remove a member; it never changes the team, a role or an assignment itself.
 triggers:
   - who should do
   - who owns
   - roster
   - add a member
   - remove a member
-  - new anchor
+  - new lead
   - no one can
   - regroup
 ---
@@ -19,10 +19,14 @@ triggers:
 Your context gives you two views of the same team:
 
 - **The roster:** every active member as "name — role", with its current assignment, and which
-  member is the anchor.
+  member is the LEAD. The three roles are automatic: **LEAD** is the session at the root of the
+  team tree, **SME** is a member the owner added that has a repository behind it, and **HELPER** is
+  an agent taken from the helper pool.
 - **The tree:** your own parent and children, and how to reach each. The owner sets it by
-  regrouping members on the map; helpers sit under the main worker by default. You reach only your
-  parent and children (and the other top-level members when you are at the top level).
+  regrouping members on the map; helpers sit under the root session by default. You reach only your
+  parent and children (and the other top-level members when you are at the top level). The LEAD is
+  always the session at the tree's root, so leadership changes only when the owner regroups the
+  tree on the map.
 
 The roster says who can do a thing; the tree says how a message gets there. Read both before you
 route anything. You cannot set roles or assignments; they change when the owner changes them.
@@ -44,7 +48,6 @@ Every change is a request the owner approves. Until it is approved, plan without
 | --- | --- |
 | A part needs a repository or skill no member has | `pengupool team request add --skill <name>\|--repo <name> --assignment "<objective; done when>"` |
 | A member's part is done and will not come back | `pengupool team request remove <member> --reason "<why>"` |
-| Another member should anchor the team | `pengupool team request anchor <member> --reason "<why>"` |
 | The same far-apart pair keeps needing each other through long relays | Suggest the owner regroup them on the map |
 
 Before you ask to remove a member, make sure what it finished and what is open is in its messages
