@@ -188,6 +188,18 @@
       "path": "agents/research/bioinfo-agent",
       "ref": "main",
       "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+    },
+    {
+      "name": "motion-video-agent",
+      "description": "Makes short motion videos as code: product films, explainers, loops, logo reveals and social clips. It writes a deterministic HTML scene where every frame is a pure function of time, renders it frame-exact in headless Chromium, encodes with ffmpeg, and scores its own stills with frame-numbered fixes before the owner approves a full render. It covers the brief, motion numbers, approval gates, licensed sound and a -14 LUFS mix, QA sheets and export formats, and knows when Remotion, HyperFrames, three.js, Manim, Blender or a video model fits better. It uses real assets only and never fakes a UI, brand or metric. Put it on a team that needs a launch film, demo clip or animated explainer.",
+      "group": "apps",
+      "capabilities": [
+        "motion-video"
+      ],
+      "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
+      "path": "agents/apps/motion-video-agent",
+      "ref": "main",
+      "sha": "8105b74e762ba9718264314744d9575ce751cd76"
     }
   ]
 }

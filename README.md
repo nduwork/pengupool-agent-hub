@@ -56,6 +56,7 @@ group, change its `group` and move its folder in the same PR.
 | | `ops-readiness-agent` | Instruments, measures, runs launch checklists and incident response |
 | Apps (`apps`) | `frontend-ui-agent` | Designs and builds PenguPool's desktop UI |
 | | `ios-app-agent` | Signs and ships an iOS app to TestFlight and the App Store |
+| | `motion-video-agent` | Makes motion videos as deterministic code: brief, stills review, frame-exact render, sound, QA |
 | Research and data (`research`) | `research-agent` | Answers engineering research questions with sourced findings |
 | | `data-analysis-agent` | Explores data, writes SQL, validates quality, runs statistics; aggregates only |
 | | `bioinfo-agent` | Nextflow pipelines, single-cell QC and scvi-tools modelling, question scoping |
