@@ -73,7 +73,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/pr-review-agent",
         "ref": "main",
-        "sha": "1c96d0c4d44cddb391f80255e35adc490071ec78"
+        "sha": "ead8a49c7c5999989ada325ba8f6eb2839aa5e11"
       },
       "strict": false
     },
@@ -129,7 +129,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/team/team-lead-agent",
         "ref": "main",
-        "sha": "9c20d88795764c76fc6ca014c4049be236eb43af"
+        "sha": "ead8a49c7c5999989ada325ba8f6eb2839aa5e11"
       },
       "strict": false
     },
