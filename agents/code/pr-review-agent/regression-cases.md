@@ -49,3 +49,6 @@ and compare. No harness. If a pinned commit ever becomes unreachable, keep a ref
 - No edit, comment, approval, merge, push or install happened.
 - Each finding has severity, `file:line`, trigger, failure, evidence and new or pre-existing.
 - A re-review after a fix covers only the delta and repeats no old finding.
+- The `Description:` line names each Quantity, Relation or Manner gap with the quoted phrase, at
+  the severity step 3 gives it, never as a blocker on its own; false claims stay under "Claims
+  checked".

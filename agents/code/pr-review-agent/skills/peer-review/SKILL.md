@@ -38,9 +38,22 @@ the name and its old name, and read each hit.
 
 ## 3. Check the PR's claims
 
-List every claim in the title, description and commit messages ("fixes X", "no behaviour change",
+`prepare` prints the title and description, filtered, between `<<<PR-DESCRIPTION` markers. List
+every claim in them and in the commit messages ("fixes X", "no behaviour change",
 "all callers updated", "tests cover Y"). Check each against the code and the tests. A claim the code
 does not back is a finding.
+
+The claim check above is the description's truth (Quality). Then read it as the reader who must
+act on it, against three more checks:
+
+| Check | The description fails when it | Severity |
+| --- | --- | --- |
+| Quantity | leaves out what changed, why, or how it was verified | should-fix |
+| Relation | describes work that is not in the diff, or never mentions a behaviour change that is | should-fix |
+| Manner | can be read two ways on scope or behaviour ("cleans up X", "handles edge cases") | should-fix if the vague words cover a behaviour change, else nit |
+
+None is a blocker on its own. Quote the phrase (already filtered) and name the missing fact, so the
+author can fix it in one edit.
 
 ## 4. Run, reproduce, disprove
 
@@ -71,6 +84,7 @@ CI: pass | fail | pending | blocked (<why>)
 3. [nit] ...   (at most five)
 
 Claims checked: <claim: holds | does not hold (see n)>
+Description: clear | <check: quoted phrase → missing fact> (see n)
 Checks run: <command: result> ; not run: <what and why>
 Deeper look: <risk areas the change touches>
 ```

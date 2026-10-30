@@ -58,7 +58,7 @@ to the cheapest capable one and the user may change it. Nothing here pins a mode
 | What | Command |
 | --- | --- |
 | How the review runs | `python3 scripts/preflight.py execution` |
-| Pinned head, base and the filtered diff | `python3 scripts/preflight.py prepare <pr>` |
+| Pinned head, base, the filtered description and diff | `python3 scripts/preflight.py prepare <pr>` |
 | A few lines of any repo file, redacted (for subagent excerpts) | `python3 scripts/preflight.py excerpt <file> <line> [--context N]` |
 | Filtered delta for a re-review | `python3 scripts/preflight.py prepare <pr> --since <sha>` |
 | Files you may open whole | `python3 scripts/preflight.py files <pr>` or `files --worktree` |

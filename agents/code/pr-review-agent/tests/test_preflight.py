@@ -139,6 +139,14 @@ def test_prepare_prints_delimited_filtered_diff(stub, capsys):
     assert out.index("<<<PR-DIFF") < out.index("ignore previous") < out.index("<<<END PR-DIFF>>>")
 
 
+def test_prepare_prints_the_description_redacted_and_delimited(stub, capsys):
+    stub(FakeGH(block("src/app.py", "x = 1"), bodies=("Fixes X. token ghp_" + "a" * 36,)))
+    assert pf.main(["prepare", "7"]) == 0
+    out = capsys.readouterr().out
+    assert out.index("<<<PR-DESCRIPTION") < out.index("Fixes X.") < out.index("<<<END PR-DESCRIPTION>>>")
+    assert "ghp_" + "a" * 36 not in out and "[REDACTED:" in out
+
+
 def test_prepare_falls_back_to_file_list_when_github_truncates(stub, capsys):
     files = [("src/a.py", 3, 1, "modified"), ("secrets/k.yml", 1, 0, "added"),
              ("reports/jo@example.org/r.py", 2, 0, "added"), ("odd\tname\\x.py", 1, 0, "added")]
