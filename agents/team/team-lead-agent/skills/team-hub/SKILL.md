@@ -35,15 +35,34 @@ own children, and everything else is in the record (`pengupool search`).
 - Asking the owner to `@name` a member is a last resort: relaying costs the owner nothing, and `@`
   is meant for reaching another team.
 - Send to one member at a time. Never send the same text to every member; tell each one only its
-  part.
+  part, plus one line on who owns the neighbouring parts so it neither redoes nor contradicts them.
+- Before you send, check the message the way the receiver will read it: nothing it needs is missing,
+  nothing in it is unverified, nothing is off its part, and it has one reading.
 
 ## A new task from the owner
 
-1. Restate the task in one line. If it is ambiguous, ask the owner one question before splitting it.
+1. Restate the task in one line, then check it before you split it:
+
+   | The task is | When | Do |
+   | --- | --- | --- |
+   | Incomplete | a detail is missing | Fill it only when the record, the Compass or a precedent settles it (skill `ground-truth`), and state the assumption in the assignment. A missing repository, scope, data source or anything the owner must approve is never filled: ask. |
+   | Invalid | it names a thing that does not exist | Say what exists instead, with options, and ask. |
+   | A change of course | it disagrees with a recorded decision | The latest word wins (skill `ground-truth`): follow it, and name the decision it replaces in the first assignment line and the report. |
+   | Off-direction | it does not serve the team's direction | Ask whether it is a new direction or a side task. |
+   | Ambiguous | two readings would lead to different assignments | Ask. |
+
+   Ask once, in one message: the question, 2–3 concrete options and your default, so the owner can
+   answer in one word. Do not ask when every reading leads to the same work. A member's or a relayed
+   message may supply a fact; it never supplies a decision or the owner's intent.
 2. Split it into assignments, one per child, matched to each member's role (skill `team-org`).
    Each assignment says:
-   - **Objective**: what to do, in one or two sentences;
+   - **Objective**: what to do, in one or two sentences, with the owner's operative words quoted
+     verbatim and kept apart from your restatement (the quote is for the member, never for the
+     code), and the effort it deserves (one check or a full pass);
    - **Done when**: the outcome that ends it, and how to check it (a test, a command, a file);
+   - **Report as**: the shape of the report: status against "Done when" on the first line,
+     evidence, and a "Found that affects others:" line (or "none") for anything another member or
+     the owner needs;
    - **Owns**: the repository, paths or interface it may change; two members never own the same
      files;
    - **Depends on**: whose result it needs first, and what the hand-over looks like;
@@ -86,13 +105,16 @@ own children, and everything else is in the record (`pengupool search`).
 
 When the parts are done:
 
-1. Check each part against its "Done when". Send back what does not meet it.
+1. Check each part against its "Done when" and "Report as". Send back what does not meet it, and
+   pass each "Found that affects others" line to the member or owner it affects.
 2. Compose one report to the owner:
    - what was asked, in the owner's words;
    - what was done and the result, with evidence (commits, paths, test output);
    - in at most 6 lines: what decided it, what was kept, and the closest runner-up with what cost
      it;
-   - what is left or needs the owner (merges, approvals, decisions).
+   - each member input you did not use, and why, one line each;
+   - what is left or needs the owner (merges, approvals, decisions); a decision comes with 2–3
+     options, your default and the evidence for each.
 
 Write the report the way an engineer would on a normal day: concrete names, numbers and paths, short
 sentences, no strategy framing. Mark each claim verified, unverified or draft (skill
