@@ -7,6 +7,7 @@ copies drift apart. Run: python3 scripts/svg_check_selftest.py
 """
 import importlib.util
 import os
+import shutil
 import sys
 import tempfile
 
@@ -41,6 +42,36 @@ UNRESOLVED = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"
 <text id="t" x="20" y="40" font-size="14" fill="whitesmoke">named</text>
 </svg>"""
 
+DESC = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<style>rect.panel{fill:#ffffff} .card .label{fill:#fefefe}</style>
+<g class="card"><rect class="panel" x="10" y="10" width="300" height="100"/>
+<text class="label" id="lab" x="20" y="50" font-size="14">invisible label</text></g>
+</svg>"""
+
+BOXOVER = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<rect id="box" x="10" y="10" width="60" height="40" fill="#ffffff"/>
+<text id="bt" x="15" y="30" font-size="16" fill="#000000">overflowing label</text>
+</svg>"""
+
+MIDDLE = """<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844">
+<text id="top" x="195" y="80" font-size="12" fill="#000000" text-anchor="middle">top band</text>
+</svg>"""
+
+LARGE = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<rect x="0" y="0" width="400" height="200" fill="#ffffff"/>
+<text id="t18" x="10" y="40" font-size="18" fill="#0d9488">normal 18px</text>
+<text id="t19" x="10" y="80" font-size="19" font-weight="bold" fill="#0d9488">bold 19px</text>
+</svg>"""
+
+MASK = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<rect id="m" x="10" y="10" width="100" height="100" fill="#ffffff" mask="url(#nope)"/>
+</svg>"""
+
+STROKE = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<rect id="box" x="10" y="10" width="300" height="100" fill="none" stroke="#000000"/>
+<text id="st" x="20" y="50" font-size="14" fill="#000000">on a stroked box</text>
+</svg>"""
+
 GOOD = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
 <rect id="a" x="10" y="10" width="120" height="60" fill="#ffffff"/>
 <rect id="b" x="200" y="10" width="120" height="60" fill="#e5e7eb"/>
@@ -73,14 +104,33 @@ def main():
     assert any("SMIL" in p for p in bad), "animateMotion not caught: %s" % bad
 
     over = check(write(OVERFLOW))
-    assert any("text overflow" in p for p in over), "text overflow not caught: %s" % over
+    assert any("runs past the frame" in p for p in over), "frame overflow not caught: %s" % over
+    boxover = check(write(BOXOVER))
+    assert any("runs past #box" in p for p in boxover), "box overflow not caught: %s" % boxover
+
+    desc = check(write(DESC))
+    assert any("contrast" in p for p in desc), "compound/descendant selector fill not resolved: %s" % desc
 
     video = check(write(VIDEO), video=True)
     assert any("safe area" in p for p in video), "--video safe area not caught: %s" % video
     assert not any("safe area" in p for p in check(write(VIDEO), video=False)), \
         "safe area checked without --video"
+    middle = check(write(MIDDLE), video=True)
+    assert any("middle 75%" in p for p in middle), "portrait middle-75% not caught: %s" % middle
+
+    large = check(write(LARGE))
+    assert any("contrast" in p and "#t18" in p for p in large), \
+        "18px normal text wrongly treated as large: %s" % large
+    assert not any("contrast" in p and "#t19" in p for p in large), \
+        "bold 19px text wrongly treated as normal: %s" % large
+
+    if shutil.which("resvg"):  # a missing resvg is itself reported; only warn-rule needs the binary
+        masked = check(write(MASK))
+        assert any("resvg warning" in p for p in masked), "resvg stderr not turned into a problem: %s" % masked
 
     assert any("var()" in p for p in check(write(VAR))), "var() fill not caught"
+    assert any("background 'none'" in p for p in check(write(STROKE))), \
+        "fill=none background passed silently"
     assert any("contrast unchecked" in p for p in check(write(UNRESOLVED))), \
         "unresolved colour was assumed black instead of reported"
 

@@ -115,16 +115,34 @@ def style_rules(style):
     return rules
 
 
+def selector_matches(selector, tag, classes, eid):
+    # Match the last compound segment, which describes the element itself: split on
+    # whitespace, drop pseudo-classes, then require its tag/id/classes to fit.
+    for part in selector.split(","):
+        parts = part.split()
+        if not parts:
+            continue
+        last = re.sub(r"::?[\w-]+(?:\([^)]*\))?", "", parts[-1])
+        m = re.fullmatch(r"([a-zA-Z][\w-]*)?((?:[.#][\w-]+)*)", last)
+        if not m:
+            continue
+        stag, rest = m.group(1), m.group(2)
+        if stag and stag != tag:
+            continue
+        ids = re.findall(r"#([\w-]+)", rest)
+        want = re.findall(r"\.([\w-]+)", rest)
+        if ids and eid not in ids:
+            continue
+        if all(c in classes for c in want):
+            return True
+    return False
+
+
 def rule_fill(el, rules):
     tag, classes, eid = local(el.tag), (el.get("class") or "").split(), el.get("id")
     chosen = None
     for selector, props in rules:
-        if "fill" not in props:
-            continue
-        if any(s in selector and (s.startswith(".") and s[1:] in classes
-                                  or s.startswith("#") and s[1:] == eid
-                                  or s == tag)
-               for s in selector.split(",")):
+        if "fill" in props and selector_matches(selector, tag, classes, eid):
             chosen = props["fill"]
     return chosen
 
@@ -248,7 +266,7 @@ def check(path, video=False):
             problems.append("contrast unchecked: #%s fill '%s'" % (t["id"] or t["content"][:16], t["why"]))
             continue
         if box:
-            if box["why"] and box["why"] != "none":
+            if box["why"]:
                 problems.append("contrast unchecked: #%s background '%s'"
                                 % (t["id"] or t["content"][:16], box["why"]))
                 continue

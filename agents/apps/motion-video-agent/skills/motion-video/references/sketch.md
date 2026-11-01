@@ -8,8 +8,8 @@ drawn poses the scene build reuses.
 - **`shots.json`** — one shot per frame range with its beat, hero move, transition, and labelled
   boxes moving x0,y0 → x1,y1 with a named ease. The format is at the top of `scripts/sketch.mjs`.
 - **One SVG key frame per shot** — `shot-<id>.svg` beside `shots.json`: the midpoint pose at the
-  piece's real aspect, each moving part drawn with a `viewBox` and an `id` that carries into the
-  scene code. Use literal hex copied from the design tokens, never `var()` (resvg renders it
+  piece's real aspect, on a canvas with a `viewBox`, each moving part drawn with an `id` that
+  carries into the scene code. Use literal hex copied from the design tokens, never `var()` (resvg renders it
   black); keep the token name on the element with `data-token="--primary"`.
 - **No SMIL.** Drafts are static; motion belongs in the built scene.
 
