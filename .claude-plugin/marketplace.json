@@ -36,7 +36,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/research/research-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
       },
       "strict": false
     },
@@ -52,7 +52,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/git-ci-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "6a1d2835e652b84a5a5272a7c1395280b3ce08ea"
       },
       "strict": false
     },
@@ -73,7 +73,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/pr-review-agent",
         "ref": "main",
-        "sha": "ead8a49c7c5999989ada325ba8f6eb2839aa5e11"
+        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
       },
       "strict": false
     },
@@ -167,7 +167,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/api-design-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
       },
       "strict": false
     },
@@ -185,7 +185,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/security-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
       },
       "strict": false
     },
@@ -204,7 +204,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/ops-readiness-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
       },
       "strict": false
     },
@@ -223,7 +223,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/research/data-analysis-agent",
         "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
       },
       "strict": false
     },
@@ -274,7 +274,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/worktree-cleanup-agent",
         "ref": "main",
-        "sha": "e76cbbab271ea06133001e53b40fa5d7646ab113"
+        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
       },
       "strict": false
     }
