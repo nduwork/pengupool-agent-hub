@@ -274,7 +274,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/worktree-cleanup-agent",
         "ref": "main",
-        "sha": "d3d588ebf4521f8702545d8bc5aa2386eaa9946c"
+        "sha": "9e8e630f7595d83f65dca8341fd30057511e6d2b"
       },
       "strict": false
     }
