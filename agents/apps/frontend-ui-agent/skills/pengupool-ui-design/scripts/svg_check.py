@@ -53,6 +53,9 @@ import zlib
 LARGE_PX = 24.0
 LARGE_BOLD_PX = 18.66
 FAIL_RATIO = 3.0
+NEED_NORMAL = 4.5
+SMALL_PX = 12.0       # below this, AA under-measures; cap the score at WARN
+SPECK_MIN = 5         # pixels; a smaller component is anti-alias, not a glyph
 EDGE_PX = 60.0
 CHAR_W = 0.6  # rough advance per character, in em
 SMIL = {"animate", "animateTransform", "animateMotion", "animateColor", "set"}
@@ -322,9 +325,9 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
-def glyph_score(full, without):
-    """The worst glyph's best contrast over the whole frame, or None if the
-    removal changed no pixel (the text is not visible)."""
+def diff_changed(full, without):
+    """{(row, col): contrast} for pixels that changed when the element was
+    removed, or None when it is the same size and nothing changed."""
     fw, fh, fch, fraw = full
     ww, wh, wch, wraw = without
     if (fw, fh) != (ww, wh):
@@ -338,26 +341,68 @@ def glyph_score(full, without):
             a, b = pixel(fraw, fch, r * fw + c), pixel(wraw, wch, r * ww + c)
             if a != b:
                 changed[(r, c)] = contrast(a, b)
-    if not changed:
-        return None
-    # Split into glyphs by column runs (blank columns separate them), score each
-    # run by its best pixel, and take the worst. Tiny anti-alias specks are not
-    # glyphs, so runs with fewer than five changed pixels are ignored.
-    cols = {}
+    return changed or None
+
+
+def component_bests(changed):
+    """Best contrast per 2-D connected component (4-connectivity)."""
+    seen, comps = set(), []
+    for start in changed:
+        if start in seen:
+            continue
+        stack, best, n = [start], 0.0, 0
+        seen.add(start)
+        while stack:
+            r, c = stack.pop()
+            n += 1
+            best = max(best, changed[(r, c)])
+            for q in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)):
+                if q in changed and q not in seen:
+                    seen.add(q)
+                    stack.append(q)
+        if n >= SPECK_MIN:
+            comps.append(best)
+    return comps or [max(changed.values())]
+
+
+def cell_bests(changed, canvas, width, t):
+    """Best contrast per advance-width cell, for simply placed text. Catches a
+    glyph straddling a contrast edge that one connected component hides."""
+    scale = (width / canvas["w"]) if canvas["w"] else 1.0
+    advance = (t["size"] or 16) * CHAR_W * scale
+    x0 = (text_box(t)[0] - canvas["x"]) * scale
+    if advance <= 0:
+        return []
+    cells = {}
     for (r, c), ratio in changed.items():
-        best, n = cols.get(c, (0.0, 0))
-        cols[c] = (max(best, ratio), n + 1)
-    present, runs, run = sorted(cols), [], []
-    for c in present:
-        if run and c - run[-1] > 2:
-            runs.append(run)
-            run = []
-        run.append(c)
-    if run:
-        runs.append(run)
-    scores = [max(cols[c][0] for c in r) for r in runs
-              if sum(cols[c][1] for c in r) >= 5]
-    return min(scores or [max(cols[c][0] for c in cols)])
+        idx = int((c - x0) // advance)
+        if 0 <= idx < max(1, len(t["content"])):
+            best, n = cells.get(idx, (0.0, 0))
+            cells[idx] = (max(best, ratio), n + 1)
+    return [v for v, n in cells.values() if n >= SPECK_MIN]
+
+
+def worst_region(scores, best_pixel):
+    """(worst score, distinct). A region whose glyph is far dimmer than the
+    text's brightest glyph is a real, worse background (distinct); a slightly
+    dimmer one is anti-alias under-coverage of the same colour and must not fail
+    the text. This keeps mid-grey text at 12-16 px clean while still catching a
+    pale tail on a different background."""
+    floor = 0.5 * best_pixel
+    low = [s for s in scores if s < floor]
+    return (min(low), True) if low else (best_pixel, False)
+
+
+def grade(score, best_pixel, need, size, distinct):
+    """fail / warn / ok. Small text cannot FAIL on anti-alias under-coverage of
+    one colour; a distinct worse region, or colours under 3:1, still fail."""
+    if size < SMALL_PX and not distinct:
+        if best_pixel < FAIL_RATIO:
+            return "fail"
+        return "warn" if score < need else "ok"
+    if score < FAIL_RATIO:
+        return "fail"
+    return "warn" if score < need else "ok"
 
 
 def has_transparency(full):
@@ -400,6 +445,9 @@ def check(path, video=False):
         failures.append("SMIL in draft: %s" % ", ".join(smil))
 
     labelled = [r for r in rects if r["id"] and r["w"] > 0 and r["h"] > 0]
+    for r in labelled:
+        if not r["plain"]:
+            warnings.append("overflow/safe-area not checked (rotated or scaled): #%s" % r["id"])
     for i, a in enumerate(labelled):
         for b in labelled[i + 1:]:
             if not (a["plain"] and b["plain"]) or contains(a, b) or contains(b, a):
@@ -417,6 +465,8 @@ def check(path, video=False):
             failures.append("font weight unknown: %s" % name)
         if t["anchor_unsure"]:
             failures.append("text anchor unknown: %s" % name)
+        if t["content"] and not t["plain"]:
+            warnings.append("overflow/safe-area not checked (rotated or scaled): %s" % name)
         if not t["content"] or t["size"] is None or not t["plain"]:
             continue
         x, y, w, h = text_box(t)
@@ -465,7 +515,7 @@ def check(path, video=False):
         if not t["content"]:
             continue
         name = "#" + t["id"] if t["id"] else "'" + t["content"][:16] + "'"
-        need = 3.0 if (t["size"] or 0) >= LARGE_PX or (t["bold"] and (t["size"] or 0) >= LARGE_BOLD_PX) else 4.5
+        need = 3.0 if (t["size"] or 0) >= LARGE_PX or (t["bold"] and (t["size"] or 0) >= LARGE_BOLD_PX) else NEED_NORMAL
         passes = [(t["marker"], name)] + [
             (marker, "%s tspan '%s'" % (name, text[:16])) for marker, text in t["tspans"]]
         for marker, part in passes:
@@ -474,12 +524,19 @@ def check(path, video=False):
             except (ValueError, OSError) as e:
                 failures.append("PNG decode failed: %s" % e)
                 break
-            score = glyph_score(full, without)
-            if score is None:
+            changed = diff_changed(full, without)
+            if changed is None:
                 failures.append("text not visible: %s" % part)
-            elif score < FAIL_RATIO:
+                continue
+            best_pixel = max(changed.values())
+            scores = component_bests(changed)
+            if t["plain"]:
+                scores += cell_bests(changed, canvas, full[0], t)
+            score, distinct = worst_region(scores, best_pixel)
+            verdict = grade(score, best_pixel, need, t["size"] or 16, distinct)
+            if verdict == "fail":
                 failures.append("contrast %.2f < %.1f (clearly unreadable): %s" % (score, FAIL_RATIO, part))
-            elif score < need:
+            elif verdict == "warn":
                 warnings.append("borderline contrast: check by eye on the review page: %s (%.2f:1)"
                                 % (part, score))
     return failures, warnings

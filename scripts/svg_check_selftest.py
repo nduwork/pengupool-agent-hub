@@ -13,6 +13,7 @@ import importlib.util
 import os
 import shutil
 import struct
+import subprocess
 import tempfile
 import types
 import zlib
@@ -87,8 +88,23 @@ TSPAN_OK = svg(WHITE + '<text id="tk" x="20" y="80" font-size="16" fill="#111111
 MIN_GLYPH = svg(WHITE + '<rect x="178" y="40" width="18" height="24" fill="#333333"/>'
                 '<text id="mg" x="20 60 100 140 180 220 260 300 340 380" y="60" '
                 'font-size="16" fill="#000000">HHHHHHHHHH</text>')
-WARN_GREY = svg(WHITE + '<text id="wg" x="20" y="60" font-size="14" fill="#6b7280">'
-                'grey token text</text>')
+SMALL_GREY = svg(WHITE + '<text id="sg" x="20" y="60" font-size="10" fill="#767676">'
+                 'sample label sentence</text>')
+TIGHT = ('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">'
+         '<rect width="400" height="300" fill="#ffffff"/><path d="M0 60H100V120H0Z" fill="#111111"/>'
+         '<text x="20" y="100" font-family="sans-serif" font-size="30" letter-spacing="-3" '
+         'fill="#dddddd">Crossing</text></svg>')
+ITALIC = ('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">'
+          '<rect width="400" height="300" fill="#ffffff"/><path d="M0 60H100V120H0Z" fill="#111111"/>'
+          '<text x="20" y="100" font-family="sans-serif" font-size="30" font-style="italic" '
+          'fill="#dddddd">Crossing</text></svg>')
+ROTATE_GRAD = ('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">'
+               '<rect width="400" height="300" fill="#fff"/><defs><linearGradient id="g" '
+               'gradientUnits="userSpaceOnUse" x1="0" x2="300"><stop offset="0" stop-color="#000"/>'
+               '<stop offset="0.5" stop-color="#000"/><stop offset="0.5" stop-color="#eee"/>'
+               '<stop offset="1" stop-color="#eee"/></linearGradient></defs>'
+               '<g transform="translate(300,0) rotate(90)"><text x="100" y="100" font-size="30" '
+               'font-family="sans-serif" fill="url(#g)">IIIIIIIIIIII</text></g></svg>')
 
 NO_BG = svg('<text id="t" x="20" y="60" font-size="20" fill="#111111">no background rect</text>')
 NESTED = svg('<rect id="outer" x="0" y="0" width="400" height="200" fill="#ffffff"/>'
@@ -166,6 +182,26 @@ def main():
     assert abs(mod.contrast((0, 0, 255), (255, 255, 255)) - 8.59) < 0.02, "luminance changed"
     assert mod.pixel(bytes([0, 0, 0, 128]), 4, 0) == (127, 127, 127), "alpha compositing changed"
 
+    # thresholds and boundaries pinned
+    assert (mod.FAIL_RATIO, mod.NEED_NORMAL, mod.SPECK_MIN, mod.SMALL_PX) == (3.0, 4.5, 5, 12.0), \
+        "threshold constants changed"
+    assert mod.grade(2.99, 5.0, mod.NEED_NORMAL, 20, False) == "fail", "FAIL boundary <3.0"
+    assert mod.grade(3.0, 5.0, mod.NEED_NORMAL, 20, False) == "warn", "3.0 must not fail"
+    assert mod.grade(4.49, 5.0, mod.NEED_NORMAL, 20, False) == "warn", "AA boundary"
+    assert mod.grade(4.5, 5.0, mod.NEED_NORMAL, 20, False) == "ok", "4.5 must be ok"
+    assert mod.grade(2.0, 4.5, mod.NEED_NORMAL, 10, False) == "warn", "small AA capped at warn"
+    assert mod.grade(2.0, 2.5, mod.NEED_NORMAL, 10, False) == "fail", "small under-3 colour fails"
+    assert mod.grade(1.5, 10.0, mod.NEED_NORMAL, 10, True) == "fail", "distinct region fails"
+    assert mod.worst_region([1.0, 10.0], 10.0) == (1.0, True), "distinct region not detected"
+    assert mod.worst_region([9.0, 10.0], 10.0) == (10.0, False), "AA region treated as distinct"
+    speck = {(r, 0): 1.0 for r in range(4)}                      # 4-pixel speck, ignored
+    speck.update({(10 + c, 10): 6.0 for c in range(10)})          # 10-pixel glyph
+    assert mod.component_bests(speck) == [6.0], "speck threshold changed"
+    assert mod.component_bests({(0, 0): 5.0}) == [5.0], "all-speck fallback changed"
+    two = {(0, c): 2.0 for c in range(6)}
+    two.update({(10, c): 9.0 for c in range(6)})
+    assert min(mod.component_bests(two)) == 2.0, "worst component not taken"
+
     f, w = run(BAD)
     assert has(f, "overlap") and has(f, "SMIL"), "BAD failures: %s" % f
     assert has(w, "borderline"), "BAD should warn borderline: %s" % w
@@ -191,12 +227,12 @@ def main():
                        (TSPAN, "contrast"), (STROKE, "contrast"), (HIDDEN, "not visible"),
                        (SIZERULE, "overflow"), (DEFAULT16, "overflow"), (PRICE, "contrast"),
                        (GRADIENT, "contrast"), (PALEDOT, "contrast"), (MIN_GLYPH, "contrast"),
-                       (ROTATE, "contrast")):
+                       (ROTATE, "contrast"), (TIGHT, "contrast"), (ITALIC, "contrast"),
+                       (ROTATE_GRAD, "contrast")):
         assert has(run(text)[0], word), "%s not caught" % text[:24]
     assert not has(run(TSPAN_OK)[0], "contrast"), "uniform tspan wrongly failed"
     assert not has(run(SANE)[0], "contrast"), "valid style fill wrongly failed"
-    f, w = run(WARN_GREY)
-    assert not has(f, "contrast"), "compliant grey should not fail"
+    assert not has(run(SMALL_GREY)[0], "contrast"), "10px compliant grey should not FAIL"
 
     assert has(run(NO_BG)[0], "no opaque background"), "translucent background"
     assert not has(run(NESTED)[0], "overlap"), "nested rect flagged as overlap"
@@ -238,6 +274,17 @@ def main():
         assert has(run(GOOD)[0], "resvg not found"), "resvg-missing branch"
     finally:
         mod.shutil.which = orig_which
+
+    if shutil.which("node"):
+        d = tempfile.mkdtemp()
+        svgp = os.path.join(d, "draft-v01.svg")
+        open(svgp, "w").write(GOOD)
+        open(svgp + ".check.txt", "w").write(
+            "WARN: borderline contrast: '<svg/onload=1> x' (4.35:1)\n")
+        js = os.path.join(ROOT, "agents/apps/frontend-ui-agent/skills/pengupool-ui-design/scripts/draft-review.mjs")
+        out = subprocess.run(["node", js, svgp], capture_output=True, text=True).stdout
+        assert "&lt;svg/onload=1&gt;" in out and "<svg/onload=1>" not in out, \
+            "review page does not escape WARN text"
 
     f, w = run(GOOD)
     assert not any(k in p for p in f for k in

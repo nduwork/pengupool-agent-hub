@@ -60,6 +60,10 @@ const warns = checkFile
   ? read(checkFile).split("\n").filter((l) => l.startsWith("WARN:")).map((l) => l.slice(5).trim())
   : [];
 
+// A draft can carry web-sourced text, so anything shown on this page is escaped.
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
 const cur = read(curPath);
 const prev = prevPath ? read(prevPath) : null;
 const curPng = pngOf(curPath);
@@ -102,7 +106,7 @@ button{font:inherit;padding:6px 12px;border:1px solid var(--rv-line);background:
 </style></head><body><main>
 <h1>Draft review — ${curPath}${prev ? " vs " + prevPath : ""}</h1>
 ${warns.length ? `<div class="rv-warn"><strong>Check warnings — judge these by eye</strong><ul>${
-  warns.map((w) => `<li>${w}</li>`).join("")}</ul></div>` : ""}
+  warns.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
 <div class="rv-panes">
 ${pane("Current", cur, curPng)}
 ${prev ? pane("Previous", prev, prevPng) : ""}
