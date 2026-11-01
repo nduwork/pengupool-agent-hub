@@ -66,22 +66,9 @@ music.
 1. **Brief.** Fill every field of the brief in `references/brief.md`: GOAL first, then TIME
    (seconds × fps = frames). Turn adjectives into numbers. Write the shot list: one hero move per
    shot, frame ranges, the transition (default: cut).
-2. **Sketch (cheap, before any scene code).** Write only `shots.json` (shots with frame ranges,
-   beat, hero move, transition, and labelled boxes moving x0,y0 → x1,y1 with a named ease; the
-   format is at the top of `scripts/sketch.mjs`) plus one hand-written SVG key frame per shot,
-   `shot-<id>.svg` beside it: the midpoint pose at the piece's real aspect, each moving part
-   styled with a `viewBox` and an `id` that carries into the scene code. No SMIL. Keep each round
-   in its own folder (`draft-v01/`, `draft-v02/`, never overwrite) and check every frame before
-   showing: `resvg shot-<id>.svg shot-<id>.png`, then
-   `python3 scripts/svg_check.py shot-<id>.svg --video` — it flags overlap, text overflow, AA
-   contrast, anything within 60 px of an edge, and key text outside the middle 75 % in portrait.
-   Then `node scripts/sketch.mjs draft-v02/shots.json > sketch.html`; it inlines the key frames
-   into the shot cards. The owner opens it locally (no server, no publishing), plays or scrubs the
-   wireframe, writes feedback per shot and pastes back or downloads `feedback.md`; each round
-   starts with empty boxes. Revise `shots.json` and the SVGs only, never the page, until the owner
-   approves pacing and story — stop at approval, or after two rounds without convergence ask.
-   `sketch.html?stage` works with `render.mjs` for a low-res animatic (pass `--width`/`--height`
-   in the piece's aspect ratio).
+2. **Sketch (cheap, before any scene code).** Write `shots.json` plus one hand-written SVG key
+   frame per shot (`shot-<id>.svg`), check each frame, and build the local review page. The exact
+   files, checks, versioning and stop rule are in [references/sketch.md](references/sketch.md).
 3. **Assets.** Capture real screens, logo and numbers into `assets/` and list them in the brief.
    Missing asset → stop and ask the owner.
 4. **Scene.** Build `src/index.html` against the contract and `motion.js` tokens. While

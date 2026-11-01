@@ -5,17 +5,22 @@ SVG has no layout engine: boxes collide and text overruns silently, and a draft
 palette can fail WCAG AA without anyone noticing. This renders the draft with
 resvg (deterministic) and checks the source:
 
-  - resvg exits 0 (the file actually renders)
+  - resvg exits 0 and prints nothing on stderr (it falls back to black on any
+    value it cannot parse, so a warning means the review PNG is not your draft)
+  - no fill uses var(); resvg cannot resolve it or :root, so drafts carry literal
+    hex copied from index.css with the token name beside it (data-token="--x")
   - no two labelled rects partially overlap (nesting is fine)
-  - no text overruns the box it sits in (estimated width)
-  - every text/background pair meets AA contrast (4.5:1, or 3:1 for large text)
+  - no text overruns the box it sits in, or the frame when it has no box
+  - every text/background pair meets AA contrast (4.5:1, or 3:1 for large text:
+    24 px, or 18.66 px when bold); an unresolved colour is reported, never
+    assumed black
   - --video: nothing labelled within 60 px of an edge; for portrait, key text
     stays in the middle 75 % vertically
-  - no SMIL (animate/animateTransform/set): static checkers ignore it and
-    render.mjs seeks CSS/Web Animations, so a draft must not carry it
+  - no SMIL (animate/animateTransform/animateMotion/animateColor/set): static
+    checkers ignore it and render.mjs seeks CSS/Web Animations
 
-CSS var() fills are resolved from the draft's own <style> --name: value pairs,
-so a draft styled with real tokens is checked against the same values.
+CSS rules are matched for class/id/tag selectors when they hold a literal colour;
+group `transform="translate(...)"` offsets are honoured.
 
 Usage: python3 scripts/svg_check.py draft.svg [--video]
 Exit 0 clean; exit 1 with one line per problem.
@@ -33,38 +38,44 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-LARGE_PX = 18.0
+LARGE_PX = 24.0
+LARGE_BOLD_PX = 18.66
 EDGE_PX = 60.0
 CHAR_W = 0.6  # rough advance per character, in em
+SMIL = {"animate", "animateTransform", "animateMotion", "animateColor", "set"}
 
 
 def local(tag):
     return tag.rsplit("}", 1)[-1]
 
 
-def parse_color(value, variables):
-    if not value:
-        return None
-    value = value.strip()
-    m = re.match(r"var\(\s*--([\w-]+)", value)
-    if m:
-        return parse_color(variables.get(m.group(1)), variables)
-    if value in ("none", "transparent", "currentColor"):
-        return None
-    m = re.fullmatch(r"#([0-9a-fA-F]{3,8})", value)
+def colour(value):
+    """(rgb, None) for a parseable literal colour, (None, reason) otherwise."""
+    if value is None:
+        return None, None
+    v = value.strip()
+    if not v:
+        return None, None
+    if v.lower() in ("none", "transparent"):
+        return None, "none"
+    if "var(" in v:
+        return None, "var()"
+    m = re.fullmatch(r"#([0-9a-fA-F]{3,8})", v)
     if m:
         h = m.group(1)
         if len(h) in (3, 4):
             h = "".join(c * 2 for c in h[:3])
-        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
-    m = re.fullmatch(r"rgba?\(([^)]+)\)", value)
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)), None
+    m = re.fullmatch(r"rgba?\(([^)]+)\)", v)
     if m:
-        parts = [p.strip() for p in m.group(1).split(",")]
+        parts = [p.strip() for p in m.group(1).replace("/", ",").split(",")]
         try:
-            return tuple(int(float(p)) for p in parts[:3])
+            return tuple(int(float(p)) for p in parts[:3]), None
         except ValueError:
-            return None
-    return None
+            return None, v
+    if v.lower() == "currentcolor":
+        return None, "currentColor"
+    return None, v
 
 
 def luminance(rgb):
@@ -88,38 +99,96 @@ def num(value, default=0.0):
         return default
 
 
+def decls(text):
+    out = {}
+    for part in text.split(";"):
+        if ":" in part:
+            k, v = part.split(":", 1)
+            out[k.strip().lower()] = v.strip()
+    return out
+
+
+def style_rules(style):
+    rules = []
+    for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", style):
+        rules.append((m.group(1).strip(), decls(m.group(2))))
+    return rules
+
+
+def rule_fill(el, rules):
+    tag, classes, eid = local(el.tag), (el.get("class") or "").split(), el.get("id")
+    chosen = None
+    for selector, props in rules:
+        if "fill" not in props:
+            continue
+        if any(s in selector and (s.startswith(".") and s[1:] in classes
+                                  or s.startswith("#") and s[1:] == eid
+                                  or s == tag)
+               for s in selector.split(",")):
+            chosen = props["fill"]
+    return chosen
+
+
+def element_fill(el, rules):
+    for raw in (el.get("fill"), decls(el.get("style", "")).get("fill"), rule_fill(el, rules)):
+        if raw is not None:
+            return raw
+    return None
+
+
+def walk(root):
+    """Yield (element, tx, ty) with group translate offsets accumulated."""
+    def visit(el, tx, ty):
+        m = re.fullmatch(r"\s*translate\(\s*([-\d.]+)(?:[ ,]+([-\d.]+))?\s*\)\s*",
+                         el.get("transform") or "")
+        if m:
+            tx += float(m.group(1))
+            ty += float(m.group(2) or 0)
+        yield el, tx, ty
+        for child in el:
+            yield from visit(child, tx, ty)
+    return visit(root, 0.0, 0.0)
+
+
 def collect(root):
-    variables, style = {}, ""
-    for el in root.iter():
-        if local(el.tag) == "style" and el.text:
-            style += el.text
-        variables.update(re.findall(r"--([\w-]+)\s*:\s*([^;]+)", style))
-    canvas = {"w": num(root.get("width", "0")), "h": num(root.get("height", "0"))}
-    if not canvas["w"] or not canvas["h"]:
+    style = "".join(el.text for el in root.iter() if local(el.tag) == "style" and el.text)
+    rules = style_rules(style)
+    canvas = {"w": num(root.get("width")), "h": num(root.get("height"))}
+    if not canvas["w"] or not canvas["h"] or "%" in (root.get("width") or "") + (root.get("height") or ""):
         vb = root.get("viewBox", "0 0 0 0").split()
         if len(vb) == 4:
             canvas = {"w": num(vb[2]), "h": num(vb[3])}
     rects, texts, smil = [], [], []
-    for el in root.iter():
+    for el, tx, ty in walk(root):
         tag = local(el.tag)
-        if tag in ("animate", "animateTransform", "set"):
+        if tag in SMIL:
             smil.append(el.get("id") or tag)
         if tag == "rect":
-            rects.append({
-                "id": el.get("id", ""),
-                "x": num(el.get("x")), "y": num(el.get("y")),
-                "w": num(el.get("width")), "h": num(el.get("height")),
-                "fill": parse_color(el.get("fill") or el.get("style", "").split("fill:")[-1].split(";")[0], variables),
-            })
+            rects.append({"id": el.get("id", ""), "x": num(el.get("x")) + tx,
+                          "y": num(el.get("y")) + ty, "w": num(el.get("width")),
+                          "h": num(el.get("height")), "raw": element_fill(el, rules)})
         elif tag == "text":
+            props = decls(el.get("style", ""))
+            weight = (el.get("font-weight") or props.get("font-weight") or "400").lower()
             texts.append({
-                "id": el.get("id", ""),
-                "x": num(el.get("x")), "y": num(el.get("y")),
-                "size": num(el.get("font-size") or 16),
-                "fill": parse_color(el.get("fill") or el.get("style", "").split("fill:")[-1].split(";")[0], variables) or (0, 0, 0),
+                "id": el.get("id", ""), "x": num(el.get("x")) + tx, "y": num(el.get("y")) + ty,
+                "size": num(el.get("font-size") or props.get("font-size") or 16),
+                "anchor": el.get("text-anchor") or props.get("text-anchor") or "start",
+                "bold": weight in ("bold", "bolder") or num(weight) >= 700,
+                "raw": element_fill(el, rules),
                 "content": "".join(el.itertext()).strip(),
             })
-    return canvas, variables, rects, texts, smil
+    for r in rects:
+        r["rgb"], r["why"] = colour(r["raw"]) if r["raw"] is not None else ((0, 0, 0), None)
+    for t in texts:
+        t["rgb"], t["why"] = colour(t["raw"]) if t["raw"] is not None else ((0, 0, 0), None)
+    return canvas, rects, texts, smil
+
+
+def text_box(t):
+    w = len(t["content"]) * t["size"] * CHAR_W
+    x = t["x"] - w / 2 if t["anchor"] == "middle" else t["x"] - w if t["anchor"] == "end" else t["x"]
+    return x, t["y"] - t["size"], w, t["size"] * 1.15
 
 
 def contains(a, b):
@@ -128,9 +197,8 @@ def contains(a, b):
             and a["y"] + a["h"] >= b["y"] + b["h"] - 0.5)
 
 
-def innermost_rect(x, y, rects):
-    hits = [r for r in rects
-            if r["w"] > 0 and r["h"] > 0
+def innermost(x, y, rects):
+    hits = [r for r in rects if r["w"] > 0 and r["h"] > 0
             and r["x"] <= x <= r["x"] + r["w"] and r["y"] <= y <= r["y"] + r["h"]]
     return min(hits, key=lambda r: r["w"] * r["h"]) if hits else None
 
@@ -138,18 +206,22 @@ def innermost_rect(x, y, rects):
 def check(path, video=False):
     problems = []
     try:
-        root = ET.parse(path).getroot()
+        svg = ET.parse(path).getroot()
     except ET.ParseError as e:
         return ["not valid SVG/XML: %s" % e]
-    canvas, variables, rects, texts, smil = collect(root)
+    canvas, rects, texts, smil = collect(svg)
 
+    if re.search(r"fill\s*[:=]\s*[\"']?[^\"'};]*var\(", open(path, encoding="utf-8").read()):
+        problems.append("var() in a fill: resvg renders it black; use literal hex with data-token")
     if not shutil.which("resvg"):
         problems.append("resvg not found; install it (brew install resvg)")
     else:
         out = os.path.join(tempfile.mkdtemp(), "draft.png")
-        result = subprocess.run(["resvg", path, out], capture_output=True, text=True)
-        if result.returncode != 0:
-            problems.append("resvg failed: %s" % (result.stderr.strip() or "exit %d" % result.returncode))
+        r = subprocess.run(["resvg", path, out], capture_output=True, text=True)
+        if r.returncode != 0:
+            problems.append("resvg failed: %s" % (r.stderr.strip() or "exit %d" % r.returncode))
+        elif r.stderr.strip():
+            problems.append("resvg warning (it may render black): %s" % r.stderr.strip().splitlines()[0])
 
     labelled = [r for r in rects if r["id"] and r["w"] > 0 and r["h"] > 0]
     for i, a in enumerate(labelled):
@@ -164,39 +236,47 @@ def check(path, video=False):
     for t in texts:
         if not t["content"]:
             continue
-        box = innermost_rect(t["x"], t["y"], rects)
-        if box and box["w"] > 0:
-            est = len(t["content"]) * t["size"] * CHAR_W
-            if est > box["w"] - 8:
-                problems.append("text overflow: #%s est %.0fpx in %.0fpx box"
-                                % (t["id"] or t["content"][:16], est, box["w"]))
-            bg = box["fill"]
-        else:
-            bg = next((r["fill"] for r in rects if not r["id"] and r["fill"]), (255, 255, 255))
-        if bg is None or t["fill"] is None:
+        x, y, w, h = text_box(t)
+        box = innermost(t["x"], t["y"], rects)
+        if box and (x < box["x"] - 2 or y < box["y"] - 2
+                    or x + w > box["x"] + box["w"] + 2 or y + h > box["y"] + box["h"] + 2):
+            problems.append("text overflow: #%s runs past #%s" % (t["id"] or t["content"][:16], box["id"]))
+        if canvas["w"] and canvas["h"] and (x < -1 or y < -1
+                                            or x + w > canvas["w"] + 1 or y + h > canvas["h"] + 1):
+            problems.append("text overflow: #%s runs past the frame" % (t["id"] or t["content"][:16]))
+        if t["why"] and t["why"] != "none":
+            problems.append("contrast unchecked: #%s fill '%s'" % (t["id"] or t["content"][:16], t["why"]))
             continue
-        ratio = contrast(t["fill"], bg)
-        need = 3.0 if t["size"] >= LARGE_PX else 4.5
+        if box:
+            if box["why"] and box["why"] != "none":
+                problems.append("contrast unchecked: #%s background '%s'"
+                                % (t["id"] or t["content"][:16], box["why"]))
+                continue
+            bg = box["rgb"]
+        else:
+            bg = next((r["rgb"] for r in rects if not r["id"] and r["w"] >= canvas["w"]
+                       and r["h"] >= canvas["h"] and r["rgb"]), (255, 255, 255))
+        if t["rgb"] is None or bg is None:
+            continue
+        ratio = contrast(t["rgb"], bg)
+        need = 3.0 if t["size"] >= LARGE_PX or (t["bold"] and t["size"] >= LARGE_BOLD_PX) else 4.5
         if ratio < need:
             problems.append("contrast %.2f < %.1f: #%s" % (ratio, need, t["id"] or t["content"][:16]))
 
     if video and canvas["w"] and canvas["h"]:
         portrait = canvas["h"] > canvas["w"]
-        for r in labelled + [t for t in texts if t["id"]]:
-            w = r.get("w", 0)
-            h = r.get("h", 0)
+        boxes = [(r["id"], r["x"], r["y"], r["w"], r["h"]) for r in labelled]
+        boxes += [(t["id"], *text_box(t)) for t in texts if t["id"] and t["content"]]
+        for eid, x, y, w, h in boxes:
             if w >= canvas["w"] and h >= canvas["h"]:
-                continue  # a full-canvas background is meant to reach every edge
-            if (r["x"] < EDGE_PX or r["y"] < EDGE_PX
-                    or r["x"] + w > canvas["w"] - EDGE_PX or r["y"] + h > canvas["h"] - EDGE_PX):
-                problems.append("safe area: #%s within %.0fpx of an edge" % (r["id"], EDGE_PX))
-            if portrait and "content" in r:
-                if not canvas["h"] * 0.125 <= r["y"] <= canvas["h"] * 0.875:
-                    problems.append("safe area: #%s outside middle 75%% vertically" % r["id"])
+                continue
+            if x < EDGE_PX or y < EDGE_PX or x + w > canvas["w"] - EDGE_PX or y + h > canvas["h"] - EDGE_PX:
+                problems.append("safe area: #%s within %.0fpx of an edge" % (eid, EDGE_PX))
+            if portrait and not canvas["h"] * 0.125 <= y + h / 2 <= canvas["h"] * 0.875:
+                problems.append("safe area: #%s outside middle 75%% vertically" % eid)
 
     if smil:
         problems.append("SMIL in draft: %s" % ", ".join(smil))
-
     return problems
 
 

@@ -31,16 +31,19 @@ and the build starts only after approval.
 
 - **Canvas and ids.** A `viewBox` canvas at the screen's real width. Give every discussable part an
   `id` (`id="card-session-list"`, `id="cta"`): feedback cites ids, and ids become component names.
-- **Tokens, not hex.** Style from a `<style>` block using the real `web/src/index.css` variable
-  names, values copied from `index.css`; take type sizes from the DESIGN.md scale. A magic number
-  that matches the draft means a token is missing: add it to DESIGN.md.
+- **Literal hex, token named.** Drafts use literal hex copied from `web/src/index.css`, never
+  `var()`: resvg cannot resolve `var()` or `:root` and renders those fills black. Keep the token
+  name on the element with `data-token="--primary"` so the build maps the colour back. Type sizes
+  come from the DESIGN.md scale. A magic number that matches the draft means a token is missing:
+  add it to DESIGN.md.
 - **Versioned.** `drafts/draft-v01.svg`, `draft-v02.svg`, … Never overwrite a round; the previous
   version stays for the side-by-side. Keep drafts outside the build tree until approved.
 - **No SMIL.** Drafts are static; motion belongs in the built screen.
 - **Check before showing.** Render, then check, and fix until clean:
   `resvg drafts/draft-v02.svg drafts/draft-v02.png`, then
   `python3 scripts/svg_check.py drafts/draft-v02.svg`. It flags overlapping parts, text overrunning
-  its box, AA contrast (4.5:1, 3:1 large) and SMIL. Never show a draft this has not passed.
+  its box or the frame, AA contrast (4.5:1; 3:1 for text 24 px or 18.66 px bold), any `var()` or
+  unresolved colour, resvg warnings and SMIL. Never show a draft this has not passed.
 - **Review page.** `node scripts/draft-review.mjs drafts/draft-v02.svg drafts/draft-v01.svg > drafts/review.html`
   gives one local page: the rendered PNG, the zoomable SVG and the previous version side by side,
   with a feedback box per element id. The owner opens it from `file://` (no server, no publishing)
