@@ -14,7 +14,9 @@ even when it is behind the main branch: you list it and ask.
 | Worktree | Action |
 | --- | --- |
 | Branch is an ancestor of the reference branch, or a GitHub pull request is MERGED and the local tip equals its head commit, and nothing guards it | auto-remove |
+| Detached HEAD whose commit is an ancestor of the reference branch, or is held by another local or remote branch (name it) | auto-remove the worktree |
 | Any other branch: unmerged, behind, diverged, or a merged pull request with commits after the merge | list it and ask the owner |
+| Detached HEAD whose commit no branch holds | list it and ask the owner |
 | Dirty or untracked files, a lock, a stash on the branch, an operation in progress (bisect, rebase, merge, cherry-pick, revert), or a live session working inside it | keep |
 | The main worktree, or a bare repository | never touch |
 | Directory already gone (prunable) | prune the stale entry |

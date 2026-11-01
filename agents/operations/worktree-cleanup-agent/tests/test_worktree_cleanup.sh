@@ -50,8 +50,20 @@ git worktree add -q -b live "$tmp/wt-live" HEAD
 live_pid=$!
 disown "$live_pid" 2>/dev/null || true
 
-# detached HEAD, clean
+# detached HEAD, clean and an ancestor of the reference
 git worktree add -q --detach "$tmp/wt-det" HEAD
+
+# detached HEAD with a commit no branch holds: real work, ask
+git worktree add -q --detach "$tmp/wt-det-ahead" HEAD
+printf 't\n' > "$tmp/wt-det-ahead/o"
+git -C "$tmp/wt-det-ahead" add o && git -C "$tmp/wt-det-ahead" commit -qm detached-work
+
+# detached HEAD whose commit another branch holds: safe to remove
+git worktree add -q -b holder "$tmp/wt-holder" HEAD
+printf 'u\n' > "$tmp/wt-holder/u"
+git -C "$tmp/wt-holder" add u && git -C "$tmp/wt-holder" commit -qm held
+held=$(git -C "$tmp/wt-holder" rev-parse HEAD)
+git worktree add -q --detach "$tmp/wt-det-held" "$held"
 
 # directory missing: the entry is prunable, the branch is still unmerged
 git worktree add -q -b prunable "$tmp/wt-prunable" HEAD
@@ -97,7 +109,10 @@ has 'wt-dirty.*keep.*dirty' || fail 'dirty guard missing'
 has 'wt-stash.*keep.*stash' || fail 'stash guard missing (WIP on ...)'
 has 'wt-locked.*keep.*locked' || fail 'locked guard missing'
 has 'wt-live.*keep.*live-session' || fail 'live-session guard missing'
-has 'wt-det.*auto-remove.*detached HEAD' || fail 'detached worktree not auto-removable'
+has 'wt-det .*auto-remove.*detached HEAD, ancestor of main' || fail 'detached ancestor not auto-removable'
+has 'wt-det-ahead.*ask-owner.*no branch holds it' || fail 'detached commit ahead of main not ask-owner'
+has 'wt-det-ahead.*1 ahead' || fail 'detached ahead count is not computed against HEAD'
+has 'wt-det-held.*auto-remove.*detached HEAD in holder' || fail 'detached commit held by a branch not auto-removable'
 has 'wt-prunable.*ask-owner.*prune entry; list, ask owner' || fail 'prunable row mishandled'
 has 'wt-pr-same.*auto-remove.*PR #11 MERGED, tip == headRefOid' || fail 'merged PR with exact tip not auto-removable'
 has 'wt-pr-after.*ask-owner.*!= headRefOid' || fail 'merged PR with later commits not ask-owner'
@@ -109,7 +124,9 @@ if "$script" --ref no-such-branch >/dev/null 2>&1; then fail 'unresolved --ref d
 
 "$script" --apply --ref main >/dev/null 2>&1 || fail 'apply run failed'
 [ ! -d "$tmp/wt-merged" ] || fail 'merged worktree not removed'
-[ ! -d "$tmp/wt-det" ] || fail 'detached worktree not removed'
+[ ! -d "$tmp/wt-det" ] || fail 'detached ancestor worktree not removed'
+[ ! -d "$tmp/wt-det-held" ] || fail 'detached commit held by a branch not removed'
+[ -d "$tmp/wt-det-ahead" ] || fail 'detached worktree with unique commits was removed'
 [ ! -d "$tmp/wt-pr-same" ] || fail 'merged-PR worktree not removed'
 for w in behind ahead dirty stash locked live; do
   [ -d "$tmp/wt-$w" ] || fail "guarded worktree wt-$w was removed"

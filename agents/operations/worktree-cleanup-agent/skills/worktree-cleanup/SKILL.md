@@ -48,6 +48,9 @@ The reference branch is the one checked out in the main worktree, or `--ref <bra
   remove; list it.
 - **ask-owner, "unmerged, N ahead"** — real unmerged work, including a branch that is behind the
   reference branch. List it and ask.
+- **detached HEAD** — counted against the worktree's HEAD commit, not a branch name. It is
+  auto-removable only when its commit is an ancestor of the reference or another local or remote
+  branch holds it (the evidence names the branch); a commit no branch holds is asked.
 - **keep** — a guard tripped. Never override a guard by hand; the row reappears when it clears.
 - **never** — the main worktree or a branch equal to the reference.
 - **prunable** — the directory is gone. The entry is pruned either way; the branch is classified

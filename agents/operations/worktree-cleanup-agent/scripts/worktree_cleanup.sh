@@ -85,14 +85,28 @@ for i in "${!w_path[@]}"; do
   guardstr=$(IFS=,; echo "${guards[*]:-}")
 
   behind="" ahead=""
-  if [ -n "$b" ]; then
-    behind=$(git rev-list --count "$b..$ref" 2>/dev/null) || behind=""
-    ahead=$(git rev-list --count "$ref..$b" 2>/dev/null) || ahead=""
+  obj=${b:-$h}
+  if [ -n "$obj" ]; then
+    behind=$(git rev-list --count "$obj..$ref" 2>/dev/null) || behind=""
+    ahead=$(git rev-list --count "$ref..$obj" 2>/dev/null) || ahead=""
   fi
   ba="?/?"; [ -n "$ahead" ] && ba="${behind}/${ahead}"
 
   if [ -z "$b" ]; then
-    class=auto-remove ev="detached HEAD" act="remove worktree" dflag=""
+    if [ -z "$ahead" ]; then
+      class=ask-owner ev="detached HEAD ${h:0:7}, cannot resolve" act="list, ask owner" dflag=""
+    elif [ "$ahead" = 0 ]; then
+      class=auto-remove ev="detached HEAD, ancestor of $ref" act="remove worktree" dflag=""
+    else
+      holds=$(git for-each-ref --contains "$h" --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null \
+                | grep -v '/HEAD$' | sort -u | head -n3 | paste -sd, - | sed 's/,/, /g')
+      if [ -n "$holds" ]; then
+        class=auto-remove ev="detached HEAD in ${holds}" act="remove worktree" dflag=""
+      else
+        class=ask-owner ev="detached HEAD, ${ahead} ahead, no branch holds it" \
+          act="list, ask owner" dflag=""
+      fi
+    fi
   elif [ "$b" = "$ref" ]; then
     class=never ev="same as reference $ref" act="keep" dflag=""
   elif [ -z "$ahead" ]; then
