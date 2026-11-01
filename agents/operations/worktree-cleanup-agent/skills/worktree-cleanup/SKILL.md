@@ -33,7 +33,7 @@ The default is a dry run. It prints one row per worktree:
 | BEH/AHD | commits the reference branch has that the branch lacks, and the reverse |
 | CLASS | `auto-remove`, `ask-owner`, `keep` or `never` |
 | EVIDENCE | why: ancestor of the reference, pull request number and state with its head commit, or "unmerged, N ahead" |
-| GUARDS | `dirty`, `locked`, `stash`, `live-session`, or empty |
+| GUARDS | `dirty`, `locked`, `stash`, `live-session`, `in-progress`: a bisect, rebase, merge, cherry-pick or revert is unfinished, or empty |
 | ACTION | what `--apply` will do |
 
 The reference branch is the one checked out in the main worktree, or `--ref <branch>`.
@@ -50,6 +50,8 @@ The reference branch is the one checked out in the main worktree, or `--ref <bra
   reference branch. List it and ask.
 - **keep** — a guard tripped. Never override a guard by hand; the row reappears when it clears.
 - **never** — the main worktree or a branch equal to the reference.
+- **prunable** — the directory is gone. The entry is pruned either way; the branch is classified
+  like any other, so an unmerged branch on it is still asked, not deleted.
 
 ## 3. Apply only the safe rows
 
