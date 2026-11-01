@@ -80,7 +80,7 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/apps/frontend-ui-agent",
       "ref": "main",
-      "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+      "sha": "e857f2c6362de8385ff01fe8e4c8a5ab024aa24e"
     },
     {
       "name": "team-lead-agent",
@@ -199,7 +199,7 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/apps/motion-video-agent",
       "ref": "main",
-      "sha": "903421331fc49a7b577e3338375e2a265c89b67e"
+      "sha": "e857f2c6362de8385ff01fe8e4c8a5ab024aa24e"
     },
     {
       "name": "worktree-cleanup-agent",
