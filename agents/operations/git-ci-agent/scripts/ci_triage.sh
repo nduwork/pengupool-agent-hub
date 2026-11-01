@@ -2,8 +2,10 @@
 # Triage a failed run by hand, the same way the reusable workflow does.
 #
 #   cd <checkout of the failing repository at the failing commit>
-#   gh run view <run-id> --log-failed | tail -n 400 > /tmp/failed.log
-#   ~/Documents/repos/ci-debug/scripts/ci_triage.sh <run-id> /tmp/failed.log /tmp/report.md
+#   gh run view <run-id> --log-failed | tail -n 400 | ci_triage.sh <run-id>
+# Two copies of this helper never share a scratch directory: with no paths given
+# it writes failed.log and report.md under a fresh `mktemp -d` and prints them.
+#   ci_triage.sh <run-id> <log-file> [<report-file>]   # explicit paths win
 #
 # The local model runner (pi + Ollama today; see run_model below) may edit the
 # working tree; review `git diff` and the report. It runs with no GitHub token
@@ -11,9 +13,23 @@
 # .github/workflows/triage.yml.
 set -euo pipefail
 
-run_id="$1"
-log_file="$2"
-report_file="$3"
+print_paths=0
+if [ "${1:-}" = "--print-paths" ]; then print_paths=1; shift; fi
+run_id="${1:?usage: ci_triage.sh <run-id> [log-file [report-file]]}"
+shift
+if [ "$#" -ge 2 ]; then
+  log_file="$1"
+  report_file="$2"
+elif [ "$#" -eq 1 ]; then
+  log_file="$1"
+  report_file="$(mktemp -d "${TMPDIR:-/tmp}/ci-triage.XXXXXX")/report.md"
+else
+  workdir="$(mktemp -d "${TMPDIR:-/tmp}/ci-triage.XXXXXX")"
+  log_file="$workdir/failed.log"
+  report_file="$workdir/report.md"
+fi
+if [ "$print_paths" = 1 ]; then printf '%s\n%s\n' "$log_file" "$report_file"; exit 0; fi
+if [ "$#" -eq 0 ]; then cat > "$log_file"; fi
 model="${CI_DEBUG_MODEL:-qwen3.8:27b}"
 checks="${CI_DEBUG_CHECKS:-the checks AGENTS.md or README.md documents}"
 
@@ -45,3 +61,4 @@ run_model() {
 
 run_model "$prompt" > "$report_file" 2>&1 \
   || echo "The model runner exited with an error; see the report above." >> "$report_file"
+echo "report: $report_file"
