@@ -28,7 +28,7 @@ Name the engine in the brief; otherwise the HTML route is used.
 ```
 <studio>/
   package.json            # playwright pinned; `npx playwright install chromium`
-  scripts/                # render.mjs, sketch.mjs, qa.sh copied from this skill
+  scripts/                # render.mjs, sketch.mjs, svg_check.py, qa.sh copied from this skill
   motion.js               # easing / duration / stagger tokens: no inline numbers in scenes
   RULES.md                # render contract + ban list + QA rules; every fix adds a rule
   pieces/<name>/
@@ -66,13 +66,9 @@ music.
 1. **Brief.** Fill every field of the brief in `references/brief.md`: GOAL first, then TIME
    (seconds × fps = frames). Turn adjectives into numbers. Write the shot list: one hero move per
    shot, frame ranges, the transition (default: cut).
-2. **Sketch (cheap, before any scene code).** Write only `shots.json` (shots with frame ranges,
-   beat, hero move, transition, and labelled boxes moving x0,y0 → x1,y1 with a named ease; the
-   format is at the top of `scripts/sketch.mjs`), then `node scripts/sketch.mjs shots.json > sketch.html`.
-   The owner opens it locally (no server, no publishing), plays or scrubs the wireframe, writes
-   feedback per shot and pastes back or downloads `feedback.md`. Revise `shots.json` only, never the
-   page, until the owner approves pacing and story. `sketch.html?stage` works with `render.mjs`
-   for a low-res animatic (pass `--width`/`--height` in the piece's aspect ratio).
+2. **Sketch (cheap, before any scene code).** Write `shots.json` plus one hand-written SVG key
+   frame per shot (`shot-<id>.svg`), check each frame, and build the local review page. The exact
+   files, checks, versioning and stop rule are in [references/sketch.md](references/sketch.md).
 3. **Assets.** Capture real screens, logo and numbers into `assets/` and list them in the brief.
    Missing asset → stop and ask the owner.
 4. **Scene.** Build `src/index.html` against the contract and `motion.js` tokens. While

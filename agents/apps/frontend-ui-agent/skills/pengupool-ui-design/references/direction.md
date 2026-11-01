@@ -17,12 +17,44 @@ For a new screen or a visual change, write a plan of a few lines before any code
 - **Tokens:** which existing DESIGN.md tokens it uses, and any new one it needs, with the reason.
 - **Type:** which roles appear (body, mono identifiers, `SectionTitle`) and the one place, if any,
   where type carries emphasis.
-- **Layout:** one sentence plus an ASCII wireframe; say what is aligned to what. Compare two
-  wireframes when the layout is not obvious.
+- **Layout:** one sentence plus a hand-written SVG draft; say what is aligned to what. Compare two
+  drafts when the layout is not obvious.
 - **The one thing:** the single element the screen should be remembered by.
 
 Then check the plan: would it come out the same for any other developer tool? If a part would, it
 is a default, not a choice. Change that part and say what changed and why. Build only after that.
+
+## Draft, review, then build
+
+The SVG draft is the plan made visible: the owner reviews it before any component code is written,
+and the build starts only after approval.
+
+- **Canvas and ids.** A `viewBox` canvas at the screen's real width. Give every discussable part an
+  `id` (`id="card-session-list"`, `id="cta"`): feedback cites ids, and ids become component names.
+- **Literal hex, token named.** Drafts use literal hex copied from `web/src/index.css`, never
+  `var()`: resvg cannot resolve `var()` or `:root` and renders those fills black. Keep the token
+  name on the element with `data-token="--primary"` so the build maps the colour back. Fills may
+  sit inline or in a `<style>` rule: contrast is read from the rendered PNG, so either works. Type
+  sizes come from the DESIGN.md scale; keep font-size and text-anchor inline or in a simple rule,
+  since the check needs them for the overflow test. A magic number that matches the draft means a
+  token is missing: add it to DESIGN.md.
+- **Versioned.** `drafts/draft-v01.svg`, `draft-v02.svg`, … Never overwrite a round; the previous
+  version stays for the side-by-side. Keep drafts outside the build tree until approved.
+- **No SMIL.** Drafts are static; motion belongs in the built screen.
+- **Check before showing.** Render, then check: `resvg drafts/draft-v02.svg drafts/draft-v02.png`,
+  then `python3 scripts/svg_check.py drafts/draft-v02.svg > drafts/draft-v02.check.txt`. Fix every
+  failure before showing the draft: overlapping parts, text overrunning its box or the frame,
+  `var()` in a fill, resvg errors, SMIL. Contrast is advisory: every contrast result, including a
+  text or tspan that is not visible, is a `WARN` for the owner to confirm by eye on the review
+  page; it never blocks. The check does not guarantee AA: a glyph exactly matching its background
+  is a known limit, and a rotated or scaled element warns that overflow and safe area were skipped.
+- **Review page.** `node scripts/draft-review.mjs drafts/draft-v02.svg drafts/draft-v01.svg > drafts/review.html`
+  gives one local page: the rendered PNG, the zoomable SVG and the previous version side by side,
+  with a feedback box per element id and any `WARN` lines from `<draft>.check.txt` at the top. The
+  owner opens it from `file://` (no server, no publishing) and pastes `feedback.md` back; each
+  round starts with empty boxes.
+- **Loop.** Revise the SVG only, re-render, re-check, cut a new version. Stop when the owner
+  approves, or after two rounds without convergence stop and ask, showing both versions.
 
 ## Defaults that read as generated
 
