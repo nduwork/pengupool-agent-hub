@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Self-test for the shared SVG draft check (scripts/svg_check.py copies).
 
-Every fixture below is a known failure (or a clean control), and the unit checks
-pin the maths. The test fails if a check is removed: pixel contrast, not-visible
-text, tspan/gradient scoring, text size, overflow on every edge, safe area,
-SMIL, var(), no-opaque-background, resvg stderr/return/missing, PNG decoding, or
-drift between the two copies.
+Every fixture is a known failure, warning or clean control; the unit checks pin
+the maths. The test fails if a check is removed: worst-glyph contrast, not-visible
+text, tspan/gradient scoring, minimum glyph, size, overflow, every safe-area edge,
+SMIL, var(), no-opaque-background, resvg stderr/return/missing, PNG decoding and
+the decode-error branch, or drift between the two copies.
 
 Run: python3 scripts/svg_check_selftest.py
 """
@@ -30,12 +30,10 @@ def svg(body, w=400, h=200):
             'viewBox="0 0 %d %d">%s</svg>' % (w, h, w, h, body))
 
 
-# --- fixtures ---------------------------------------------------------------
-
 BAD = svg(WHITE +
           '<rect id="a" x="10" y="10" width="120" height="60" fill="#0d9488"/>'
           '<rect id="b" x="80" y="40" width="120" height="60" fill="#e5e7eb"/>'
-          '<text id="label" x="20" y="45" font-size="14" fill="#ffffff">fails aa</text>'
+          '<text id="label" x="20" y="35" font-size="14" fill="#ffffff">fails aa</text>'
           '<animateMotion dur="1s" path="M0,0 L10,0"/>')
 OVERFLOW = svg(WHITE + '<text id="long" x="20" y="100" font-size="16" fill="#000000">%s</text>'
                % ("a line far too long for the frame " * 3))
@@ -73,7 +71,6 @@ DEFAULT16 = svg(WHITE + '<text id="d" x="20" y="100" fill="#000000">'
 SANE = svg(WHITE + '<style>.ok{fill:#000000}</style>'
            '<text class="ok" id="ok" x="20" y="60" font-size="16">style fills are fine now</text>')
 
-# blocking round 6: one readable part must not rescue an unreadable one
 PRICE = svg(WHITE + '<text id="p" x="20" y="80" font-size="16" fill="#111111">$49 '
             '<tspan fill="#cccccc">per month billed yearly</tspan></text>')
 GRADIENT = svg('<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0">'
@@ -86,14 +83,21 @@ PALEDOT = svg(WHITE + '<text id="d" x="20" y="80" font-size="16" fill="#fefefe">
 TSPAN_OK = svg(WHITE + '<text id="tk" x="20" y="80" font-size="16" fill="#111111">$49 '
               '<tspan fill="#111111">per month</tspan></text>')
 
+# one low glyph among many readable ones: only the minimum catches it
+MIN_GLYPH = svg(WHITE + '<rect x="178" y="40" width="18" height="24" fill="#333333"/>'
+                '<text id="mg" x="20 60 100 140 180 220 260 300 340 380" y="60" '
+                'font-size="16" fill="#000000">HHHHHHHHHH</text>')
+WARN_GREY = svg(WHITE + '<text id="wg" x="20" y="60" font-size="14" fill="#6b7280">'
+                'grey token text</text>')
+
 NO_BG = svg('<text id="t" x="20" y="60" font-size="20" fill="#111111">no background rect</text>')
 NESTED = svg('<rect id="outer" x="0" y="0" width="400" height="200" fill="#ffffff"/>'
              '<rect id="inner" x="50" y="50" width="100" height="50" fill="#e5e7eb"/>')
-EDGE_R = svg(WHITE.replace('width="400" height="200"', 'width="1280" height="720"') +
+EDGE_R = svg('<rect x="0" y="0" width="1280" height="720" fill="#ffffff"/>'
              '<rect id="r" x="1200" y="300" width="100" height="100" fill="#e5e7eb"/>', 1280, 720)
-EDGE_B = svg(WHITE.replace('width="400" height="200"', 'width="1280" height="720"') +
+EDGE_B = svg('<rect x="0" y="0" width="1280" height="720" fill="#ffffff"/>'
              '<rect id="b" x="600" y="640" width="100" height="100" fill="#e5e7eb"/>', 1280, 720)
-EDGE_T = svg(WHITE.replace('width="400" height="200"', 'width="1280" height="720"') +
+EDGE_T = svg('<rect x="0" y="0" width="1280" height="720" fill="#ffffff"/>'
              '<rect id="t" x="600" y="10" width="100" height="50" fill="#e5e7eb"/>', 1280, 720)
 ANCHOR_END = svg(WHITE + '<text id="e" x="390" y="100" font-size="16" fill="#000000" '
                 'text-anchor="end">a caption that ends at the right edge</text>')
@@ -102,6 +106,12 @@ ANCHOR_MID = svg(WHITE + '<text id="m" x="200" y="100" font-size="16" fill="#000
 TX = svg(WHITE + '<g transform="translate(180,0)">'
          '<rect id="g1" x="10" y="10" width="120" height="60" fill="#e5e7eb"/></g>'
          '<rect id="r2" x="80" y="40" width="120" height="60" fill="#eeeeee"/>')
+ROTATE = svg('<rect x="0" y="0" width="400" height="400" fill="#ffffff"/>'
+             '<text id="r" transform="rotate(90 200 200)" x="200" y="120" font-size="16" '
+             'fill="#fefefe">rotated pale</text>', 400, 400)
+VIEWBOX = ('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="100 100 400 200">'
+           '<rect x="100" y="100" width="400" height="200" fill="#ffffff"/>'
+           '<text id="v" x="120" y="160" font-size="16" fill="#000000">readable offset</text></svg>')
 SMIL_SET = svg(WHITE + '<text id="s" x="20" y="60" font-size="16" fill="#000000">x'
                '<set attributeName="fill" to="#000"/></text>')
 SIZE_UNK = svg('<style>.a .b{font-size:48px}</style>' + WHITE +
@@ -115,8 +125,6 @@ GOOD = svg(WHITE + '<rect id="a" x="10" y="10" width="120" height="60" fill="#ff
            '<rect id="b" x="200" y="10" width="120" height="60" fill="#e5e7eb"/>'
            '<text id="label" x="20" y="45" font-size="14" fill="#000000">clean</text>')
 
-
-# --- helpers ----------------------------------------------------------------
 
 def load(path):
     spec = importlib.util.spec_from_file_location("svg_check_%d" % abs(hash(path)), path)
@@ -146,94 +154,97 @@ def main():
     assert open(COPIES[0], "rb").read() == open(COPIES[1], "rb").read(), \
         "the two svg_check.py copies differ; keep them byte-identical"
     mod = load(COPIES[0])
-    check = mod.check
 
-    def problems(text, video=False):
-        return check(write(text), video=video)
+    def run(text, video=False):
+        return mod.check(write(text), video=video)
 
     def has(ps, word):
         return any(word in p for p in ps)
 
-    # maths pinned: mutations of luminance / alpha compositing fail here
+    # maths pinned: luminance / alpha-compositing mutations fail here
     assert abs(mod.contrast((255, 0, 0), (255, 255, 255)) - 3.998) < 0.01, "luminance changed"
     assert abs(mod.contrast((0, 0, 255), (255, 255, 255)) - 8.59) < 0.02, "luminance changed"
     assert mod.pixel(bytes([0, 0, 0, 128]), 4, 0) == (127, 127, 127), "alpha compositing changed"
 
-    bad = problems(BAD)
-    assert has(bad, "overlap") and has(bad, "contrast") and has(bad, "SMIL"), "BAD: %s" % bad
-    assert has(problems(OVERFLOW), "runs past the frame"), "frame overflow"
-    assert has(problems(BOXOVER), "runs past #box"), "box overflow"
+    f, w = run(BAD)
+    assert has(f, "overlap") and has(f, "SMIL"), "BAD failures: %s" % f
+    assert has(w, "borderline"), "BAD should warn borderline: %s" % w
+    assert has(run(OVERFLOW)[0], "runs past the frame"), "frame overflow"
+    assert has(run(BOXOVER)[0], "runs past #box"), "box overflow"
 
-    assert has(problems(VIDEO, video=True), "safe area"), "--video safe area"
-    assert not has(problems(VIDEO, video=False), "safe area"), "safe area without --video"
-    assert has(problems(MIDDLE, video=True), "middle 75%"), "portrait middle 75%%"
-    assert has(problems(EDGE_R, video=True), "safe area"), "right safe-area edge"
-    assert has(problems(EDGE_B, video=True), "safe area"), "bottom safe-area edge"
-    assert has(problems(EDGE_T, video=True), "safe area"), "top safe-area edge"
+    assert has(run(VIDEO, video=True)[0], "safe area"), "--video safe area"
+    assert not has(run(VIDEO)[0], "safe area"), "safe area without --video"
+    assert has(run(MIDDLE, video=True)[0], "middle 75%"), "portrait middle 75%%"
+    assert has(run(EDGE_R, video=True)[0], "safe area"), "right safe-area edge"
+    assert has(run(EDGE_B, video=True)[0], "safe area"), "bottom safe-area edge"
+    assert has(run(EDGE_T, video=True)[0], "safe area"), "top safe-area edge"
 
-    large = problems(LARGE)
-    assert has(large, "#t18") and has(large, "contrast"), "18px normal treated as large"
-    assert not has(large, "#t19"), "bold 19px treated as normal"
+    f, w = run(LARGE)
+    assert has(w, "#t18"), "18px normal should warn: %s %s" % (f, w)
+    assert not has(f, "#t19") and not has(w, "#t19"), "bold 19px should pass"
 
-    assert has(problems(VAR), "var()"), "var()"
+    assert has(run(VAR)[0], "var()"), "var()"
     if shutil.which("resvg"):
-        assert has(problems(MASK), "resvg warning"), "resvg stderr"
+        assert has(run(MASK)[0], "resvg warning"), "resvg stderr"
 
-    # round 5 false-cleans
-    assert has(problems(STYLEFILL), "contrast"), "style fill ignored"
-    assert has(problems(ALPHA0), "not visible"), "zero opacity"
-    assert has(problems(PATHBG), "not visible"), "same-colour path"
-    assert has(problems(TSPAN), "contrast"), "tspan fill"
-    assert has(problems(STROKE), "contrast"), "stroke-only text"
-    assert has(problems(HIDDEN), "not visible"), "text under a rect"
-    assert has(problems(SIZERULE), "overflow"), "style font-size"
-    assert has(problems(DEFAULT16), "overflow"), "default font-size"
-    assert not has(problems(SANE), "contrast"), "valid style fill"
+    for text, word in ((STYLEFILL, "contrast"), (ALPHA0, "not visible"), (PATHBG, "not visible"),
+                       (TSPAN, "contrast"), (STROKE, "contrast"), (HIDDEN, "not visible"),
+                       (SIZERULE, "overflow"), (DEFAULT16, "overflow"), (PRICE, "contrast"),
+                       (GRADIENT, "contrast"), (PALEDOT, "contrast"), (MIN_GLYPH, "contrast"),
+                       (ROTATE, "contrast")):
+        assert has(run(text)[0], word), "%s not caught" % text[:24]
+    assert not has(run(TSPAN_OK)[0], "contrast"), "uniform tspan wrongly failed"
+    assert not has(run(SANE)[0], "contrast"), "valid style fill wrongly failed"
+    f, w = run(WARN_GREY)
+    assert not has(f, "contrast"), "compliant grey should not fail"
 
-    # blocking round 6: a readable part must not rescue the text
-    assert has(problems(PRICE), "contrast"), "pale tspan rescued by the price"
-    assert has(problems(GRADIENT), "contrast"), "gradient rescued by the dark half"
-    assert has(problems(PALEDOT), "contrast"), "pale words rescued by the dot"
-    assert not has(problems(TSPAN_OK), "contrast"), "uniform tspan wrongly flagged"
-
-    # should-fix round 6
-    assert has(problems(NO_BG), "no opaque background"), "translucent background"
-    assert not has(problems(NESTED), "overlap"), "nested rect flagged as overlap"
-    assert not has(problems(ANCHOR_END), "overflow"), "anchor=end ignored"
-    assert not has(problems(ANCHOR_MID), "overflow"), "anchor=middle ignored"
-    assert has(problems(TX), "overlap"), "translate ignored"
-    assert has(problems(SMIL_SET), "SMIL"), "<set> not caught"
-    assert has(problems(SIZE_UNK), "font size unknown"), "size unknown not reported"
-    assert has(problems(WEIGHT_UNK), "font weight unknown"), "weight unknown not reported"
-    assert has(problems(ANCHOR_UNK), "text anchor unknown"), "anchor unknown not reported"
+    assert has(run(NO_BG)[0], "no opaque background"), "translucent background"
+    assert not has(run(NESTED)[0], "overlap"), "nested rect flagged as overlap"
+    assert not has(run(ANCHOR_END)[0], "overflow"), "anchor=end ignored"
+    assert not has(run(ANCHOR_MID)[0], "overflow"), "anchor=middle ignored"
+    assert has(run(TX)[0], "overlap"), "translate ignored"
+    assert not has(run(VIEWBOX)[0], "overflow"), "viewBox origin mishandled"
+    assert has(run(SMIL_SET)[0], "SMIL"), "<set> not caught"
+    assert has(run(SIZE_UNK)[0], "font size unknown"), "size unknown"
+    assert has(run(WEIGHT_UNK)[0], "font weight unknown"), "weight unknown"
+    assert has(run(ANCHOR_UNK)[0], "text anchor unknown"), "anchor unknown"
 
     # PNG filter 3 (Average): decode must reconstruct the raw pixels
     png = craft_png(1, 2, [(0, bytes([100, 150, 200, 255])), (3, bytes([0, 241, 226, 128]))])
     path = tempfile.mkstemp(suffix=".png")[1]
     open(path, "wb").write(png)
-    w, h, ch, raw = mod.decode_png(path)
-    assert (w, h, ch) == (1, 2, 4) and mod.pixel(raw, ch, 0) == (100, 150, 200) \
+    w_, h_, ch, raw = mod.decode_png(path)
+    assert (w_, h_, ch) == (1, 2, 4) and mod.pixel(raw, ch, 0) == (100, 150, 200) \
         and mod.pixel(raw, ch, 1) == (50, 60, 70), "PNG Average filter"
+
+    # decode-error branch
+    orig_decode = mod.decode_png
+    mod.decode_png = lambda _: (_ for _ in ()).throw(ValueError("boom"))
+    try:
+        assert has(run(GOOD)[0], "PNG decode failed"), "decode error not reported"
+    finally:
+        mod.decode_png = orig_decode
 
     # resvg failure / absence branches
     orig_render = mod.render
     mod.render = lambda p: (p, types.SimpleNamespace(returncode=1, stderr="boom"))
     try:
-        assert has(problems(GOOD), "resvg failed"), "resvg return code ignored"
+        assert has(run(GOOD)[0], "resvg failed"), "resvg return code ignored"
     finally:
         mod.render = orig_render
     orig_which = mod.shutil.which
     mod.shutil.which = lambda _: None
     try:
-        assert has(problems(GOOD), "resvg not found"), "resvg-missing branch"
+        assert has(run(GOOD)[0], "resvg not found"), "resvg-missing branch"
     finally:
         mod.shutil.which = orig_which
 
-    good = problems(GOOD)
-    assert not any(k in p for p in good for k in
+    f, w = run(GOOD)
+    assert not any(k in p for p in f for k in
                    ("overlap", "contrast", "SMIL", "overflow", "safe area", "opaque")), \
-        "clean fixture wrongly flagged: %s" % good
-    print("ok: contrast/tspan/gradient, not-visible, size, overflow, safe-area, SMIL, var(), "
+        "clean fixture wrongly failed: %s" % f
+    assert not w, "clean fixture wrongly warned: %s" % w
+    print("ok: worst-glyph contrast, not-visible, size, overflow, safe-area, SMIL, var(), "
           "opaque, resvg and PNG checks all bite")
 
 

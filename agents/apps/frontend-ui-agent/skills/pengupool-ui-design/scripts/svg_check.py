@@ -2,28 +2,37 @@
 """Check a hand-written SVG draft before showing it to the owner for review.
 
 Contrast is measured from the PNG the owner actually sees, not from parsing
-paint. For each text (and each <tspan>) the check renders the text's row band
-once with it and once without it; pixels that change are its visible glyphs, and
-their contrast against the same pixels without it is the real contrast. A low
-percentile of the per-column best contrast is scored, so one readable part
-cannot rescue an unreadable one (a pale tspan, white text over a gradient). A
-text that changes no pixel is "not visible". This follows the cascade, opacity,
-colour alpha, images, paths, tspans, inheritance and paint order.
+paint. For each text (and each <tspan>) the whole frame is rendered once with it
+and once without it; pixels that change are its visible glyphs, and the score is
+the WORST glyph's best contrast. Rendering the whole frame (not a guessed band)
+covers multiple x positions, rotate, scale, dy, per-tspan y and textLength. A
+text that changes no pixel is "not visible".
 
-Also checked:
+Two levels, so the check never promises WCAG precision it cannot deliver:
+  - FAIL below 3.0:1 (clearly unreadable); only failures block the draft.
+  - WARN from 3.0:1 up to the AA threshold (4.5:1, or 3:1 for large text):
+    "borderline contrast, check by eye on the review page".
+A glyph that exactly matches its background changes no pixel and is a known
+limit; a fully invisible text is still reported.
+
+Also checked (failures):
   - resvg exits 0 and prints nothing on stderr
-  - no fill uses var() (resvg cannot resolve it)
+  - no fill uses var()
   - the draft has an opaque background (no pixel is translucent), since the
     review page shows it on light or dark
   - no two labelled rects partially overlap (nesting is fine)
-  - no text overruns its box, or the frame when it has no box (font-size from a
-    style attribute, a matching simple stylesheet rule, or the attribute)
-  - --video: nothing labelled within 60 px of an edge; for portrait, key text
-    stays in the middle 75 % vertically
+  - no text overruns its box, or the frame, when its positioning is simple
+  - --video: nothing within 60 px of an edge; portrait key text in the middle
+    75 % vertically, when positioning is simple
   - no SMIL (animate/animateTransform/animateMotion/animateColor/set)
 
+Geometry only understands translate offsets and a single x/y; a rotated or
+scaled element is still contrast-checked, but its overflow/safe-area is skipped
+rather than guessed.
+
 Usage: python3 scripts/svg_check.py draft.svg [--video]
-Exit 0 clean; exit 1 with one line per problem.
+Exit 0 clean (warnings allowed); exit 1 on a failure. Prints WARN lines for
+borderline contrast.
 
 A byte-identical copy lives in motion-video-agent's skill scripts directory;
 the two skills install from separate subdirectories, so it cannot be shared
@@ -43,6 +52,7 @@ import zlib
 
 LARGE_PX = 24.0
 LARGE_BOLD_PX = 18.66
+FAIL_RATIO = 3.0
 EDGE_PX = 60.0
 CHAR_W = 0.6  # rough advance per character, in em
 SMIL = {"animate", "animateTransform", "animateMotion", "animateColor", "set"}
@@ -69,6 +79,10 @@ def px(value):
     return float(m.group(1)) if m else None
 
 
+def single(value):
+    return value is None or re.fullmatch(r"\s*[-+]?[\d.]+\s*", value) is not None
+
+
 def decls(text):
     out = {}
     for part in text.split(";"):
@@ -90,6 +104,16 @@ def walk(root):
         for child in el:
             yield from visit(child, tx, ty)
     return visit(root, 0.0, 0.0)
+
+
+def plain_placement(el):
+    """True when translate offsets and a single x/y describe the element."""
+    if re.sub(r"translate\([^)]*\)", "", el.get("transform") or "").strip():
+        return False
+    if not (single(el.get("x")) and single(el.get("y"))):
+        return False
+    return not any(single(ts.get(p)) is False for ts in el.iter()
+                   if local(ts.tag) == "tspan" for p in ("x", "y", "dx", "dy"))
 
 
 def simple_match(part, el):
@@ -162,7 +186,7 @@ def collect(root):
         if tag == "rect":
             rects.append({"id": el.get("id", ""), "x": num(el.get("x")) + tx,
                           "y": num(el.get("y")) + ty, "w": num(el.get("width")),
-                          "h": num(el.get("height"))})
+                          "h": num(el.get("height")), "plain": plain_placement(el)})
         elif tag == "text":
             raw, unsure = metric(el, rules, "font-size")
             size = None if unsure else px(raw if raw is not None else "16")
@@ -177,7 +201,7 @@ def collect(root):
                     ts.set("data-check", marker)
                     tspans.append((marker, "".join(ts.itertext()).strip()))
             texts.append({
-                "el": el, "marker": "t%d" % i, "tspans": tspans,
+                "el": el, "marker": "t%d" % i, "tspans": tspans, "plain": plain_placement(el),
                 "id": el.get("id", ""), "x": num(el.get("x")) + tx,
                 "y": num(el.get("y")) + ty, "size": size, "unsure": unsure,
                 "weight_unsure": wunsure, "anchor_unsure": aunsure,
@@ -199,17 +223,6 @@ def text_box(t):
         x = t["x"]
     size = t["size"] or 0
     return x, t["y"] - size, w, size * 1.15
-
-
-def band_for(canvas, t):
-    """The row band around a text, generous enough for any glyph width."""
-    x0, y0, w, h = text_box(t)
-    size = t["size"] or 16
-    x = max(canvas["x"], x0 - 2 * size)
-    x2 = min(canvas["x"] + canvas["w"], x0 + w * 1.3 + 2 * size)
-    y = max(canvas["y"], y0 - size)
-    y2 = min(canvas["y"] + canvas["h"], y0 + h + size)
-    return {"x": x, "y": y, "w": max(1.0, x2 - x), "h": max(1.0, y2 - y)}
 
 
 def contains(a, b):
@@ -309,21 +322,16 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
-def band_score(full, without):
-    """Low percentile of the per-column best contrast over changed pixels.
-
-    Returns None when the removal changed no pixel (the text is not visible).
-    The percentile keeps one readable part (a dark dot, the readable third of a
-    gradient) from rescuing an unreadable one.
-    """
+def glyph_score(full, without):
+    """The worst glyph's best contrast over the whole frame, or None if the
+    removal changed no pixel (the text is not visible)."""
     fw, fh, fch, fraw = full
     ww, wh, wch, wraw = without
     if (fw, fh) != (ww, wh):
         return None
     changed = {}
     for r in range(fh):
-        fo = r * fw * fch
-        wo = r * ww * wch
+        fo, wo = r * fw * fch, r * ww * wch
         if fch == wch and fraw[fo:fo + fw * fch] == wraw[wo:wo + ww * wch]:
             continue
         for c in range(fw):
@@ -332,25 +340,24 @@ def band_score(full, without):
                 changed[(r, c)] = contrast(a, b)
     if not changed:
         return None
-    # One score per connected glyph: an anti-aliased edge belongs to its glyph,
-    # so a glyph scores its best pixel and a pale glyph cannot hide behind a
-    # neighbouring readable one.
-    comps, seen = [], set()
-    for start in changed:
-        if start in seen:
-            continue
-        stack, best = [start], 0.0
-        seen.add(start)
-        while stack:
-            r, c = stack.pop()
-            best = max(best, changed[(r, c)])
-            for q in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)):
-                if q in changed and q not in seen:
-                    seen.add(q)
-                    stack.append(q)
-        comps.append(best)
-    comps.sort()
-    return comps[max(0, int(round(0.10 * (len(comps) - 1))))]
+    # Split into glyphs by column runs (blank columns separate them), score each
+    # run by its best pixel, and take the worst. Tiny anti-alias specks are not
+    # glyphs, so runs with fewer than five changed pixels are ignored.
+    cols = {}
+    for (r, c), ratio in changed.items():
+        best, n = cols.get(c, (0.0, 0))
+        cols[c] = (max(best, ratio), n + 1)
+    present, runs, run = sorted(cols), [], []
+    for c in present:
+        if run and c - run[-1] > 2:
+            runs.append(run)
+            run = []
+        run.append(c)
+    if run:
+        runs.append(run)
+    scores = [max(cols[c][0] for c in r) for r in runs
+              if sum(cols[c][1] for c in r) >= 5]
+    return min(scores or [max(cols[c][0] for c in cols)])
 
 
 def has_transparency(full):
@@ -367,121 +374,115 @@ def render(path):
     return out, subprocess.run(["resvg", path, out], capture_output=True, text=True)
 
 
-def render_band(root, band, remove=None):
+def render_without(root, marker):
     tree = copy.deepcopy(root)
-    if remove is not None:
-        for parent in tree.iter():
-            for child in list(parent):
-                if child.get("data-check") == remove:
-                    parent.remove(child)
-                    break
-    tree.set("width", "%.0f" % band["w"])
-    tree.set("height", "%.0f" % band["h"])
-    tree.set("viewBox", "%g %g %g %g" % (band["x"], band["y"], band["w"], band["h"]))
-    path = os.path.join(tempfile.mkdtemp(), "band.svg")
+    for parent in tree.iter():
+        for child in list(parent):
+            if child.get("data-check") == marker:
+                parent.remove(child)
+                break
+    path = os.path.join(tempfile.mkdtemp(), "without.svg")
     ET.ElementTree(tree).write(path, encoding="utf-8", xml_declaration=True)
     return render(path)[0]
 
 
 def check(path, video=False):
-    problems = []
+    failures, warnings = [], []
     try:
         root = ET.parse(path).getroot()
     except ET.ParseError as e:
-        return ["not valid SVG/XML: %s" % e]
+        return ["not valid SVG/XML: %s" % e], []
     canvas, rects, texts, smil, style = collect(root)
 
     if re.search(r"fill\s*[:=]\s*[\"']?[^\"'};]*var\(", open(path, encoding="utf-8").read()):
-        problems.append("var() in a fill: resvg renders it black; use literal hex with data-token")
+        failures.append("var() in a fill: resvg renders it black; use literal hex with data-token")
     if smil:
-        problems.append("SMIL in draft: %s" % ", ".join(smil))
+        failures.append("SMIL in draft: %s" % ", ".join(smil))
 
     labelled = [r for r in rects if r["id"] and r["w"] > 0 and r["h"] > 0]
     for i, a in enumerate(labelled):
         for b in labelled[i + 1:]:
-            if contains(a, b) or contains(b, a):
+            if not (a["plain"] and b["plain"]) or contains(a, b) or contains(b, a):
                 continue
             ox = min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"])
             oy = min(a["y"] + a["h"], b["y"] + b["h"]) - max(a["y"], b["y"])
             if ox > 2 and oy > 2:
-                problems.append("overlap: #%s x #%s (%dx%d px)" % (a["id"], b["id"], ox, oy))
+                failures.append("overlap: #%s x #%s (%dx%d px)" % (a["id"], b["id"], ox, oy))
 
     for t in texts:
         name = "#" + t["id"] if t["id"] else "'" + t["content"][:16] + "'"
         if t["unsure"] or (t["size"] is None and t["content"]):
-            problems.append("font size unknown: %s (put font-size inline or in a simple rule)" % name)
+            failures.append("font size unknown: %s (put font-size inline or in a simple rule)" % name)
         if t["weight_unsure"]:
-            problems.append("font weight unknown: %s" % name)
+            failures.append("font weight unknown: %s" % name)
         if t["anchor_unsure"]:
-            problems.append("text anchor unknown: %s" % name)
-        if not t["content"] or t["size"] is None:
+            failures.append("text anchor unknown: %s" % name)
+        if not t["content"] or t["size"] is None or not t["plain"]:
             continue
         x, y, w, h = text_box(t)
         box = innermost(t["x"], t["y"], rects)
         if box and (x < box["x"] - 2 or y < box["y"] - 2
                     or x + w > box["x"] + box["w"] + 2 or y + h > box["y"] + box["h"] + 2):
-            problems.append("text overflow: %s runs past %s"
+            failures.append("text overflow: %s runs past %s"
                             % (name, "#" + box["id"] if box["id"] else "its box"))
-        if canvas["w"] and canvas["h"] and (x < -1 or y < -1
-                                            or x + w > canvas["w"] + 1 or y + h > canvas["h"] + 1):
-            problems.append("text overflow: %s runs past the frame" % name)
+        if canvas["w"] and canvas["h"] and (x < canvas["x"] - 1 or y < canvas["y"] - 1
+                                            or x + w > canvas["x"] + canvas["w"] + 1
+                                            or y + h > canvas["y"] + canvas["h"] + 1):
+            failures.append("text overflow: %s runs past the frame" % name)
 
     if video and canvas["w"] and canvas["h"]:
         portrait = canvas["h"] > canvas["w"]
-        boxes = [(r["id"], r["x"], r["y"], r["w"], r["h"]) for r in labelled]
+        boxes = [(r["id"], r["x"], r["y"], r["w"], r["h"]) for r in labelled if r["plain"]]
         boxes += [(t["id"] or t["content"][:16], *text_box(t))
-                  for t in texts if t["content"] and t["size"]]
+                  for t in texts if t["content"] and t["size"] and t["plain"]]
         for eid, x, y, w, h in boxes:
             if w >= canvas["w"] and h >= canvas["h"]:
                 continue
             left, top = x - canvas["x"], y - canvas["y"]
             right, bottom = canvas["x"] + canvas["w"] - (x + w), canvas["y"] + canvas["h"] - (y + h)
             if left < EDGE_PX or top < EDGE_PX or right < EDGE_PX or bottom < EDGE_PX:
-                problems.append("safe area: #%s within %.0fpx of an edge" % (eid, EDGE_PX))
+                failures.append("safe area: #%s within %.0fpx of an edge" % (eid, EDGE_PX))
             if portrait and not canvas["y"] + canvas["h"] * 0.125 <= y + h / 2 <= canvas["y"] + canvas["h"] * 0.875:
-                problems.append("safe area: #%s outside middle 75%% vertically" % eid)
+                failures.append("safe area: #%s outside middle 75%% vertically" % eid)
 
     if not shutil.which("resvg"):
-        problems.append("resvg not found; install it (brew install resvg)")
-        return problems
+        failures.append("resvg not found; install it (brew install resvg)")
+        return failures, warnings
     full_png, r = render(path)
     if r.returncode != 0:
-        return problems + ["resvg failed: %s" % (r.stderr.strip() or "exit %d" % r.returncode)]
+        return failures + ["resvg failed: %s" % (r.stderr.strip() or "exit %d" % r.returncode)], warnings
     if r.stderr.strip():
-        problems.append("resvg warning (it may render black): %s" % r.stderr.strip().splitlines()[0])
+        failures.append("resvg warning (it may render black): %s" % r.stderr.strip().splitlines()[0])
     try:
         full = decode_png(full_png)
     except (ValueError, OSError) as e:
-        return problems + ["PNG decode failed: %s" % e]
+        return failures + ["PNG decode failed: %s" % e], warnings
     if has_transparency(full):
-        problems.append("no opaque background: the draft is translucent; the review page shows "
+        failures.append("no opaque background: the draft is translucent; the review page shows "
                         "light or dark, so contrast is unknown")
 
     for t in texts:
         if not t["content"]:
             continue
         name = "#" + t["id"] if t["id"] else "'" + t["content"][:16] + "'"
-        band = band_for(canvas, t)
-        try:
-            with_text = decode_png(render_band(root, band))
-        except (ValueError, OSError) as e:
-            problems.append("PNG decode failed: %s" % e)
-            continue
-        passes = [(t["marker"], name, t["content"])] + [
-            (marker, "%s tspan '%s'" % (name, text[:16]), text) for marker, text in t["tspans"]]
         need = 3.0 if (t["size"] or 0) >= LARGE_PX or (t["bold"] and (t["size"] or 0) >= LARGE_BOLD_PX) else 4.5
-        for marker, part, _ in passes:
+        passes = [(t["marker"], name)] + [
+            (marker, "%s tspan '%s'" % (name, text[:16])) for marker, text in t["tspans"]]
+        for marker, part in passes:
             try:
-                without = decode_png(render_band(root, band, remove=marker))
+                without = decode_png(render_without(root, marker))
             except (ValueError, OSError) as e:
-                problems.append("PNG decode failed: %s" % e)
+                failures.append("PNG decode failed: %s" % e)
                 break
-            score = band_score(with_text, without)
+            score = glyph_score(full, without)
             if score is None:
-                problems.append("text not visible: %s" % part)
+                failures.append("text not visible: %s" % part)
+            elif score < FAIL_RATIO:
+                failures.append("contrast %.2f < %.1f (clearly unreadable): %s" % (score, FAIL_RATIO, part))
             elif score < need:
-                problems.append("contrast %.2f < %.1f: %s" % (score, need, part))
-    return problems
+                warnings.append("borderline contrast: check by eye on the review page: %s (%.2f:1)"
+                                % (part, score))
+    return failures, warnings
 
 
 def main():
@@ -489,12 +490,15 @@ def main():
     ap.add_argument("svg")
     ap.add_argument("--video", action="store_true", help="apply video safe-area rules")
     args = ap.parse_args()
-    problems = check(args.svg, video=args.video)
-    for p in problems:
-        print(p)
-    if problems:
+    failures, warnings = check(args.svg, video=args.video)
+    for line in failures:
+        print(line)
+    for line in warnings:
+        print("WARN: " + line)
+    if failures:
         sys.exit(1)
-    print("clean: %s" % args.svg)
+    print(("clean with %d warning(s): %s" if warnings else "clean: %s")
+          % ((len(warnings), args.svg) if warnings else args.svg))
 
 
 if __name__ == "__main__":

@@ -52,6 +52,14 @@ const elements = (svg) => {
   return out;
 };
 
+// The check writes borderline-contrast lines as WARN; if its output was saved
+// next to the draft, show those warnings here, above the draft.
+const checkFile = [curPath + ".check.txt", curPath.replace(/\.svg$/i, ".check.txt")]
+  .find(existsSync);
+const warns = checkFile
+  ? read(checkFile).split("\n").filter((l) => l.startsWith("WARN:")).map((l) => l.slice(5).trim())
+  : [];
+
 const cur = read(curPath);
 const prev = prevPath ? read(prevPath) : null;
 const curPng = pngOf(curPath);
@@ -89,8 +97,12 @@ textarea{width:100%;min-height:56px;font:inherit;background:var(--rv-bg);color:v
 .rv-bar{display:flex;gap:8px;align-items:center;margin:12px 0}
 button{font:inherit;padding:6px 12px;border:1px solid var(--rv-line);background:var(--rv-card);color:var(--rv-fg);cursor:pointer}
 .rv-meta{color:var(--rv-muted);font-size:12px}
+.rv-warn{border:1px solid #d9480f;padding:8px 12px;margin:8px 0 16px;background:var(--rv-card)}
+.rv-warn ul{margin:4px 0 0;padding-left:18px;font-size:13px}
 </style></head><body><main>
 <h1>Draft review — ${curPath}${prev ? " vs " + prevPath : ""}</h1>
+${warns.length ? `<div class="rv-warn"><strong>Check warnings — judge these by eye</strong><ul>${
+  warns.map((w) => `<li>${w}</li>`).join("")}</ul></div>` : ""}
 <div class="rv-panes">
 ${pane("Current", cur, curPng)}
 ${prev ? pane("Previous", prev, prevPng) : ""}

@@ -41,16 +41,19 @@ and the build starts only after approval.
 - **Versioned.** `drafts/draft-v01.svg`, `draft-v02.svg`, … Never overwrite a round; the previous
   version stays for the side-by-side. Keep drafts outside the build tree until approved.
 - **No SMIL.** Drafts are static; motion belongs in the built screen.
-- **Check before showing.** Render, then check, and fix until clean:
+- **Check before showing.** Render, then check, fixing every failure before showing the draft:
   `resvg drafts/draft-v02.svg drafts/draft-v02.png`, then
-  `python3 scripts/svg_check.py drafts/draft-v02.svg`. It flags overlapping parts, text overrunning
-  its box or the frame, any text or tspan that is not visible, low contrast measured from the
-  rendered PNG (4.5:1; 3:1 for text 24 px or 18.66 px bold), a draft with no opaque background,
-  `var()`, resvg warnings and SMIL. Never show a draft this has not passed.
+  `python3 scripts/svg_check.py drafts/draft-v02.svg > drafts/draft-v02.check.txt`. A failure is
+  clearly unreadable text (contrast below 3:1, measured from the rendered PNG), overlapping parts,
+  text or a tspan that is not visible, text overrunning its box or the frame, a draft with no
+  opaque background, `var()`, resvg warnings or SMIL. Contrast from 3:1 up to WCAG AA (4.5:1;
+  3:1 for text 24 px or 18.66 px bold) prints as a `WARN` for you and the owner to judge by eye.
+  The check does not guarantee AA: a glyph exactly matching its background is a known limit.
 - **Review page.** `node scripts/draft-review.mjs drafts/draft-v02.svg drafts/draft-v01.svg > drafts/review.html`
   gives one local page: the rendered PNG, the zoomable SVG and the previous version side by side,
-  with a feedback box per element id. The owner opens it from `file://` (no server, no publishing)
-  and pastes `feedback.md` back; each round starts with empty boxes.
+  with a feedback box per element id and any `WARN` lines from `<draft>.check.txt` at the top. The
+  owner opens it from `file://` (no server, no publishing) and pastes `feedback.md` back; each
+  round starts with empty boxes.
 - **Loop.** Revise the SVG only, re-render, re-check, cut a new version. Stop when the owner
   approves, or after two rounds without convergence stop and ask, showing both versions.
 
