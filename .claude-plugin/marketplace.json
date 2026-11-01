@@ -261,6 +261,22 @@
         "sha": "903421331fc49a7b577e3338375e2a265c89b67e"
       },
       "strict": false
+    },
+    {
+      "name": "worktree-cleanup-agent",
+      "description": "Surveys a repository's git worktrees and removes only the ones that are provably merged and idle: it classifies each branch by ancestry or by a MERGED pull request whose head commit is the local tip, keeps worktrees that are dirty, locked, stashed or have a live session inside, lists unmerged branches for the owner to approve, and prints tip commits so any removal can be undone. Put it on a team that accumulates worktrees and stale branches.",
+      "category": "operations",
+      "keywords": [
+        "worktree-cleanup"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/operations/worktree-cleanup-agent",
+        "ref": "pengupool/worktree-cleanup",
+        "sha": "e69247b12da1ed184000f4ea38a83aa7f5791fce"
+      },
+      "strict": false
     }
   ]
 }
