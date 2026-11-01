@@ -10,9 +10,9 @@ drawn poses the scene build reuses.
 - **One SVG key frame per shot** — `shot-<id>.svg` beside `shots.json`: the midpoint pose at the
   piece's real aspect, on a canvas with a `viewBox`, each moving part drawn with an `id` that
   carries into the scene code. Use literal hex copied from the design tokens, never `var()` (resvg
-  renders it black); keep the token name on the element with `data-token="--primary"`. Set fill
-  inline on each element and never on a group (it inherits where the check cannot follow); a
-  `<style>` block is for fonts and layout only, so the check can read every colour.
+  renders it black); keep the token name on the element with `data-token="--primary"`. Fills may
+  sit inline or in a `<style>` rule: contrast is read from the rendered PNG. Keep font-size and
+  text-anchor inline or in a simple rule, since the check needs them for the overflow test.
 - **No SMIL.** Drafts are static; motion belongs in the built scene.
 
 Keep each round in its own folder (`draft-v01/`, `draft-v02/`, …). Never overwrite a round: the
@@ -27,10 +27,10 @@ resvg shot-<id>.svg shot-<id>.png
 python3 scripts/svg_check.py shot-<id>.svg --video
 ```
 
-`--video` flags overlap, text overflow, AA contrast (4.5:1; 3:1 for 24 px or 18.66 px bold), any
-`var()` or unresolved colour, resvg warnings and SMIL, plus video safe area: nothing within 60 px
-of an edge, and for portrait key text inside the middle 75 % vertically. Never show a frame this
-has not passed.
+`--video` flags overlap, text overflow, text that is not visible, and low contrast measured from
+the rendered PNG (4.5:1; 3:1 for 24 px or 18.66 px bold), plus `var()`, resvg warnings and SMIL,
+plus video safe area: nothing within 60 px of an edge, and for portrait key text inside the middle
+75 % vertically. Never show a frame this has not passed.
 
 ## Review
 
