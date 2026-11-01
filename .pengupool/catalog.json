@@ -211,7 +211,7 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/operations/worktree-cleanup-agent",
       "ref": "main",
-      "sha": "9e8e630f7595d83f65dca8341fd30057511e6d2b"
+      "sha": "e76cbbab271ea06133001e53b40fa5d7646ab113"
     }
   ]
 }
