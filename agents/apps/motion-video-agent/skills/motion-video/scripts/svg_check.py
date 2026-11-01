@@ -2,18 +2,22 @@
 """Check a hand-written SVG draft before showing it to the owner for review.
 
 Contrast is measured from the PNG the owner actually sees, not from parsing
-paint. The draft is rendered once; then once more with each text element removed.
-Pixels that change are that text's visible glyphs, and their contrast against the
-same pixels without the text is the real contrast. This follows the cascade,
-opacity, colour alpha, images, paths, tspans, inheritance and paint order in one
-mechanism. A text that changes no pixel is reported "not visible".
+paint. For each text (and each <tspan>) the check renders the text's row band
+once with it and once without it; pixels that change are its visible glyphs, and
+their contrast against the same pixels without it is the real contrast. A low
+percentile of the per-column best contrast is scored, so one readable part
+cannot rescue an unreadable one (a pale tspan, white text over a gradient). A
+text that changes no pixel is "not visible". This follows the cascade, opacity,
+colour alpha, images, paths, tspans, inheritance and paint order.
 
 Also checked:
   - resvg exits 0 and prints nothing on stderr
   - no fill uses var() (resvg cannot resolve it)
+  - the draft has an opaque background (no pixel is translucent), since the
+    review page shows it on light or dark
   - no two labelled rects partially overlap (nesting is fine)
   - no text overruns its box, or the frame when it has no box (font-size from a
-    style attribute, a matching simple stylesheet rule, or the element attribute)
+    style attribute, a matching simple stylesheet rule, or the attribute)
   - --video: nothing labelled within 60 px of an edge; for portrait, key text
     stays in the middle 75 % vertically
   - no SMIL (animate/animateTransform/animateMotion/animateColor/set)
@@ -143,11 +147,13 @@ def style_rules(style):
 def collect(root):
     style = "".join(el.text for el in root.iter() if local(el.tag) == "style" and el.text)
     rules = style_rules(style)
-    canvas = {"w": num(root.get("width")), "h": num(root.get("height"))}
-    if not canvas["w"] or not canvas["h"] or "%" in (root.get("width") or "") + (root.get("height") or ""):
-        vb = root.get("viewBox", "0 0 0 0").split()
-        if len(vb) == 4:
-            canvas = {"w": num(vb[2]), "h": num(vb[3])}
+    vb = root.get("viewBox", "").split()
+    if len(vb) == 4 and "%" not in (root.get("width") or "") + (root.get("height") or ""):
+        canvas = {"x": num(vb[0]), "y": num(vb[1]), "w": num(vb[2]), "h": num(vb[3])}
+    else:
+        canvas = {"x": 0.0, "y": 0.0, "w": num(root.get("width")), "h": num(root.get("height"))}
+    if len(vb) == 4 and (not canvas["w"] or not canvas["h"]):
+        canvas = {"x": num(vb[0]), "y": num(vb[1]), "w": num(vb[2]), "h": num(vb[3])}
     rects, texts, smil = [], [], []
     for el, tx, ty in walk(root):
         tag = local(el.tag)
@@ -162,8 +168,17 @@ def collect(root):
             size = None if unsure else px(raw if raw is not None else "16")
             wraw, wunsure = metric(el, rules, "font-weight")
             arw, aunsure = metric(el, rules, "text-anchor")
+            i = len(texts)
+            el.set("data-check", "t%d" % i)
+            tspans = []
+            for ts in el.iter():
+                if local(ts.tag) == "tspan" and "".join(ts.itertext()).strip():
+                    marker = "t%d-%d" % (i, len(tspans))
+                    ts.set("data-check", marker)
+                    tspans.append((marker, "".join(ts.itertext()).strip()))
             texts.append({
-                "el": el, "id": el.get("id", ""), "x": num(el.get("x")) + tx,
+                "el": el, "marker": "t%d" % i, "tspans": tspans,
+                "id": el.get("id", ""), "x": num(el.get("x")) + tx,
                 "y": num(el.get("y")) + ty, "size": size, "unsure": unsure,
                 "weight_unsure": wunsure, "anchor_unsure": aunsure,
                 "bold": (wraw or "").lower() in ("bold", "bolder") or num(wraw or "0") >= 700,
@@ -184,6 +199,17 @@ def text_box(t):
         x = t["x"]
     size = t["size"] or 0
     return x, t["y"] - size, w, size * 1.15
+
+
+def band_for(canvas, t):
+    """The row band around a text, generous enough for any glyph width."""
+    x0, y0, w, h = text_box(t)
+    size = t["size"] or 16
+    x = max(canvas["x"], x0 - 2 * size)
+    x2 = min(canvas["x"] + canvas["w"], x0 + w * 1.3 + 2 * size)
+    y = max(canvas["y"], y0 - size)
+    y2 = min(canvas["y"] + canvas["h"], y0 + h + size)
+    return {"x": x, "y": y, "w": max(1.0, x2 - x), "h": max(1.0, y2 - y)}
 
 
 def contains(a, b):
@@ -215,6 +241,8 @@ def decode_png(path):
             idat += chunk
         elif typ == b"IEND":
             break
+    if ihdr is None:
+        raise ValueError("no IHDR")
     w, h, depth, ctype, _, _, interlace = ihdr
     if depth != 8 or interlace or ctype == 3:
         raise ValueError("unsupported PNG (depth %s, type %s, interlace %s)" % (depth, ctype, interlace))
@@ -281,46 +309,78 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
-def glyph_contrast(full, without):
-    """The strongest contrast between a changed pixel in the full render and the
-    same pixel without the text, or None when the text changed no pixel."""
-    w, h, ch = full[0], full[1], full[2]
-    fraw, wraw = full[3], without[3]
-    best, seen = 0.0, False
-    if w != without[0] or h != without[1]:
+def band_score(full, without):
+    """Low percentile of the per-column best contrast over changed pixels.
+
+    Returns None when the removal changed no pixel (the text is not visible).
+    The percentile keeps one readable part (a dark dot, the readable third of a
+    gradient) from rescuing an unreadable one.
+    """
+    fw, fh, fch, fraw = full
+    ww, wh, wch, wraw = without
+    if (fw, fh) != (ww, wh):
         return None
-    for i in range(w * h):
-        o = i * ch
-        if fraw[o:o + ch] == wraw[o:o + ch]:
+    changed = {}
+    for r in range(fh):
+        fo = r * fw * fch
+        wo = r * ww * wch
+        if fch == wch and fraw[fo:fo + fw * fch] == wraw[wo:wo + ww * wch]:
             continue
-        a, b = pixel(fraw, ch, i), pixel(wraw, ch, i)
-        if a == b:
+        for c in range(fw):
+            a, b = pixel(fraw, fch, r * fw + c), pixel(wraw, wch, r * ww + c)
+            if a != b:
+                changed[(r, c)] = contrast(a, b)
+    if not changed:
+        return None
+    # One score per connected glyph: an anti-aliased edge belongs to its glyph,
+    # so a glyph scores its best pixel and a pale glyph cannot hide behind a
+    # neighbouring readable one.
+    comps, seen = [], set()
+    for start in changed:
+        if start in seen:
             continue
-        seen = True
-        ratio = contrast(a, b)
-        if ratio > best:
-            best = ratio
-    return best if seen else None
+        stack, best = [start], 0.0
+        seen.add(start)
+        while stack:
+            r, c = stack.pop()
+            best = max(best, changed[(r, c)])
+            for q in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)):
+                if q in changed and q not in seen:
+                    seen.add(q)
+                    stack.append(q)
+        comps.append(best)
+    comps.sort()
+    return comps[max(0, int(round(0.10 * (len(comps) - 1))))]
+
+
+def has_transparency(full):
+    ch, raw = full[2], full[3]
+    if ch == 4:
+        return min(raw[3::4]) < 255
+    if ch == 2:
+        return min(raw[1::2]) < 255
+    return False
 
 
 def render(path):
     out = os.path.join(tempfile.mkdtemp(), "r.png")
-    r = subprocess.run(["resvg", path, out], capture_output=True, text=True)
-    return out, r
+    return out, subprocess.run(["resvg", path, out], capture_output=True, text=True)
 
 
-def render_without(root, index):
+def render_band(root, band, remove=None):
     tree = copy.deepcopy(root)
-    texts = [el for el, _, _ in walk(tree) if local(el.tag) == "text"]
-    target = texts[index]
-    for parent in tree.iter():
-        for child in list(parent):
-            if child is target:
-                parent.remove(child)
-                break
-    path = os.path.join(tempfile.mkdtemp(), "without.svg")
+    if remove is not None:
+        for parent in tree.iter():
+            for child in list(parent):
+                if child.get("data-check") == remove:
+                    parent.remove(child)
+                    break
+    tree.set("width", "%.0f" % band["w"])
+    tree.set("height", "%.0f" % band["h"])
+    tree.set("viewBox", "%g %g %g %g" % (band["x"], band["y"], band["w"], band["h"]))
+    path = os.path.join(tempfile.mkdtemp(), "band.svg")
     ET.ElementTree(tree).write(path, encoding="utf-8", xml_declaration=True)
-    return path
+    return render(path)[0]
 
 
 def check(path, video=False):
@@ -374,9 +434,11 @@ def check(path, video=False):
         for eid, x, y, w, h in boxes:
             if w >= canvas["w"] and h >= canvas["h"]:
                 continue
-            if x < EDGE_PX or y < EDGE_PX or x + w > canvas["w"] - EDGE_PX or y + h > canvas["h"] - EDGE_PX:
+            left, top = x - canvas["x"], y - canvas["y"]
+            right, bottom = canvas["x"] + canvas["w"] - (x + w), canvas["y"] + canvas["h"] - (y + h)
+            if left < EDGE_PX or top < EDGE_PX or right < EDGE_PX or bottom < EDGE_PX:
                 problems.append("safe area: #%s within %.0fpx of an edge" % (eid, EDGE_PX))
-            if portrait and not canvas["h"] * 0.125 <= y + h / 2 <= canvas["h"] * 0.875:
+            if portrait and not canvas["y"] + canvas["h"] * 0.125 <= y + h / 2 <= canvas["y"] + canvas["h"] * 0.875:
                 problems.append("safe area: #%s outside middle 75%% vertically" % eid)
 
     if not shutil.which("resvg"):
@@ -387,20 +449,38 @@ def check(path, video=False):
         return problems + ["resvg failed: %s" % (r.stderr.strip() or "exit %d" % r.returncode)]
     if r.stderr.strip():
         problems.append("resvg warning (it may render black): %s" % r.stderr.strip().splitlines()[0])
-    full = decode_png(full_png)
+    try:
+        full = decode_png(full_png)
+    except (ValueError, OSError) as e:
+        return problems + ["PNG decode failed: %s" % e]
+    if has_transparency(full):
+        problems.append("no opaque background: the draft is translucent; the review page shows "
+                        "light or dark, so contrast is unknown")
 
-    for i, t in enumerate(texts):
+    for t in texts:
         if not t["content"]:
             continue
         name = "#" + t["id"] if t["id"] else "'" + t["content"][:16] + "'"
-        without = decode_png(render(render_without(root, i))[0])
-        best = glyph_contrast(full, without)
-        if best is None:
-            problems.append("text not visible: %s" % name)
+        band = band_for(canvas, t)
+        try:
+            with_text = decode_png(render_band(root, band))
+        except (ValueError, OSError) as e:
+            problems.append("PNG decode failed: %s" % e)
             continue
+        passes = [(t["marker"], name, t["content"])] + [
+            (marker, "%s tspan '%s'" % (name, text[:16]), text) for marker, text in t["tspans"]]
         need = 3.0 if (t["size"] or 0) >= LARGE_PX or (t["bold"] and (t["size"] or 0) >= LARGE_BOLD_PX) else 4.5
-        if best < need:
-            problems.append("contrast %.2f < %.1f: %s" % (best, need, name))
+        for marker, part, _ in passes:
+            try:
+                without = decode_png(render_band(root, band, remove=marker))
+            except (ValueError, OSError) as e:
+                problems.append("PNG decode failed: %s" % e)
+                break
+            score = band_score(with_text, without)
+            if score is None:
+                problems.append("text not visible: %s" % part)
+            elif score < need:
+                problems.append("contrast %.2f < %.1f: %s" % (score, need, part))
     return problems
 
 

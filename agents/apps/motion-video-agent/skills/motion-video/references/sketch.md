@@ -27,10 +27,11 @@ resvg shot-<id>.svg shot-<id>.png
 python3 scripts/svg_check.py shot-<id>.svg --video
 ```
 
-`--video` flags overlap, text overflow, text that is not visible, and low contrast measured from
-the rendered PNG (4.5:1; 3:1 for 24 px or 18.66 px bold), plus `var()`, resvg warnings and SMIL,
-plus video safe area: nothing within 60 px of an edge, and for portrait key text inside the middle
-75 % vertically. Never show a frame this has not passed.
+`--video` flags overlap, text overflow, any text or tspan that is not visible, low contrast
+measured from the rendered PNG (4.5:1; 3:1 for 24 px or 18.66 px bold), a frame with no opaque
+background, `var()`, resvg warnings and SMIL, plus video safe area: nothing within 60 px of an
+edge, and for portrait key text inside the middle 75 % vertically. Never show a frame this has not
+passed.
 
 ## Review
 

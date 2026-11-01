@@ -44,9 +44,9 @@ and the build starts only after approval.
 - **Check before showing.** Render, then check, and fix until clean:
   `resvg drafts/draft-v02.svg drafts/draft-v02.png`, then
   `python3 scripts/svg_check.py drafts/draft-v02.svg`. It flags overlapping parts, text overrunning
-  its box or the frame, any text that is not visible, and low contrast measured from the rendered
-  PNG (4.5:1; 3:1 for text 24 px or 18.66 px bold), plus `var()`, resvg warnings and SMIL. Never
-  show a draft this has not passed.
+  its box or the frame, any text or tspan that is not visible, low contrast measured from the
+  rendered PNG (4.5:1; 3:1 for text 24 px or 18.66 px bold), a draft with no opaque background,
+  `var()`, resvg warnings and SMIL. Never show a draft this has not passed.
 - **Review page.** `node scripts/draft-review.mjs drafts/draft-v02.svg drafts/draft-v01.svg > drafts/review.html`
   gives one local page: the rendered PNG, the zoomable SVG and the previous version side by side,
   with a feedback box per element id. The owner opens it from `file://` (no server, no publishing)
