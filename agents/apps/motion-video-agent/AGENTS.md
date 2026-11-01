@@ -12,7 +12,7 @@ own stills before anyone watches the full cut.
 | Write the brief, story shape, ban list | `skills/motion-video/references/brief.md` |
 | Easing, springs, durations, beat grid | `skills/motion-video/references/motion-numbers.md` |
 | Render, encode, QA, audio, GIF, other engines | `skills/motion-video/references/render.md` |
-| Sketch a storyboard for the owner's feedback | `skills/motion-video/scripts/sketch.mjs` |
+| Sketch a storyboard (SVG key frames + shots.json) for the owner's feedback | `skills/motion-video/scripts/sketch.mjs`, `scripts/svg_check.py` |
 | Render frames / QA sheets | `skills/motion-video/scripts/render.mjs`, `scripts/qa.sh` |
 
 ## Rules

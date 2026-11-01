@@ -8,6 +8,7 @@ Workspace map so they match `pengupool2/DESIGN.md`.
 | --- | --- |
 | Build or rebuild a screen or component | `skills/pengupool-ui-design/SKILL.md` |
 | Set a visual direction, plan a new screen | `skills/pengupool-ui-design/references/direction.md` |
+| Draft and review a screen with SVG | `skills/pengupool-ui-design/references/direction.md`, `scripts/draft-review.mjs`, `scripts/svg_check.py` |
 | Add or review motion | `skills/pengupool-ui-design/references/motion.md` |
 | Review a screen, worst-case data, accessibility | `skills/pengupool-ui-design/references/review.md` |
 | Workspace map canvas | `skills/pengupool-ui-design/references/map.md` |

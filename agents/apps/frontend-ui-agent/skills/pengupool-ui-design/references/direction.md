@@ -17,12 +17,36 @@ For a new screen or a visual change, write a plan of a few lines before any code
 - **Tokens:** which existing DESIGN.md tokens it uses, and any new one it needs, with the reason.
 - **Type:** which roles appear (body, mono identifiers, `SectionTitle`) and the one place, if any,
   where type carries emphasis.
-- **Layout:** one sentence plus an ASCII wireframe; say what is aligned to what. Compare two
-  wireframes when the layout is not obvious.
+- **Layout:** one sentence plus a hand-written SVG draft; say what is aligned to what. Compare two
+  drafts when the layout is not obvious.
 - **The one thing:** the single element the screen should be remembered by.
 
 Then check the plan: would it come out the same for any other developer tool? If a part would, it
 is a default, not a choice. Change that part and say what changed and why. Build only after that.
+
+## Draft, review, then build
+
+The SVG draft is the plan made visible: the owner reviews it before any component code is written,
+and the build starts only after approval.
+
+- **Canvas and ids.** A `viewBox` canvas at the screen's real width. Give every discussable part an
+  `id` (`id="card-session-list"`, `id="cta"`): feedback cites ids, and ids become component names.
+- **Tokens, not hex.** Style from a `<style>` block using the real `web/src/index.css` variable
+  names, values copied from `index.css`; take type sizes from the DESIGN.md scale. A magic number
+  that matches the draft means a token is missing: add it to DESIGN.md.
+- **Versioned.** `drafts/draft-v01.svg`, `draft-v02.svg`, … Never overwrite a round; the previous
+  version stays for the side-by-side. Keep drafts outside the build tree until approved.
+- **No SMIL.** Drafts are static; motion belongs in the built screen.
+- **Check before showing.** Render, then check, and fix until clean:
+  `resvg drafts/draft-v02.svg drafts/draft-v02.png`, then
+  `python3 scripts/svg_check.py drafts/draft-v02.svg`. It flags overlapping parts, text overrunning
+  its box, AA contrast (4.5:1, 3:1 large) and SMIL. Never show a draft this has not passed.
+- **Review page.** `node scripts/draft-review.mjs drafts/draft-v02.svg drafts/draft-v01.svg > drafts/review.html`
+  gives one local page: the rendered PNG, the zoomable SVG and the previous version side by side,
+  with a feedback box per element id. The owner opens it from `file://` (no server, no publishing)
+  and pastes `feedback.md` back; each round starts with empty boxes.
+- **Loop.** Revise the SVG only, re-render, re-check, cut a new version. Stop when the owner
+  approves, or after two rounds without convergence stop and ask, showing both versions.
 
 ## Defaults that read as generated
 

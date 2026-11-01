@@ -28,7 +28,7 @@ Name the engine in the brief; otherwise the HTML route is used.
 ```
 <studio>/
   package.json            # playwright pinned; `npx playwright install chromium`
-  scripts/                # render.mjs, sketch.mjs, qa.sh copied from this skill
+  scripts/                # render.mjs, sketch.mjs, svg_check.py, qa.sh copied from this skill
   motion.js               # easing / duration / stagger tokens: no inline numbers in scenes
   RULES.md                # render contract + ban list + QA rules; every fix adds a rule
   pieces/<name>/
@@ -68,11 +68,20 @@ music.
    shot, frame ranges, the transition (default: cut).
 2. **Sketch (cheap, before any scene code).** Write only `shots.json` (shots with frame ranges,
    beat, hero move, transition, and labelled boxes moving x0,y0 → x1,y1 with a named ease; the
-   format is at the top of `scripts/sketch.mjs`), then `node scripts/sketch.mjs shots.json > sketch.html`.
-   The owner opens it locally (no server, no publishing), plays or scrubs the wireframe, writes
-   feedback per shot and pastes back or downloads `feedback.md`. Revise `shots.json` only, never the
-   page, until the owner approves pacing and story. `sketch.html?stage` works with `render.mjs`
-   for a low-res animatic (pass `--width`/`--height` in the piece's aspect ratio).
+   format is at the top of `scripts/sketch.mjs`) plus one hand-written SVG key frame per shot,
+   `shot-<id>.svg` beside it: the midpoint pose at the piece's real aspect, each moving part
+   styled with a `viewBox` and an `id` that carries into the scene code. No SMIL. Keep each round
+   in its own folder (`draft-v01/`, `draft-v02/`, never overwrite) and check every frame before
+   showing: `resvg shot-<id>.svg shot-<id>.png`, then
+   `python3 scripts/svg_check.py shot-<id>.svg --video` — it flags overlap, text overflow, AA
+   contrast, anything within 60 px of an edge, and key text outside the middle 75 % in portrait.
+   Then `node scripts/sketch.mjs draft-v02/shots.json > sketch.html`; it inlines the key frames
+   into the shot cards. The owner opens it locally (no server, no publishing), plays or scrubs the
+   wireframe, writes feedback per shot and pastes back or downloads `feedback.md`; each round
+   starts with empty boxes. Revise `shots.json` and the SVGs only, never the page, until the owner
+   approves pacing and story — stop at approval, or after two rounds without convergence ask.
+   `sketch.html?stage` works with `render.mjs` for a low-res animatic (pass `--width`/`--height`
+   in the piece's aspect ratio).
 3. **Assets.** Capture real screens, logo and numbers into `assets/` and list them in the brief.
    Missing asset → stop and ask the owner.
 4. **Scene.** Build `src/index.html` against the contract and `motion.js` tokens. While

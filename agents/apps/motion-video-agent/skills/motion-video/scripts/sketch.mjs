@@ -7,12 +7,20 @@
 // shots.json: {title, fps, width, height, shots: [{id, from, to, beat, hero, transition, notes,
 //   elements: [{label, color, x0, y0, x1, y1, w, h, ease}]}]}
 // from/to are frames; x/y/w/h are % of the stage; x0,y0 → x1,y1 over the shot with the named ease.
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const path = process.argv[2];
 if (!path) { console.error("usage: node scripts/sketch.mjs shots.json > sketch.html"); process.exit(2); }
 const data = JSON.parse(readFileSync(path, "utf8"));
 for (const k of ["fps", "width", "height", "shots"]) if (data[k] == null) throw new Error(`shots.json: no ${k}`);
+// One hand-written SVG key frame per shot, beside shots.json as shot-<id>.svg, shows the
+// drawn pose the wireframe only boxes. Element ids here become the scene code's ids.
+const dir = dirname(path);
+for (const s of data.shots) {
+  const f = join(dir, `shot-${s.id}.svg`);
+  if (existsSync(f)) s.keySvg = readFileSync(f, "utf8");
+}
 const json = JSON.stringify(data).replace(/</g, "\\u003c");
 
 process.stdout.write(`<!doctype html><html><head><meta charset="utf-8">
@@ -30,6 +38,7 @@ button{font:inherit;padding:6px 12px;border:1px solid var(--line);background:var
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);padding:12px}.card.on{border-color:var(--accent)}
 .card h2{font-size:14px;margin:0 0 4px}.meta{color:var(--muted);font-size:12px}
+.key svg{display:block;width:100%;height:auto;background:var(--stage);border:1px solid var(--line);margin-top:8px}
 textarea{width:100%;min-height:64px;margin-top:8px;font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line)}
 body.only main{max-width:none;padding:0}body.only .ui{display:none}body.only #stage{border:0}
 </style></head><body><main>
@@ -64,7 +73,9 @@ const m=document.createElement("div");m.className="meta";m.textContent="frames "
 const p=document.createElement("div");p.textContent=[s.hero&&"Hero: "+s.hero,s.notes].filter(Boolean).join(" · ");
 const ta=document.createElement("textarea");ta.placeholder="Feedback on "+s.id+" (cite frames)";ta.value=store.get(s.id);
 ta.oninput=()=>store.set(s.id,ta.value);ta.dataset.id=s.id;c.onclick=e=>{if(e.target!==ta){stop();window.renderAt(s.from/D.fps)}};
-c.append(h,m,p,ta);cards.appendChild(c)}
+c.append(h,m,p);
+if(s.keySvg){const k=document.createElement("div");k.className="key";k.innerHTML=s.keySvg;c.append(k)}
+c.append(ta);cards.appendChild(c)}
 function feedback(){const rows=[...document.querySelectorAll("textarea")].filter(t=>t.value.trim()).map(t=>"- **"+t.dataset.id+"**: "+t.value.trim());
 return "# Sketch feedback — "+(D.title||"")+"\\n\\n"+(rows.join("\\n")||"- Approved as is.")+"\\n"}
 copy.onclick=async()=>{try{await navigator.clipboard.writeText(feedback());msg.textContent="Copied. Paste it back to the agent."}catch{msg.textContent="Copy blocked; use Download."}};
