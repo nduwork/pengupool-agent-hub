@@ -19,12 +19,11 @@ resvg (deterministic) and checks the source:
   - no SMIL (animate/animateTransform/animateMotion/animateColor/set): static
     checkers ignore it and render.mjs seeks CSS/Web Animations
 
-Drafts set fill inline (literal hex, data-token beside it); a `<style>` block is
-for fonts and layout only. The checker trusts an inline fill; it resolves a
-stylesheet rule only when its selector is simple (`.x`, `#x`, `tag`), and
-reports `contrast unchecked` when a combinator or compound rule (`h1 .label`,
-`rect.panel`) could touch the element. Group `transform="translate(...)"`
-offsets are honoured.
+Drafts set fill inline (literal hex, data-token beside it) and never on a group;
+a `<style>` block is for fonts and layout only. The checker reports any
+stylesheet rule that declares fill, and any fill on a group or other container,
+because it cannot follow the cascade or inheritance. Group
+`transform="translate(...)"` offsets are honoured.
 
 Usage: python3 scripts/svg_check.py draft.svg [--video]
 Exit 0 clean; exit 1 with one line per problem.
@@ -119,54 +118,14 @@ def style_rules(style):
     return rules
 
 
-SIMPLE = re.compile(r"^(?:[a-zA-Z][\w-]*|\.[\w-]+|#[\w-]+)$")
-UNSURE = object()  # a stylesheet rule we cannot evaluate safely
+# A fill on one of these is inherited by its children or a presentation hint the
+# checker cannot follow reliably; require it on the drawn element instead.
+CONTAINERS = {"g", "svg", "a", "use", "symbol", "defs", "clipPath", "mask",
+              "pattern", "marker", "switch", "foreignObject"}
 
 
-def simple_matches(part, tag, classes, eid):
-    if part.startswith("."):
-        return part[1:] in classes
-    if part.startswith("#"):
-        return part[1:] == eid
-    return part == tag
-
-
-def could_touch(part, tag, classes, eid):
-    # The rule might apply to this element, but its ancestors decide whether it
-    # does. Take the target segment and require its tag/id/classes to fit.
-    toks = re.split(r"[>+~]", part)
-    last = re.sub(r"::?[\w-]+(?:\([^)]*\))?", "", toks[-1].split()[-1] if toks and toks[-1].split() else "")
-    m = re.fullmatch(r"([a-zA-Z][\w-]*)?((?:[.#][\w-]+)*)", last)
-    if not m:
-        return False
-    stag, rest = m.group(1), m.group(2)
-    if stag and stag != tag:
-        return False
-    ids = re.findall(r"#([\w-]+)", rest)
-    want = re.findall(r"\.([\w-]+)", rest)
-    if ids and eid not in ids:
-        return False
-    return all(c in classes for c in want)
-
-
-def element_fill(el, rules):
-    tag, classes, eid = local(el.tag), (el.get("class") or "").split(), el.get("id")
-    inline = el.get("fill") or decls(el.get("style", "")).get("fill")
-    if inline is not None:  # inline wins over any stylesheet rule, so trust it
-        return inline
-    chosen = None
-    for selector, props in rules:
-        if "fill" not in props:
-            continue
-        for part in (p.strip() for p in selector.split(",")):
-            if not part:
-                continue
-            if SIMPLE.match(part):
-                if simple_matches(part, tag, classes, eid):
-                    chosen = props["fill"]
-            elif could_touch(part, tag, classes, eid):
-                return UNSURE  # a combinator/compound rule may change it; do not guess
-    return chosen
+def element_fill(el):
+    return el.get("fill") or decls(el.get("style", "")).get("fill")
 
 
 def walk(root):
@@ -185,7 +144,10 @@ def walk(root):
 
 def collect(root):
     style = "".join(el.text for el in root.iter() if local(el.tag) == "style" and el.text)
-    rules = style_rules(style)
+    containers = []
+    for el in root.iter():
+        if local(el.tag) in CONTAINERS and element_fill(el) is not None:
+            containers.append(el.get("id") or local(el.tag))
     canvas = {"w": num(root.get("width")), "h": num(root.get("height"))}
     if not canvas["w"] or not canvas["h"] or "%" in (root.get("width") or "") + (root.get("height") or ""):
         vb = root.get("viewBox", "0 0 0 0").split()
@@ -199,7 +161,7 @@ def collect(root):
         if tag == "rect":
             rects.append({"id": el.get("id", ""), "x": num(el.get("x")) + tx,
                           "y": num(el.get("y")) + ty, "w": num(el.get("width")),
-                          "h": num(el.get("height")), "raw": element_fill(el, rules)})
+                          "h": num(el.get("height")), "raw": element_fill(el)})
         elif tag == "text":
             props = decls(el.get("style", ""))
             weight = (el.get("font-weight") or props.get("font-weight") or "400").lower()
@@ -208,22 +170,18 @@ def collect(root):
                 "size": num(el.get("font-size") or props.get("font-size") or 16),
                 "anchor": el.get("text-anchor") or props.get("text-anchor") or "start",
                 "bold": weight in ("bold", "bolder") or num(weight) >= 700,
-                "raw": element_fill(el, rules),
+                "raw": element_fill(el),
                 "content": "".join(el.itertext()).strip(),
             })
+
     def resolve(item):
-        if item["raw"] is UNSURE:
-            item["rgb"], item["why"] = None, "unresolved stylesheet selector"
-        elif item["raw"] is None:
-            item["rgb"], item["why"] = (0, 0, 0), None
-        else:
-            item["rgb"], item["why"] = colour(item["raw"])
+        item["rgb"], item["why"] = ((0, 0, 0), None) if item["raw"] is None else colour(item["raw"])
 
     for r in rects:
         resolve(r)
     for t in texts:
         resolve(t)
-    return canvas, rects, texts, smil
+    return canvas, rects, texts, smil, style, containers
 
 
 def text_box(t):
@@ -250,7 +208,13 @@ def check(path, video=False):
         svg = ET.parse(path).getroot()
     except ET.ParseError as e:
         return ["not valid SVG/XML: %s" % e]
-    canvas, rects, texts, smil = collect(svg)
+    canvas, rects, texts, smil, style, containers = collect(svg)
+
+    for selector, props in style_rules(style):
+        if "fill" in props:
+            problems.append("stylesheet fill rule '%s': put fills inline so the check can see it" % selector)
+    for c in containers:
+        problems.append("fill on a container %s: put fill on the element itself" % c)
 
     if re.search(r"fill\s*[:=]\s*[\"']?[^\"'};]*var\(", open(path, encoding="utf-8").read()):
         problems.append("var() in a fill: resvg renders it black; use literal hex with data-token")

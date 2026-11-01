@@ -11,8 +11,8 @@ drawn poses the scene build reuses.
   piece's real aspect, on a canvas with a `viewBox`, each moving part drawn with an `id` that
   carries into the scene code. Use literal hex copied from the design tokens, never `var()` (resvg
   renders it black); keep the token name on the element with `data-token="--primary"`. Set fill
-  inline on each element, not in a `<style>` rule: the `<style>` block is for fonts and layout
-  only, so the check can read every colour.
+  inline on each element and never on a group (it inherits where the check cannot follow); a
+  `<style>` block is for fonts and layout only, so the check can read every colour.
 - **No SMIL.** Drafts are static; motion belongs in the built scene.
 
 Keep each round in its own folder (`draft-v01/`, `draft-v02/`, …). Never overwrite a round: the

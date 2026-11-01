@@ -34,8 +34,9 @@ and the build starts only after approval.
 - **Literal hex, token named.** Drafts use literal hex copied from `web/src/index.css`, never
   `var()`: resvg cannot resolve `var()` or `:root` and renders those fills black. Keep the token
   name on the element with `data-token="--primary"` so the build maps the colour back. Set fill
-  inline on each element; a `<style>` block is for fonts and layout only, so the check can read
-  every colour. Type sizes come from the DESIGN.md scale. A magic number that matches the draft
+  inline on each element and never on a group (it inherits where the check cannot follow); a
+  `<style>` block is for fonts and layout only, so the check can read every colour. Type sizes
+  come from the DESIGN.md scale. A magic number that matches the draft
   means a token is missing: add it to DESIGN.md.
 - **Versioned.** `drafts/draft-v01.svg`, `draft-v02.svg`, … Never overwrite a round; the previous
   version stays for the side-by-side. Keep drafts outside the build tree until approved.

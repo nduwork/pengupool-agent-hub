@@ -47,14 +47,14 @@ INLINE = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" vie
 <text id="ok" x="20" y="45" font-size="14" fill="#000000">readable inline pair</text>
 </svg>"""
 
-DARK = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
-<style>.dark .label{fill:#ffffff}</style>
-<text class="label" id="d" x="20" y="45" font-size="14">no ancestor</text>
+STYLERULE = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<style>text{fill:#fefefe}</style>
+<text id="s" x="20" y="45" font-size="14" fill="#111111">rule beats attribute</text>
 </svg>"""
 
-HEAD = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
-<style>h1 .label{fill:#111111}</style>
-<text class="label" id="h" x="20" y="45" font-size="14">no ancestor</text>
+GROUPFILL = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<g fill="#9a9a9a"><rect id="r" x="10" y="10" width="200" height="100" fill="#ffffff"/>
+<text id="g" x="20" y="50" font-size="14">inherits the group</text></g>
 </svg>"""
 
 BOXOVER = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
@@ -119,12 +119,12 @@ def main():
 
     inline = check(write(INLINE))
     assert not any("contrast" in p for p in inline), "inline readable pair wrongly flagged: %s" % inline
-    dark = check(write(DARK))
-    assert any("contrast unchecked" in p and "#d" in p for p in dark), \
-        "descendant rule with a missing ancestor not reported: %s" % dark
-    head = check(write(HEAD))
-    assert any("contrast unchecked" in p and "#h" in p for p in head), \
-        "compound/descendant rule not reported unchecked: %s" % head
+    rule = check(write(STYLERULE))
+    assert any("stylesheet fill rule" in p for p in rule), \
+        "stylesheet fill rule not reported: %s" % rule
+    group = check(write(GROUPFILL))
+    assert any("put fill on the element itself" in p for p in group), \
+        "fill on a container not reported: %s" % group
 
     video = check(write(VIDEO), video=True)
     assert any("safe area" in p for p in video), "--video safe area not caught: %s" % video
