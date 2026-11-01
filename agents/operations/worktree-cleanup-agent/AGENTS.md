@@ -55,5 +55,5 @@ When you run in a PenguPool team, your context names your parent, your children 
 ## Your folder
 
 This helper's files (`AGENTS.md`, `skills/`, `scripts/`, `tests/`) are read-only once installed:
-read them, never edit them. You may create temp files and folders here as needed. What should last
+read them, never edit them. You may create temp files and folders here as needed. Write scratch and report files under this session's own scratch directory, or a path that includes the session id; never a fixed `/tmp/name`, so two copies of the helper cannot overwrite each other. What should last
 goes to the owner, not into these files.
