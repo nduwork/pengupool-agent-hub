@@ -71,6 +71,14 @@ printf 'p\n' > "$tmp/wt-prunable/k"
 git -C "$tmp/wt-prunable" add k && git -C "$tmp/wt-prunable" commit -qm prunable
 rm -rf "$tmp/wt-prunable"
 
+# directory missing and the branch merged: the entry is pruned and the branch deleted
+git worktree add -q -b prunable-merged "$tmp/wt-prunable-merged" HEAD
+rm -rf "$tmp/wt-prunable-merged"
+
+# an operation in progress: MERGE_HEAD in the worktree's git dir
+git worktree add -q -b inprog "$tmp/wt-inprog" HEAD
+: > "$(git -C "$tmp/wt-inprog" rev-parse --absolute-git-dir)/MERGE_HEAD"
+
 # pull-request fixtures behind a gh shim
 git worktree add -q -b pr-same "$tmp/wt-pr-same" HEAD
 printf 'q\n' > "$tmp/wt-pr-same/l"
@@ -114,6 +122,8 @@ has 'wt-det-ahead.*ask-owner.*no branch holds it' || fail 'detached commit ahead
 has 'wt-det-ahead.*1 ahead' || fail 'detached ahead count is not computed against HEAD'
 has 'wt-det-held.*auto-remove.*detached HEAD in holder' || fail 'detached commit held by a branch not auto-removable'
 has 'wt-prunable.*ask-owner.*prune entry; list, ask owner' || fail 'prunable row mishandled'
+has 'wt-prunable-merged.*auto-remove.*prune entry, branch -d' || fail 'merged prunable branch not auto-removable'
+has 'wt-inprog.*keep.*in-progress:MERGE_HEAD' || fail 'in-progress guard missing'
 has 'wt-pr-same.*auto-remove.*PR #11 MERGED, tip == headRefOid' || fail 'merged PR with exact tip not auto-removable'
 has 'wt-pr-after.*ask-owner.*!= headRefOid' || fail 'merged PR with later commits not ask-owner'
 has 'main worktree' || fail 'main worktree row missing'
@@ -128,11 +138,14 @@ if "$script" --ref no-such-branch >/dev/null 2>&1; then fail 'unresolved --ref d
 [ ! -d "$tmp/wt-det-held" ] || fail 'detached commit held by a branch not removed'
 [ -d "$tmp/wt-det-ahead" ] || fail 'detached worktree with unique commits was removed'
 [ ! -d "$tmp/wt-pr-same" ] || fail 'merged-PR worktree not removed'
-for w in behind ahead dirty stash locked live; do
+for w in behind ahead dirty stash locked live inprog; do
   [ -d "$tmp/wt-$w" ] || fail "guarded worktree wt-$w was removed"
 done
 [ ! -e "$tmp/wt-prunable" ] || fail 'prunable directory unexpectedly exists'
 git worktree list --porcelain | grep -q 'wt-prunable' && fail 'prunable entry not pruned'
+git worktree list --porcelain | grep -q 'wt-prunable-merged' && fail 'merged prunable entry not pruned'
+git rev-parse --verify -q prunable-merged >/dev/null && fail 'merged prunable branch not deleted'
+git rev-parse --verify -q inprog >/dev/null || fail 'in-progress branch was deleted'
 git rev-parse --verify -q merged >/dev/null && fail 'merged branch not deleted'
 git rev-parse --verify -q pr-same >/dev/null && fail 'merged-PR branch not deleted'
 for b in behind ahead prunable; do

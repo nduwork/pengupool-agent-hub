@@ -157,6 +157,9 @@ if [ "$apply" -eq 0 ]; then
   echo "dry run: nothing removed (run with --apply)"
   exit 0
 fi
+# Prune first: a missing-directory entry still counts as a checked-out branch, so `branch -d`
+# would refuse until its admin files are gone, and the branch would be orphaned.
+git worktree prune && echo "pruned stale worktree entries"
 for i in "${!r_path[@]}"; do
   [ "${r_class[$i]}" = auto-remove ] || continue
   p=${r_path[$i]} b=${r_branch[$i]}
@@ -167,4 +170,3 @@ for i in "${!r_path[@]}"; do
   [ -n "$b" ] && [ "$b" != "$ref" ] && [ -n "${r_delflag[$i]}" ] || continue
   git branch "${r_delflag[$i]}" "$b" && echo "deleted branch: $b" || echo "kept branch (delete failed): $b"
 done
-git worktree prune && echo "pruned stale worktree entries"
