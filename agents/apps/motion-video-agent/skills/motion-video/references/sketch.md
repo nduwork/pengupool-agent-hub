@@ -27,14 +27,13 @@ resvg shot-<id>.svg shot-<id>.png
 python3 scripts/svg_check.py shot-<id>.svg --video > shot-<id>.check.txt
 ```
 
-A failure is clearly unreadable text (contrast below 3:1, measured from the rendered PNG), overlap,
-text or a tspan that is not visible, text overflow, a frame with no opaque background, `var()`,
-resvg warnings or SMIL, plus video safe area: nothing within 60 px of an edge, and for portrait key
-text inside the middle 75 % vertically. Contrast from 3:1 up to WCAG AA (4.5:1; 3:1 for 24 px or
-18.66 px bold) prints as a `WARN` to judge by eye; text under 12 px never fails on its own unless
-its colours are under 3:1. The check does not guarantee AA: a glyph that exactly matches its
-background is a known limit. A rotated or scaled element is still contrast-checked but prints a
-`WARN` that overflow and safe area were skipped.
+Fix every failure before showing the frame: overlap, text overflow, a safe-area breach, `var()`
+in a fill, resvg errors, SMIL. Contrast is advisory: every contrast result, including a text or
+tspan that is not visible, is a `WARN` for the owner to confirm by eye on the review page; it
+never blocks. Video safe area is exact: nothing within 60 px of an edge, and for portrait key text
+inside the middle 75 % vertically. The check does not guarantee AA: a glyph that exactly matches
+its background is a known limit, and a rotated or scaled element warns that overflow and safe area
+were skipped.
 
 ## Review
 

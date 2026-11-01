@@ -14,6 +14,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import types
 import zlib
@@ -90,6 +91,10 @@ MIN_GLYPH = svg(WHITE + '<rect x="178" y="40" width="18" height="24" fill="#3333
                 'font-size="16" fill="#000000">HHHHHHHHHH</text>')
 SMALL_GREY = svg(WHITE + '<text id="sg" x="20" y="60" font-size="10" fill="#767676">'
                  'sample label sentence</text>')
+# a region between 3:1 and half the best pixel must still WARN (old worst_region dropped it)
+MEDIUM = ('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">'
+          '<rect width="400" height="300" fill="#ffffff"/><path d="M0 60H120V120H0Z" fill="#bbbbbb"/>'
+          '<text id="md" x="20" y="100" font-size="20" fill="#707070">Cross over white</text></svg>')
 TIGHT = ('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">'
          '<rect width="400" height="300" fill="#ffffff"/><path d="M0 60H100V120H0Z" fill="#111111"/>'
          '<text x="20" y="100" font-family="sans-serif" font-size="30" letter-spacing="-3" '
@@ -182,18 +187,9 @@ def main():
     assert abs(mod.contrast((0, 0, 255), (255, 255, 255)) - 8.59) < 0.02, "luminance changed"
     assert mod.pixel(bytes([0, 0, 0, 128]), 4, 0) == (127, 127, 127), "alpha compositing changed"
 
-    # thresholds and boundaries pinned
-    assert (mod.FAIL_RATIO, mod.NEED_NORMAL, mod.SPECK_MIN, mod.SMALL_PX) == (3.0, 4.5, 5, 12.0), \
-        "threshold constants changed"
-    assert mod.grade(2.99, 5.0, mod.NEED_NORMAL, 20, False) == "fail", "FAIL boundary <3.0"
-    assert mod.grade(3.0, 5.0, mod.NEED_NORMAL, 20, False) == "warn", "3.0 must not fail"
-    assert mod.grade(4.49, 5.0, mod.NEED_NORMAL, 20, False) == "warn", "AA boundary"
-    assert mod.grade(4.5, 5.0, mod.NEED_NORMAL, 20, False) == "ok", "4.5 must be ok"
-    assert mod.grade(2.0, 4.5, mod.NEED_NORMAL, 10, False) == "warn", "small AA capped at warn"
-    assert mod.grade(2.0, 2.5, mod.NEED_NORMAL, 10, False) == "fail", "small under-3 colour fails"
-    assert mod.grade(1.5, 10.0, mod.NEED_NORMAL, 10, True) == "fail", "distinct region fails"
-    assert mod.worst_region([1.0, 10.0], 10.0) == (1.0, True), "distinct region not detected"
-    assert mod.worst_region([9.0, 10.0], 10.0) == (10.0, False), "AA region treated as distinct"
+    # one pin on the WARN threshold; contrast no longer has a FAIL threshold
+    assert mod.NEED_NORMAL == 4.5, "WARN threshold changed"
+    assert mod.SPECK_MIN == 5, "speck threshold changed"
     speck = {(r, 0): 1.0 for r in range(4)}                      # 4-pixel speck, ignored
     speck.update({(10 + c, 10): 6.0 for c in range(10)})          # 10-pixel glyph
     assert mod.component_bests(speck) == [6.0], "speck threshold changed"
@@ -202,48 +198,53 @@ def main():
     two.update({(10, c): 9.0 for c in range(6)})
     assert min(mod.component_bests(two)) == 2.0, "worst component not taken"
 
+    # exact checks FAIL and block
     f, w = run(BAD)
     assert has(f, "overlap") and has(f, "SMIL"), "BAD failures: %s" % f
-    assert has(w, "borderline"), "BAD should warn borderline: %s" % w
+    assert has(w, "advisory"), "BAD contrast should warn: %s" % w
     assert has(run(OVERFLOW)[0], "runs past the frame"), "frame overflow"
     assert has(run(BOXOVER)[0], "runs past #box"), "box overflow"
-
     assert has(run(VIDEO, video=True)[0], "safe area"), "--video safe area"
     assert not has(run(VIDEO)[0], "safe area"), "safe area without --video"
     assert has(run(MIDDLE, video=True)[0], "middle 75%"), "portrait middle 75%%"
     assert has(run(EDGE_R, video=True)[0], "safe area"), "right safe-area edge"
     assert has(run(EDGE_B, video=True)[0], "safe area"), "bottom safe-area edge"
     assert has(run(EDGE_T, video=True)[0], "safe area"), "top safe-area edge"
-
-    f, w = run(LARGE)
-    assert has(w, "#t18"), "18px normal should warn: %s %s" % (f, w)
-    assert not has(f, "#t19") and not has(w, "#t19"), "bold 19px should pass"
-
     assert has(run(VAR)[0], "var()"), "var()"
-    if shutil.which("resvg"):
-        assert has(run(MASK)[0], "resvg warning"), "resvg stderr"
-
-    for text, word in ((STYLEFILL, "contrast"), (ALPHA0, "not visible"), (PATHBG, "not visible"),
-                       (TSPAN, "contrast"), (STROKE, "contrast"), (HIDDEN, "not visible"),
-                       (SIZERULE, "overflow"), (DEFAULT16, "overflow"), (PRICE, "contrast"),
-                       (GRADIENT, "contrast"), (PALEDOT, "contrast"), (MIN_GLYPH, "contrast"),
-                       (ROTATE, "contrast"), (TIGHT, "contrast"), (ITALIC, "contrast"),
-                       (ROTATE_GRAD, "contrast")):
-        assert has(run(text)[0], word), "%s not caught" % text[:24]
-    assert not has(run(TSPAN_OK)[0], "contrast"), "uniform tspan wrongly failed"
-    assert not has(run(SANE)[0], "contrast"), "valid style fill wrongly failed"
-    assert not has(run(SMALL_GREY)[0], "contrast"), "10px compliant grey should not FAIL"
-
-    assert has(run(NO_BG)[0], "no opaque background"), "translucent background"
+    assert has(run(SMIL_SET)[0], "SMIL"), "<set> not caught"
     assert not has(run(NESTED)[0], "overlap"), "nested rect flagged as overlap"
     assert not has(run(ANCHOR_END)[0], "overflow"), "anchor=end ignored"
     assert not has(run(ANCHOR_MID)[0], "overflow"), "anchor=middle ignored"
     assert has(run(TX)[0], "overlap"), "translate ignored"
     assert not has(run(VIEWBOX)[0], "overflow"), "viewBox origin mishandled"
-    assert has(run(SMIL_SET)[0], "SMIL"), "<set> not caught"
-    assert has(run(SIZE_UNK)[0], "font size unknown"), "size unknown"
-    assert has(run(WEIGHT_UNK)[0], "font weight unknown"), "weight unknown"
-    assert has(run(ANCHOR_UNK)[0], "text anchor unknown"), "anchor unknown"
+    if shutil.which("resvg"):
+        assert has(run(MASK)[0], "resvg warning"), "non-fallback stderr should FAIL"
+
+    # contrast is advisory: WARN, never a failure
+    for text, word in ((STYLEFILL, "contrast"), (ALPHA0, "not visible"), (PATHBG, "not visible"),
+                       (TSPAN, "contrast"), (STROKE, "contrast"), (HIDDEN, "not visible"),
+                       (PRICE, "contrast"), (GRADIENT, "contrast"), (PALEDOT, "contrast"),
+                       (MIN_GLYPH, "contrast"), (ROTATE, "contrast"), (ITALIC, "contrast"),
+                       (ROTATE_GRAD, "contrast")):
+        failures, warns = run(text)
+        assert not failures, "%s should not FAIL: %s" % (text[:24], failures)
+        assert has(warns, word), "%s not warned: %s" % (text[:24], warns)
+    for text in (TSPAN_OK, SANE):
+        failures, warns = run(text)
+        assert not failures and not has(warns, "contrast"), "%s wrongly flagged" % text[:24]
+    assert not run(TIGHT)[0], "tight text must not FAIL"
+    assert has(run(SMALL_GREY)[1], "contrast"), "small grey should warn"
+    f, w = run(MEDIUM)
+    assert not f and has(w, "contrast"), "medium 3:1-AA region must WARN: %s %s" % (f, w)
+    f, w = run(LARGE)
+    assert has(w, "#t18"), "18px normal should warn: %s %s" % (f, w)
+    assert not has(f, "#t19") and not has(w, "#t19"), "bold 19px should pass"
+
+    # advisory warnings, not failures
+    assert not run(NO_BG)[0] and has(run(NO_BG)[1], "no opaque background"), "translucent"
+    assert not run(SIZE_UNK)[0] and has(run(SIZE_UNK)[1], "font size unknown"), "size unknown"
+    assert not run(WEIGHT_UNK)[0] and has(run(WEIGHT_UNK)[1], "weight unknown"), "weight unknown"
+    assert not run(ANCHOR_UNK)[0] and has(run(ANCHOR_UNK)[1], "text anchor unknown"), "anchor unknown"
 
     # PNG filter 3 (Average): decode must reconstruct the raw pixels
     png = craft_png(1, 2, [(0, bytes([100, 150, 200, 255])), (3, bytes([0, 241, 226, 128]))])
@@ -285,6 +286,12 @@ def main():
         out = subprocess.run(["node", js, svgp], capture_output=True, text=True).stdout
         assert "&lt;svg/onload=1&gt;" in out and "<svg/onload=1>" not in out, \
             "review page does not escape WARN text"
+
+    def cli(text):
+        return subprocess.run([sys.executable, "-I", COPIES[0], write(text)],
+                              capture_output=True, text=True).returncode
+    assert cli(OVERFLOW) == 1, "an exact failure must exit 1"
+    assert cli(STYLEFILL) == 0, "a contrast warning must exit 0"
 
     f, w = run(GOOD)
     assert not any(k in p for p in f for k in

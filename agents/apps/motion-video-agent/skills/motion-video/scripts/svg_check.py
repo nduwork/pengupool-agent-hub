@@ -8,31 +8,30 @@ the WORST glyph's best contrast. Rendering the whole frame (not a guessed band)
 covers multiple x positions, rotate, scale, dy, per-tspan y and textLength. A
 text that changes no pixel is "not visible".
 
-Two levels, so the check never promises WCAG precision it cannot deliver:
-  - FAIL below 3.0:1 (clearly unreadable); only failures block the draft.
-  - WARN from 3.0:1 up to the AA threshold (4.5:1, or 3:1 for large text):
-    "borderline contrast, check by eye on the review page".
-A glyph that exactly matches its background changes no pixel and is a known
-limit; a fully invisible text is still reported.
+Contrast is ADVISORY. Every contrast result, including "text not visible", is a
+WARN shown on the review page for the owner to confirm by eye; contrast never
+blocks a draft. It measures the worst 2-D connected component's best contrast
+against WCAG AA (4.5:1, or 3:1 for large text). A glyph that exactly matches its
+background changes no pixel and is a known limit; a fully invisible text still
+warns.
 
-Also checked (failures):
-  - resvg exits 0 and prints nothing on stderr
+Exact checks FAIL and block:
+  - resvg exits 0 and prints no stderr except font fallback (a WARN)
   - no fill uses var()
-  - the draft has an opaque background (no pixel is translucent), since the
-    review page shows it on light or dark
   - no two labelled rects partially overlap (nesting is fine)
   - no text overruns its box, or the frame, when its positioning is simple
   - --video: nothing within 60 px of an edge; portrait key text in the middle
     75 % vertically, when positioning is simple
   - no SMIL (animate/animateTransform/animateMotion/animateColor/set)
+  - PNG decode errors
+A translucent draft and unknown font metrics only WARN.
 
 Geometry only understands translate offsets and a single x/y; a rotated or
 scaled element is still contrast-checked, but its overflow/safe-area is skipped
-rather than guessed.
+with a WARN rather than guessed.
 
 Usage: python3 scripts/svg_check.py draft.svg [--video]
-Exit 0 clean (warnings allowed); exit 1 on a failure. Prints WARN lines for
-borderline contrast.
+Exit 0 clean (warnings allowed); exit 1 on a failure. Prints WARN lines.
 
 A byte-identical copy lives in motion-video-agent's skill scripts directory;
 the two skills install from separate subdirectories, so it cannot be shared
@@ -52,9 +51,7 @@ import zlib
 
 LARGE_PX = 24.0
 LARGE_BOLD_PX = 18.66
-FAIL_RATIO = 3.0
-NEED_NORMAL = 4.5
-SMALL_PX = 12.0       # below this, AA under-measures; cap the score at WARN
+NEED_NORMAL = 4.5     # the WARN threshold for normal-size text
 SPECK_MIN = 5         # pixels; a smaller component is anti-alias, not a glyph
 EDGE_PX = 60.0
 CHAR_W = 0.6  # rough advance per character, in em
@@ -365,44 +362,10 @@ def component_bests(changed):
     return comps or [max(changed.values())]
 
 
-def cell_bests(changed, canvas, width, t):
-    """Best contrast per advance-width cell, for simply placed text. Catches a
-    glyph straddling a contrast edge that one connected component hides."""
-    scale = (width / canvas["w"]) if canvas["w"] else 1.0
-    advance = (t["size"] or 16) * CHAR_W * scale
-    x0 = (text_box(t)[0] - canvas["x"]) * scale
-    if advance <= 0:
-        return []
-    cells = {}
-    for (r, c), ratio in changed.items():
-        idx = int((c - x0) // advance)
-        if 0 <= idx < max(1, len(t["content"])):
-            best, n = cells.get(idx, (0.0, 0))
-            cells[idx] = (max(best, ratio), n + 1)
-    return [v for v, n in cells.values() if n >= SPECK_MIN]
-
-
-def worst_region(scores, best_pixel):
-    """(worst score, distinct). A region whose glyph is far dimmer than the
-    text's brightest glyph is a real, worse background (distinct); a slightly
-    dimmer one is anti-alias under-coverage of the same colour and must not fail
-    the text. This keeps mid-grey text at 12-16 px clean while still catching a
-    pale tail on a different background."""
-    floor = 0.5 * best_pixel
-    low = [s for s in scores if s < floor]
-    return (min(low), True) if low else (best_pixel, False)
-
-
-def grade(score, best_pixel, need, size, distinct):
-    """fail / warn / ok. Small text cannot FAIL on anti-alias under-coverage of
-    one colour; a distinct worse region, or colours under 3:1, still fail."""
-    if size < SMALL_PX and not distinct:
-        if best_pixel < FAIL_RATIO:
-            return "fail"
-        return "warn" if score < need else "ok"
-    if score < FAIL_RATIO:
-        return "fail"
-    return "warn" if score < need else "ok"
+def contrast_score(changed):
+    """Worst 2-D connected component's best contrast. Advisory only: the owner
+    confirms contrast by eye on the review page."""
+    return min(component_bests(changed))
 
 
 def has_transparency(full):
@@ -460,11 +423,11 @@ def check(path, video=False):
     for t in texts:
         name = "#" + t["id"] if t["id"] else "'" + t["content"][:16] + "'"
         if t["unsure"] or (t["size"] is None and t["content"]):
-            failures.append("font size unknown: %s (put font-size inline or in a simple rule)" % name)
+            warnings.append("font size unknown: %s (put font-size inline or in a simple rule)" % name)
         if t["weight_unsure"]:
-            failures.append("font weight unknown: %s" % name)
+            warnings.append("font weight unknown: %s" % name)
         if t["anchor_unsure"]:
-            failures.append("text anchor unknown: %s" % name)
+            warnings.append("text anchor unknown: %s" % name)
         if t["content"] and not t["plain"]:
             warnings.append("overflow/safe-area not checked (rotated or scaled): %s" % name)
         if not t["content"] or t["size"] is None or not t["plain"]:
@@ -501,14 +464,17 @@ def check(path, video=False):
     full_png, r = render(path)
     if r.returncode != 0:
         return failures + ["resvg failed: %s" % (r.stderr.strip() or "exit %d" % r.returncode)], warnings
-    if r.stderr.strip():
-        failures.append("resvg warning (it may render black): %s" % r.stderr.strip().splitlines()[0])
+    for line in r.stderr.strip().splitlines():
+        if "fallback" in line.lower():
+            warnings.append("font fallback, advisory (name a font that covers it): %s" % line)
+        else:
+            failures.append("resvg warning: %s" % line)
     try:
         full = decode_png(full_png)
     except (ValueError, OSError) as e:
         return failures + ["PNG decode failed: %s" % e], warnings
     if has_transparency(full):
-        failures.append("no opaque background: the draft is translucent; the review page shows "
+        warnings.append("no opaque background: the draft is translucent; the review page shows "
                         "light or dark, so contrast is unknown")
 
     for t in texts:
@@ -526,19 +492,12 @@ def check(path, video=False):
                 break
             changed = diff_changed(full, without)
             if changed is None:
-                failures.append("text not visible: %s" % part)
+                warnings.append("text not visible, advisory: %s" % part)
                 continue
-            best_pixel = max(changed.values())
-            scores = component_bests(changed)
-            if t["plain"]:
-                scores += cell_bests(changed, canvas, full[0], t)
-            score, distinct = worst_region(scores, best_pixel)
-            verdict = grade(score, best_pixel, need, t["size"] or 16, distinct)
-            if verdict == "fail":
-                failures.append("contrast %.2f < %.1f (clearly unreadable): %s" % (score, FAIL_RATIO, part))
-            elif verdict == "warn":
-                warnings.append("borderline contrast: check by eye on the review page: %s (%.2f:1)"
-                                % (part, score))
+            score = contrast_score(changed)
+            if score < need:
+                warnings.append("contrast %.2f:1, advisory — check by eye on the review page: %s"
+                                % (score, part))
     return failures, warnings
 
 

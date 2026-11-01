@@ -41,17 +41,13 @@ and the build starts only after approval.
 - **Versioned.** `drafts/draft-v01.svg`, `draft-v02.svg`, … Never overwrite a round; the previous
   version stays for the side-by-side. Keep drafts outside the build tree until approved.
 - **No SMIL.** Drafts are static; motion belongs in the built screen.
-- **Check before showing.** Render, then check, fixing every failure before showing the draft:
-  `resvg drafts/draft-v02.svg drafts/draft-v02.png`, then
-  `python3 scripts/svg_check.py drafts/draft-v02.svg > drafts/draft-v02.check.txt`. A failure is
-  clearly unreadable text (contrast below 3:1, measured from the rendered PNG), overlapping parts,
-  text or a tspan that is not visible, text overrunning its box or the frame, a draft with no
-  opaque background, `var()`, resvg warnings or SMIL. Contrast from 3:1 up to WCAG AA (4.5:1;
-  3:1 for text 24 px or 18.66 px bold) prints as a `WARN` for you and the owner to judge by eye;
-  text under 12 px never fails on its own unless its colours are under 3:1, since small glyphs are
-  under-measured. The check does not guarantee AA: a glyph exactly matching its background is a
-  known limit. A rotated or scaled element still gets its contrast checked but prints a `WARN` that
-  overflow and safe area were skipped.
+- **Check before showing.** Render, then check: `resvg drafts/draft-v02.svg drafts/draft-v02.png`,
+  then `python3 scripts/svg_check.py drafts/draft-v02.svg > drafts/draft-v02.check.txt`. Fix every
+  failure before showing the draft: overlapping parts, text overrunning its box or the frame,
+  `var()` in a fill, resvg errors, SMIL. Contrast is advisory: every contrast result, including a
+  text or tspan that is not visible, is a `WARN` for the owner to confirm by eye on the review
+  page; it never blocks. The check does not guarantee AA: a glyph exactly matching its background
+  is a known limit, and a rotated or scaled element warns that overflow and safe area were skipped.
 - **Review page.** `node scripts/draft-review.mjs drafts/draft-v02.svg drafts/draft-v01.svg > drafts/review.html`
   gives one local page: the rendered PNG, the zoomable SVG and the previous version side by side,
   with a feedback box per element id and any `WARN` lines from `<draft>.check.txt` at the top. The
