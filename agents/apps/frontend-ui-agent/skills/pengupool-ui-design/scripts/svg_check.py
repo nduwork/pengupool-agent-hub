@@ -19,8 +19,12 @@ resvg (deterministic) and checks the source:
   - no SMIL (animate/animateTransform/animateMotion/animateColor/set): static
     checkers ignore it and render.mjs seeks CSS/Web Animations
 
-CSS rules are matched for class/id/tag selectors when they hold a literal colour;
-group `transform="translate(...)"` offsets are honoured.
+Drafts set fill inline (literal hex, data-token beside it); a `<style>` block is
+for fonts and layout only. The checker trusts an inline fill; it resolves a
+stylesheet rule only when its selector is simple (`.x`, `#x`, `tag`), and
+reports `contrast unchecked` when a combinator or compound rule (`h1 .label`,
+`rect.panel`) could touch the element. Group `transform="translate(...)"`
+offsets are honoured.
 
 Usage: python3 scripts/svg_check.py draft.svg [--video]
 Exit 0 clean; exit 1 with one line per problem.
@@ -115,43 +119,54 @@ def style_rules(style):
     return rules
 
 
-def selector_matches(selector, tag, classes, eid):
-    # Match the last compound segment, which describes the element itself: split on
-    # whitespace, drop pseudo-classes, then require its tag/id/classes to fit.
-    for part in selector.split(","):
-        parts = part.split()
-        if not parts:
-            continue
-        last = re.sub(r"::?[\w-]+(?:\([^)]*\))?", "", parts[-1])
-        m = re.fullmatch(r"([a-zA-Z][\w-]*)?((?:[.#][\w-]+)*)", last)
-        if not m:
-            continue
-        stag, rest = m.group(1), m.group(2)
-        if stag and stag != tag:
-            continue
-        ids = re.findall(r"#([\w-]+)", rest)
-        want = re.findall(r"\.([\w-]+)", rest)
-        if ids and eid not in ids:
-            continue
-        if all(c in classes for c in want):
-            return True
-    return False
+SIMPLE = re.compile(r"^(?:[a-zA-Z][\w-]*|\.[\w-]+|#[\w-]+)$")
+UNSURE = object()  # a stylesheet rule we cannot evaluate safely
 
 
-def rule_fill(el, rules):
-    tag, classes, eid = local(el.tag), (el.get("class") or "").split(), el.get("id")
-    chosen = None
-    for selector, props in rules:
-        if "fill" in props and selector_matches(selector, tag, classes, eid):
-            chosen = props["fill"]
-    return chosen
+def simple_matches(part, tag, classes, eid):
+    if part.startswith("."):
+        return part[1:] in classes
+    if part.startswith("#"):
+        return part[1:] == eid
+    return part == tag
+
+
+def could_touch(part, tag, classes, eid):
+    # The rule might apply to this element, but its ancestors decide whether it
+    # does. Take the target segment and require its tag/id/classes to fit.
+    toks = re.split(r"[>+~]", part)
+    last = re.sub(r"::?[\w-]+(?:\([^)]*\))?", "", toks[-1].split()[-1] if toks and toks[-1].split() else "")
+    m = re.fullmatch(r"([a-zA-Z][\w-]*)?((?:[.#][\w-]+)*)", last)
+    if not m:
+        return False
+    stag, rest = m.group(1), m.group(2)
+    if stag and stag != tag:
+        return False
+    ids = re.findall(r"#([\w-]+)", rest)
+    want = re.findall(r"\.([\w-]+)", rest)
+    if ids and eid not in ids:
+        return False
+    return all(c in classes for c in want)
 
 
 def element_fill(el, rules):
-    for raw in (el.get("fill"), decls(el.get("style", "")).get("fill"), rule_fill(el, rules)):
-        if raw is not None:
-            return raw
-    return None
+    tag, classes, eid = local(el.tag), (el.get("class") or "").split(), el.get("id")
+    inline = el.get("fill") or decls(el.get("style", "")).get("fill")
+    if inline is not None:  # inline wins over any stylesheet rule, so trust it
+        return inline
+    chosen = None
+    for selector, props in rules:
+        if "fill" not in props:
+            continue
+        for part in (p.strip() for p in selector.split(",")):
+            if not part:
+                continue
+            if SIMPLE.match(part):
+                if simple_matches(part, tag, classes, eid):
+                    chosen = props["fill"]
+            elif could_touch(part, tag, classes, eid):
+                return UNSURE  # a combinator/compound rule may change it; do not guess
+    return chosen
 
 
 def walk(root):
@@ -196,10 +211,18 @@ def collect(root):
                 "raw": element_fill(el, rules),
                 "content": "".join(el.itertext()).strip(),
             })
+    def resolve(item):
+        if item["raw"] is UNSURE:
+            item["rgb"], item["why"] = None, "unresolved stylesheet selector"
+        elif item["raw"] is None:
+            item["rgb"], item["why"] = (0, 0, 0), None
+        else:
+            item["rgb"], item["why"] = colour(item["raw"])
+
     for r in rects:
-        r["rgb"], r["why"] = colour(r["raw"]) if r["raw"] is not None else ((0, 0, 0), None)
+        resolve(r)
     for t in texts:
-        t["rgb"], t["why"] = colour(t["raw"]) if t["raw"] is not None else ((0, 0, 0), None)
+        resolve(t)
     return canvas, rects, texts, smil
 
 

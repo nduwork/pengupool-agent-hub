@@ -42,10 +42,19 @@ UNRESOLVED = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"
 <text id="t" x="20" y="40" font-size="14" fill="whitesmoke">named</text>
 </svg>"""
 
-DESC = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
-<style>rect.panel{fill:#ffffff} .card .label{fill:#fefefe}</style>
-<g class="card"><rect class="panel" x="10" y="10" width="300" height="100"/>
-<text class="label" id="lab" x="20" y="50" font-size="14">invisible label</text></g>
+INLINE = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<rect id="bg" x="0" y="0" width="400" height="200" fill="#ffffff"/>
+<text id="ok" x="20" y="45" font-size="14" fill="#000000">readable inline pair</text>
+</svg>"""
+
+DARK = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<style>.dark .label{fill:#ffffff}</style>
+<text class="label" id="d" x="20" y="45" font-size="14">no ancestor</text>
+</svg>"""
+
+HEAD = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+<style>h1 .label{fill:#111111}</style>
+<text class="label" id="h" x="20" y="45" font-size="14">no ancestor</text>
 </svg>"""
 
 BOXOVER = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
@@ -108,15 +117,21 @@ def main():
     boxover = check(write(BOXOVER))
     assert any("runs past #box" in p for p in boxover), "box overflow not caught: %s" % boxover
 
-    desc = check(write(DESC))
-    assert any("contrast" in p for p in desc), "compound/descendant selector fill not resolved: %s" % desc
+    inline = check(write(INLINE))
+    assert not any("contrast" in p for p in inline), "inline readable pair wrongly flagged: %s" % inline
+    dark = check(write(DARK))
+    assert any("contrast unchecked" in p and "#d" in p for p in dark), \
+        "descendant rule with a missing ancestor not reported: %s" % dark
+    head = check(write(HEAD))
+    assert any("contrast unchecked" in p and "#h" in p for p in head), \
+        "compound/descendant rule not reported unchecked: %s" % head
 
     video = check(write(VIDEO), video=True)
     assert any("safe area" in p for p in video), "--video safe area not caught: %s" % video
     assert not any("safe area" in p for p in check(write(VIDEO), video=False)), \
         "safe area checked without --video"
     middle = check(write(MIDDLE), video=True)
-    assert any("middle 75%" in p for p in middle), "portrait middle-75% not caught: %s" % middle
+    assert any("middle 75%" in p for p in middle), "portrait middle-75%% not caught: %s" % middle
 
     large = check(write(LARGE))
     assert any("contrast" in p and "#t18" in p for p in large), \
