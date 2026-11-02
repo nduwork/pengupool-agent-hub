@@ -53,6 +53,7 @@ group, change its `group` and move its folder in the same PR.
 | | `pr-review-agent` | Peer-reviews a PR read-only (optional adversarial review, subagents, delta re-review); optional author-side flowchart |
 | Operations (`operations`) | `git-ci-agent` | Triages a failed GitHub Actions run and proposes a fix |
 | | `git-runner-agent` | Sets up and keeps healthy the self-hosted runners |
+| | `gcp-service-agent` | Sets up, deploys and runs a service on Google Cloud (Cloud Run first) |
 | | `ops-readiness-agent` | Instruments, measures, runs launch checklists and incident response |
 | | `worktree-cleanup-agent` | Removes merged, idle worktrees and branches; lists unmerged ones for the owner |
 | Apps (`apps`) | `frontend-ui-agent` | Designs and builds PenguPool's desktop UI; draws README and docs diagrams (D2, Mermaid) |

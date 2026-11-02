@@ -225,6 +225,22 @@
       "strict": false
     },
     {
+      "name": "gcp-service-agent",
+      "description": "Sets up and runs a service on Google Cloud, Cloud Run first: project bootstrap, per-service accounts and least-privilege IAM, keyless GitHub Actions deploys with Workload Identity Federation, Artifact Registry, Cloud Run flags, traffic and private service-to-service IAM, Cloud SQL connections sized to the connection budget and locked to connector-only access, Secret Manager, custom domains with the domain-mapping or load-balancer trade-off, and fixed-cost cuts. Triages deploy, permission, 403 and 503 failures. It audits read-only and changes no cloud resource, IAM binding, secret or billing setting without the owner's go-ahead, and never creates a service-account key. Put it on a team that is deploying or running a service on GCP.",
+      "category": "operations",
+      "keywords": [
+        "gcp-service-setup"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/operations/gcp-service-agent",
+        "ref": "main",
+        "sha": "b766879d66a3ea63b343bd3aa954ed40b981eb99"
+      },
+      "strict": false
+    },
+    {
       "name": "data-analysis-agent",
       "description": "Answers data questions with aggregated evidence: profiles an unfamiliar table or file, writes correct and efficient read-only SQL across major dialects, validates data quality and reconciles results against a source of truth, and runs sound statistical analysis with effect sizes, intervals and plain-language caveats. Every answer includes the query and its caveats. It never returns row-level records or personal data, suppresses cells under 10, and never writes to, alters or deletes from a database unless the owner explicitly asks.",
       "category": "research",
