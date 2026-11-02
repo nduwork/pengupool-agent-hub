@@ -55,7 +55,7 @@ group, change its `group` and move its folder in the same PR.
 | | `git-runner-agent` | Sets up and keeps healthy the self-hosted runners |
 | | `ops-readiness-agent` | Instruments, measures, runs launch checklists and incident response |
 | | `worktree-cleanup-agent` | Removes merged, idle worktrees and branches; lists unmerged ones for the owner |
-| Apps (`apps`) | `frontend-ui-agent` | Designs and builds PenguPool's desktop UI |
+| Apps (`apps`) | `frontend-ui-agent` | Designs and builds PenguPool's desktop UI; draws README and docs diagrams (D2, Mermaid) |
 | | `ios-app-agent` | Signs and ships an iOS app to TestFlight and the App Store |
 | | `macos-app-agent` | Signs, notarizes and packages a macOS app for distribution outside the Mac App Store |
 | | `motion-video-agent` | Makes motion videos as deterministic code: brief, stills review, frame-exact render, sound, QA |
