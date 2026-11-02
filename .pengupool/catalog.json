@@ -181,7 +181,7 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/operations/gcp-service-agent",
       "ref": "main",
-      "sha": "b766879d66a3ea63b343bd3aa954ed40b981eb99"
+      "sha": "b29a2a59201714030e7cde647bc76e588f8a8027"
     },
     {
       "name": "data-analysis-agent",
