@@ -15,6 +15,18 @@
       "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
     },
     {
+      "name": "macos-app-agent",
+      "description": "Takes a macOS app (Electron, SwiftPM or Xcode) from an unsigned build to a Developer ID signed, notarized and stapled .app and DMG that opens without an unidentified-developer block: inside-out signing with hardened runtime, minimal entitlements, notarytool with a keychain profile locally or an App Store Connect API key in CI, a scripted sign, DMG, notarize and verify flow, and update-path signature checks. Triages notary rejections, Gatekeeper warnings and lost privacy permissions, keeps certificates and keys out of sight, and hands iOS and App Store Connect work to ios-app-agent. Put it on a team that is releasing or unblocking a Mac app.",
+      "group": "apps",
+      "capabilities": [
+        "macos-shipping"
+      ],
+      "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
+      "path": "agents/apps/macos-app-agent",
+      "ref": "main",
+      "sha": "14536c1caa83b84c305b58dfa0d9d62fd9f19d18"
+    },
+    {
       "name": "research-agent",
       "description": "An on-demand engineering scout: it frames a question, surveys prior art, verifies claims against primary sources and returns an answer-first report with a source and confidence for every key claim. Playbooks cover workflow and API design, datasource discovery, repo and tooling setup, trade studies and brainstorming, and it can index reusable findings in a curated library. Put it on a team that needs a decision researched before anyone builds.",
       "group": "research",
