@@ -35,7 +35,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/apps/macos-app-agent",
         "ref": "main",
-        "sha": "14536c1caa83b84c305b58dfa0d9d62fd9f19d18"
+        "sha": "ee6d249d4fc5fb4245531df262ccfc0740b82c4d"
       },
       "strict": false
     },
