@@ -1,6 +1,6 @@
 ---
 name: pengupool-ui-design
-description: Design and review PenguPool's desktop UI (Electron, React 19, Tailwind 4, Radix + cva, xterm). Use when building, rebuilding or reviewing any screen, component, motion, copy or layout in pengupool2/web. Covers visual direction, hierarchy, motion, copy, accessibility, the Workspace map and UI reviews, with pengupool2/DESIGN.md as the authority.
+description: Design and review PenguPool's desktop UI (Electron, React 19, Tailwind 4, Radix + cva, xterm). Use when building, rebuilding or reviewing any screen, component, motion, copy or layout in pengupool2/web. Covers visual direction, hierarchy, motion, copy, accessibility, the Workspace map, documentation diagrams and UI reviews, with pengupool2/DESIGN.md as the authority.
 ---
 
 # PenguPool UI design
@@ -112,6 +112,15 @@ Run the checklists in [references/review.md](references/review.md): the DESIGN.m
 worst-case data, motion, accessibility and a 2-second first-impression pass. Report findings
 as one table `| Before | After | Why |` with `file:line`, worst first, then stop for the
 owner to pick fixes. A short report on a sturdy screen is a good result.
+
+## Documentation diagrams
+
+For a README or help diagram, read [references/diagrams.md](references/diagrams.md).
+Use D2 for architecture and relationship diagrams that gain from automatic layout,
+Mermaid for simple diagrams GitHub renders itself, and hand SVG for exact artwork. These
+are static documentation assets, separate from the live Workspace map. Commit the
+editable source and the rendered output together, and look at the rendered image before
+you deliver it.
 
 ## Credits
 
