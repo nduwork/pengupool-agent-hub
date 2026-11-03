@@ -4,7 +4,7 @@
 The catalog is a PenguPool-only file: {name?, description?, agents: [{name, repo, path?, ref?, sha?, ...}]}.
 .claude-plugin/marketplace.json is kept for installs that still read it; both files must describe the
 same helpers. A helper of this repository has no `sha`: PenguPool follows its `ref` (default main), so it
-is checked at this checkout's HEAD. An optional `sha` pins a helper kept in another repository.
+is read from this checkout. An optional `sha` pins a helper kept in another repository, read through the API.
 
 For every plugin: a unique name, a github or git-subdir source (its sha, when given, a 40-hex commit
 that exists on that repo), an AGENTS.md, and skills/<name>/SKILL.md files whose
@@ -222,33 +222,52 @@ def check_plugin(p, seen):
         return probs + ["source must be {source: github, repo} or {source: git-subdir, url: https://github.com/owner/name.git, path}"]
     if sha is not None and not SHA.match(str(sha)):
         return probs + [f"source.sha {sha!r} is not a full 40-character commit"]
-    # A helper of this repository is checked as this checkout has it (on a pull request, the merge
-    # commit GitHub built); one elsewhere at its pin, else at its ref.
-    sha = sha or (git_out("rev-parse", "HEAD") if repo == THIS_REPO else src.get("ref") or "HEAD")
+    if repo == THIS_REPO:  # follows main: checked as this checkout has it (on a PR, the merge commit)
+        top = git_out("rev-parse", "--show-toplevel")
+        listed = git_out("ls-files", "-z", "--", base or ".", cwd=top) if top else None
+        if listed is None:
+            return probs + ["run the check in a git checkout of this repository"]
+
+        def read(path):
+            try:
+                with open(os.path.join(top, path), encoding="utf-8") as f:
+                    return f.read()
+            except (OSError, UnicodeDecodeError):
+                return ""
+        paths = [x for x in listed.split("\0") if x]
+        sizes = {x: os.path.getsize(os.path.join(top, x)) if os.path.exists(os.path.join(top, x)) else 0
+                 for x in paths}
+        return probs + files_problems(name, base, sizes, read)
+    sha = sha or src.get("ref") or "HEAD"
     if get(f"/repos/{repo}/commits/{sha}") is None:
         return probs + [f"{repo}@{sha[:7]} not found (missing commit, or the token cannot read the repo)"]
-    agents = get(f"/repos/{repo}/contents/{base}AGENTS.md?ref={sha}")
-    if agents is None:
-        probs.append(f"{base}AGENTS.md missing")
-    else:
-        probs += harness_problems("AGENTS.md", base64.b64decode(agents["content"]).decode())
     tree = get(f"/repos/{repo}/git/trees/{sha}?recursive=1") or {}
-    probs += harness_dir_problems(base, [t["path"] for t in tree.get("tree", [])])
-    mine = {t["path"][len(base):]: t["sha"] for t in tree.get("tree", [])
-            if t.get("type") == "blob" and t["path"].startswith(base) and t.get("size", 0) < 200_000}
-    texts = {rel: blob_text(repo, b) for rel, b in mine.items() if scanned(rel) or rel.startswith("skills/")}
+    blobs = {t["path"]: t for t in tree.get("tree", []) if t.get("type") == "blob"}
+    return probs + files_problems(name, base, {x: t.get("size", 0) for x, t in blobs.items()},
+                                  lambda x: blob_text(repo, blobs[x]["sha"]))
+
+
+def files_problems(name, base, sizes, read):
+    """The checks on a helper's files. sizes: {repo path: bytes} of every file; read(path): its text."""
+    probs = harness_dir_problems(base, list(sizes))
+    mine = {x[len(base):]: x for x in sizes if x.startswith(base)}
+    if "AGENTS.md" in mine:
+        probs += harness_problems("AGENTS.md", read(mine["AGENTS.md"]))
+    else:
+        probs.append(f"{base}AGENTS.md missing")
+    texts = {rel: read(x) for rel, x in mine.items()
+             if sizes[x] < 200_000 and (scanned(rel) or rel.startswith("skills/"))}
     probs += harness_name_problems(name, texts) + secret_problems(texts) + cli_problems(texts)
-    entries = get(f"/repos/{repo}/contents/{base}skills?ref={sha}") or []
-    dirs = [e["name"] for e in entries if e.get("type") == "dir"]
+    dirs = sorted({rel.split("/")[1] for rel in mine if rel.startswith("skills/") and rel.count("/") >= 2})
     if not dirs:
-        probs.append(f"{repo}@{sha[:7]} has no {base}skills/<name>/ directories")
+        probs.append(f"no {base}skills/<name>/ directories")
     for d in dirs:
-        f = get(f"/repos/{repo}/contents/{base}skills/{d}/SKILL.md?ref={sha}")
-        if f is None:
-            probs.append(f"{base}skills/{d}/SKILL.md missing")
+        rel = f"skills/{d}/SKILL.md"
+        if rel in mine:
+            text = read(mine[rel])
+            probs += skill_problems(d, text) + harness_problems(rel, text)
         else:
-            text = base64.b64decode(f["content"]).decode()
-            probs += skill_problems(d, text) + harness_problems(f"skills/{d}/SKILL.md", text)
+            probs.append(f"{base}{rel} missing")
     return probs
 
 
@@ -316,7 +335,10 @@ def catalog_problems(doc):
         seen.add(name.lower())
         if not (isinstance(a.get("repo"), str) and a["repo"].startswith("https://")):
             probs.append(f"{where}: repo is required, a https Git URL")
-        if "sha" in a and not (isinstance(a["sha"], str) and SHA.match(a["sha"])):
+        if "sha" in a and isinstance(a.get("repo"), str) and re.match(
+                r"^https://github\.com/" + re.escape(THIS_REPO) + r"(\.git)?$", a["repo"]):
+            probs.append(f"{where}: a helper of this repository follows its ref; remove its sha")
+        elif "sha" in a and not (isinstance(a["sha"], str) and SHA.match(a["sha"])):
             probs.append(f"{where}: sha, when given, is 40 hex characters")
         path = a.get("path")
         if path is not None and (not isinstance(path, str) or path.startswith("/")
@@ -404,6 +426,16 @@ def catalog_selftest():
     other = {**plug, "source": {**plug["source"], "sha": "b" * 40}}
     assert agreement_problems([agent], [other]) == ["a: the catalog files disagree on sha"]
     assert agreement_problems([agent], []) == ["a: in only one catalog file"]
+    here = {**ok["agents"][0], "repo": f"https://github.com/{THIS_REPO}.git"}
+    assert catalog_problems({"agents": [here]}) == ["a: a helper of this repository follows its ref; remove its sha"]
+    assert catalog_problems({"agents": [{k: v for k, v in here.items() if k != "sha"}]}) == []
+    files = {"agents/code/a/AGENTS.md": "Run the command.", "agents/code/a/skills/s/SKILL.md":
+             "---\nname: s\ndescription: d\n---\nbody", "agents/code/a/skills/README.md": "x", "README.md": "pi"}
+    assert files_problems("a", "agents/code/a/", {x: 1 for x in files}, files.get) == []
+    assert files_problems("a", "agents/code/a/", {"agents/code/a/skills/t/x.md": 1}, lambda x: "") == [
+        "agents/code/a/AGENTS.md missing", "agents/code/a/skills/t/SKILL.md missing"]
+    assert files_problems("a", "agents/code/a/", {"agents/code/a/AGENTS.md": 1}, files.get) == [
+        "no agents/code/a/skills/<name>/ directories"]
     unpinned = {k: v for k, v in agent.items() if k != "sha"}  # a helper of this repo follows its ref
     assert catalog_problems({"agents": [unpinned]}) == []
     assert catalog_problems({"agents": [{**unpinned, "sha": None}]}) == ["a: sha, when given, is 40 hex characters"]

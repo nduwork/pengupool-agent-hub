@@ -152,26 +152,20 @@ folder that fails:
 Nothing else is required. PenguPool's session context names the helper's
 folder and lists its skills, and the agent reads them from there.
 
-## Propose a skill or a new pin
+## Propose a helper or a change
 
 Changes reach `main` through pull requests: propose, then a maintainer reviews
-and merges.
-
-In PenguPool: Skill library → the skill → **Propose to marketplace**. It checks
-that the skill's commit is pushed and its `SKILL.md` files pass the Skill
-library's checks. It then pushes a branch `propose/<name>-<sha7>` here and
-opens a PR titled `Add <name> at <sha7>` or `Pin <name> to <sha7>`. It needs
-push access to this repository.
-
-By hand: change `agents/<group>/<name>/` (or add a new folder and its entry in both
-catalog files) and open a PR. Squash-merge it; installs pick it up on their next sync.
+and merges. Open a PR that changes `agents/<group>/<name>/` (for a new helper, add
+the folder and its entry in both catalog files, with no `sha`). Once it is
+squash-merged, it reaches installed helpers on their next sync.
 
 Every PR runs the **Check catalog** workflow, which runs `scripts/check_catalog.py`. It checks
 that the catalog has the format above, that `.claude-plugin/marketplace.json` agrees with it, that
-names are unique, each helper here sits at `agents/<group>/<name>`
-(checked as the PR's merge commit has it; a `sha`, where one is given, must exist on its repository), each helper has
+names are unique, each helper here sits at `agents/<group>/<name>` and has
+no `sha` (a helper kept elsewhere may pin one, which must exist on its repository), each helper has
 an `AGENTS.md`, each `skills/<name>/SKILL.md` has a `description` and a
 `name` matching its folder, and every `pengupool <command>` a helper's
-instructions name is one `pengupool help` lists (`PENGUPOOL_COMMANDS`). Private repositories need the
+instructions name is one `pengupool help` lists (`PENGUPOOL_COMMANDS`). This repository's helpers are
+read from the checkout (on a PR, the merge commit); others through the GitHub API. Private repositories need the
 `CATALOG_READ_TOKEN` secret: a token that can read them. Run the script
 locally with `GH_TOKEN=$(gh auth token) python3 scripts/check_catalog.py`.

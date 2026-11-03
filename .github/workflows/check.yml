@@ -15,11 +15,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the catalog and its helpers
         env:
-          # Reads the pinned skill repos; private ones need an org token with read access.
+          # Reads helpers kept in other repos; private ones need an org token with read access.
           GH_TOKEN: ${{ secrets.CATALOG_READ_TOKEN || github.token }}
         run: |
           python3 scripts/check_catalog.py --selftest
-          # Helpers of this repository are checked at HEAD: on a pull request, the merge commit.
+          # Helpers of this repository are read from the checkout: on a pull request, the merge commit.
           python3 scripts/check_catalog.py
       - name: Check the SVG draft check catches known failures
         run: python3 scripts/svg_check_selftest.py
