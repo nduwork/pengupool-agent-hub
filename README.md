@@ -92,6 +92,7 @@ members that own the code):
 | `path` | `agents/<group>/<name>`: the folder sits under its group |
 | `ref` | Branch the pin was taken from |
 | `sha` | Full 40-character commit of this repository, pushed to GitHub |
+| `credits` | Optional. The public third-party repositories the helper was distilled from, a list of `{"name", "url"}` with an https `url`, by convention `[{"name": "<owner>/<repo>", "url": "https://github.com/<owner>/<repo>"}]`. Shown to people only, never loaded into an agent's context. Leave it out when there is none; the owner's own repositories are not credited |
 
 An entry without a `sha` is skipped by PenguPool and refused by `check_catalog.py`.
 `capabilities` are the skill names under `skills/<name>/SKILL.md`; PenguPool uses
@@ -100,7 +101,8 @@ them for routing and the map's pool. A helper kept in its own repository has a
 
 The old `.claude-plugin/marketplace.json` maps field for field: `plugins` →
 `agents`, `category` → `group`, `keywords` → `capabilities`, `source.url` →
-`repo`, `source.path` → `path`, `source.ref` → `ref`, `source.sha` → `sha`.
+`repo`, `source.path` → `path`, `source.ref` → `ref`, `source.sha` → `sha`,
+`credits` → `credits` (plugin validators warn that the field is unknown and ignore it).
 
 ## Keeping the pins current
 
@@ -134,9 +136,11 @@ folder that fails:
    same secret pattern as PenguPool's checklist, so use placeholders such as `<token>`.
 4. Descriptions say what the helper or skill does, its functions and features,
    not where its ideas came from. This holds for the catalog `description`,
-   each `SKILL.md` `description` and `AGENTS.md`. When a license requires
-   credit for copied material, add a short `## Credits` section at the very
-   end of that `SKILL.md`, and nowhere else.
+   each `SKILL.md` `description` and `AGENTS.md`. Credit goes in two places
+   only: the catalog entry's `credits` field names the public repositories a
+   helper was distilled from (display only, in both catalog files), and when a
+   license requires credit for copied material, a short `## Credits` section
+   at the very end of that `SKILL.md`.
 5. It works in any agent harness. `AGENTS.md` and `skills/` are the whole
    layout: no `.claude/`, `.codex/`, `.pi/` or other harness folder, and no
    skill links. `AGENTS.md` and each `SKILL.md` say "run the command", "read

@@ -261,7 +261,10 @@ def plugin_to_agent(p):
     else:
         a["repo"], a["path"] = src.get("url"), src.get("path")
     a["ref"], a["sha"] = src.get("ref"), src.get("sha")
-    return {k: v for k, v in a.items() if v is not None}
+    a = {k: v for k, v in a.items() if v is not None}
+    if "credits" in p:
+        a["credits"] = p["credits"]
+    return a
 
 
 def agent_to_plugin(a):
@@ -272,8 +275,24 @@ def agent_to_plugin(a):
     else:
         src = {"source": "git-subdir", "url": a.get("repo", ""), "path": a.get("path", "")}
     src.update({k: a[k] for k in ("ref", "sha") if k in a})
-    return {"name": a.get("name"), "description": a.get("description"), "category": a.get("group"),
-            "keywords": a.get("capabilities"), "source": src}
+    plugin = {"name": a.get("name"), "description": a.get("description"), "category": a.get("group"),
+              "keywords": a.get("capabilities"), "source": src}
+    if "credits" in a:
+        plugin["credits"] = a["credits"]
+    return plugin
+
+
+def credits_problems(credits):
+    """Optional `credits`: the public repos a helper was distilled from, shown to people, never loaded
+    into an agent's context. A non-empty list of {name, url}, url an https link."""
+    if not (isinstance(credits, list) and credits):
+        return ["credits must be a non-empty list of {name, url}"]
+    probs = []
+    for c in credits:
+        if not (isinstance(c, dict) and set(c) == {"name", "url"} and isinstance(c["name"], str)
+                and c["name"].strip() and isinstance(c["url"], str) and re.fullmatch(r"https://[^\s/]+\S*", c["url"])):
+            probs.append(f"credits entry {c!r} must be {{name, url}}: a non-empty name and an https url")
+    return probs
 
 
 def catalog_problems(doc):
@@ -305,6 +324,8 @@ def catalog_problems(doc):
         caps = a.get("capabilities")
         if caps is not None and not (isinstance(caps, list) and all(isinstance(c, str) for c in caps)):
             probs.append(f"{where}: capabilities must be a list of strings")
+        if "credits" in a:
+            probs += [f"{where}: {m}" for m in credits_problems(a["credits"])]
     return probs
 
 
@@ -314,7 +335,7 @@ def agreement_problems(agents, plugins):
     theirs = {p.get("name", "").lower(): plugin_to_agent(p) for p in plugins}
     probs = [f"{n}: in only one catalog file" for n in sorted(set(mine) ^ set(theirs))]
     for n in sorted(set(mine) & set(theirs)):
-        diff = sorted(k for k in set(mine[n]) | set(theirs[n]) if mine[n].get(k) != theirs[n].get(k))
+        diff = sorted(k for k in set(mine[n]) | set(theirs[n]) if mine[n].get(k, ...) != theirs[n].get(k, ...))
         if diff:
             probs.append(f"{n}: the catalog files disagree on {', '.join(diff)}")
     return probs
@@ -431,6 +452,16 @@ def catalog_selftest():
     assert agent == {"name": "a", "description": "d", "group": "code", "capabilities": ["k"],
                      "repo": "https://github.com/o/r.git", "path": "agents/code/a", "ref": "main", "sha": "a" * 40}
     assert agent_to_plugin(agent)["source"] == plug["source"] and agreement_problems([agent], [plug]) == []
+    cred = [{"name": "o/src", "url": "https://github.com/o/src"}]
+    assert catalog_problems({"agents": [{**ok["agents"][0], "credits": cred}]}) == []
+    for badc in ([], [{"name": "o/src"}], [{"name": "", "url": "https://x"}], [{"name": "n", "url": "http://x"}],
+                 [{"name": "n", "url": "https://x", "extra": 1}], "o/src", None,
+                 [{"name": "n", "url": "https://github.com/o/r\n"}], [{"name": "n", "url": "https:///x"}]):
+        assert len(catalog_problems({"agents": [{**ok["agents"][0], "credits": badc}]})) == 1, badc
+    assert plugin_to_agent({**plug, "credits": cred})["credits"] == cred
+    assert agent_to_plugin({**agent, "credits": cred})["credits"] == cred
+    assert agreement_problems([{**agent, "credits": cred}], [plug]) == ["a: the catalog files disagree on credits"]
+    assert agreement_problems([agent], [{**plug, "credits": None}]) == ["a: the catalog files disagree on credits"]
     assert agent_to_plugin({"name": "g", "repo": "https://github.com/o/g.git", "sha": "b" * 40})["source"]["source"] == "github"
     other = {**plug, "source": {**plug["source"], "sha": "b" * 40}}
     assert agreement_problems([agent], [other]) == ["a: the catalog files disagree on sha"]

@@ -92,7 +92,33 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/apps/frontend-ui-agent",
       "ref": "main",
-      "sha": "9616d134de300ea1b2eace1ba3fc9672138c8110"
+      "sha": "9616d134de300ea1b2eace1ba3fc9672138c8110",
+      "credits": [
+        {
+          "name": "emilkowalski/skills",
+          "url": "https://github.com/emilkowalski/skills"
+        },
+        {
+          "name": "garrytan/gstack",
+          "url": "https://github.com/garrytan/gstack"
+        },
+        {
+          "name": "cathrynlavery/diagram-design",
+          "url": "https://github.com/cathrynlavery/diagram-design"
+        },
+        {
+          "name": "anthropics/skills",
+          "url": "https://github.com/anthropics/skills"
+        },
+        {
+          "name": "anthropics/knowledge-work-plugins",
+          "url": "https://github.com/anthropics/knowledge-work-plugins"
+        },
+        {
+          "name": "wshobson/agents",
+          "url": "https://github.com/wshobson/agents"
+        }
+      ]
     },
     {
       "name": "team-lead-agent",
@@ -126,7 +152,13 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/code/dev-workflow-agent",
       "ref": "main",
-      "sha": "9c20d88795764c76fc6ca014c4049be236eb43af"
+      "sha": "9c20d88795764c76fc6ca014c4049be236eb43af",
+      "credits": [
+        {
+          "name": "obra/superpowers",
+          "url": "https://github.com/obra/superpowers"
+        }
+      ]
     },
     {
       "name": "api-design-agent",
@@ -211,7 +243,13 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/research/bioinfo-agent",
       "ref": "main",
-      "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+      "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81",
+      "credits": [
+        {
+          "name": "anthropics/knowledge-work-plugins",
+          "url": "https://github.com/anthropics/knowledge-work-plugins"
+        }
+      ]
     },
     {
       "name": "motion-video-agent",
