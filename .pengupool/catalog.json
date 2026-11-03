@@ -264,6 +264,24 @@
       "sha": "e857f2c6362de8385ff01fe8e4c8a5ab024aa24e"
     },
     {
+      "name": "logo-design-agent",
+      "description": "Designs logos and brand marks from brief to production files: discovery and the design brief, category research, concepts across mark types (wordmark, monogram, pictorial, abstract, emblem, combination), clean geometric SVG built by hand, optical refinement, colour and typography, and tests at 16 px, in one colour, reversed and against competitors. It stops at a concept checkpoint for the user's choice, then delivers lockups, favicon, app-icon and web-icon sets, export variants, a presentation and a usage guide. It also critiques and redesigns existing logos. Dependency-free scripts audit SVGs, render PNGs and build test and concept sheets. Put it on a team that is naming or branding a product.",
+      "group": "apps",
+      "capabilities": [
+        "logo-design"
+      ],
+      "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
+      "path": "agents/apps/logo-design-agent",
+      "ref": "main",
+      "sha": "b99c584af3060a355b972088e73855e407d53cbb",
+      "credits": [
+        {
+          "name": "kaankiziltug/logo-design-skill",
+          "url": "https://github.com/kaankiziltug/logo-design-skill"
+        }
+      ]
+    },
+    {
       "name": "worktree-cleanup-agent",
       "description": "Surveys a repository's git worktrees and removes only the ones that are provably merged and idle: it classifies each branch by ancestry or by a MERGED pull request whose head commit is the local tip, keeps worktrees that are dirty, locked, stashed or have a live session inside, lists unmerged branches for the owner to approve, and prints tip commits so any removal can be undone. Put it on a team that accumulates worktrees and stale branches.",
       "group": "operations",
