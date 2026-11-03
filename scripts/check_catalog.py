@@ -32,14 +32,14 @@ API = "https://api.github.com"
 CATALOG = ".pengupool/catalog.json"
 MARKETPLACE = ".claude-plugin/marketplace.json"
 SHA = re.compile(r"^[0-9a-f]{40}$")
-MAX_BODY_BYTES, MAX_BODY_LINES = 8192, 500  # PenguPool's skill checklist
+MAX_BODY_BYTES, MAX_BODY_LINES = 8192, 500  # a SKILL.md body's limits
 THIS_REPO = "nduwork/pengupool-agent-hub"
 # Helpers run in any agent harness: no harness folders, and no harness-only tool names, config
 # files or model ids in AGENTS.md or SKILL.md. Say "run the command", "read the file" instead.
 HARNESS_DIRS = {".claude", ".codex", ".pi", ".cursor", ".gemini", ".opencode", ".agents"}
 HARNESS_FILES = {"CLAUDE.md", "GEMINI.md"}
-# PenguPool's own checklist (internal/pool/memory.go secretRe) runs on AGENTS.md and skills/; keep
-# this copy identical so the catalog never ships a helper the app rejects.
+# Possible secrets in AGENTS.md and skills/. This PR check is the only one: PenguPool does not
+# check a helper again when it adds one.
 SECRET = re.compile(r"(?i)(AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}"
                     r"|gh[pousr]_[A-Za-z0-9]{30,}|xox[abpr]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
                     r"|(api[_-]?key|secret|password|token)\s*[:=]\s*['\"]?[A-Za-z0-9_\-/+=]{16,})")
@@ -144,13 +144,13 @@ def addon_refs(rels):
 
 
 def secret_problems(files):
-    """PenguPool's checklist: no possible secret in AGENTS.md or anywhere under skills/."""
+    """No possible secret in AGENTS.md or anywhere under skills/."""
     probs = []
     for rel, text in sorted(files.items()):
         m = (rel == "AGENTS.md" or rel.startswith("skills/")) and SECRET.search(text)
         if m:
-            probs.append(f"{rel}:{text[:m.start()].count(chr(10)) + 1}: possible secret; PenguPool's "
-                         "checklist rejects it (use a placeholder such as <token>)")
+            probs.append(f"{rel}:{text[:m.start()].count(chr(10)) + 1}: possible secret "
+                         "(use a placeholder such as <token>)")
     return probs
 
 
