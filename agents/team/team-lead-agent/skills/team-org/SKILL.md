@@ -20,7 +20,7 @@ Your context gives you two views of the same team:
 
 - **The roster:** every active member as "name — role", with its current assignment, and which
   member is the LEAD. The three roles are automatic: **LEAD** is the session at the root of the
-  team tree, **SME** is a member the owner added that has a repository behind it, and **HELPER** is
+  team tree, **BUILDER** is a member the owner added that has a repository behind it, and **HELPER** is
   an agent taken from the helper pool.
 - **The tree:** your own parent and children, and how to reach each. The owner sets it by
   regrouping members on the map; helpers sit under the root session by default. You reach only your
