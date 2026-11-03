@@ -4,13 +4,13 @@ The catalog of helper agents for PenguPool. Use it through PenguPool only.
 
 Each plugin is a helper agent: a folder `agents/<group>/<name>/` in this repository
 with its own persona (`AGENTS.md`) and skills (`skills/<name>/SKILL.md`),
-pinned to a commit of this repository. A helper is active only while it is
+following this repository's `main`. A helper is active only while it is
 added to a team or group, and its skills belong to that helper alone.
 
 Use the catalog through PenguPool; do not install these helpers into an agent.
 The catalog is `.pengupool/catalog.json`, a PenguPool-only file. The
 `.claude-plugin/marketplace.json` beside it is kept, with the same helpers and
-pins, for PenguPool installs that still read it; it is removed once a PenguPool
+entries, for PenguPool installs that still read it; it is removed once a PenguPool
 release reads only `.pengupool/catalog.json`. `check_catalog.py` fails when the two
 disagree.
 
@@ -29,8 +29,8 @@ harness- and model-agnostic and generalizable: `check_catalog.py` enforces it.
 
 1. Skill library → **Marketplace** → add this repository's URL. PenguPool
    clones it with your Git credentials (it is private) and lists the helpers.
-2. **Add** a helper. PenguPool clones this repository at the helper's pinned
-   commit and registers its `agents/<group>/<name>` folder in the Skill library. A
+2. **Add** a helper. PenguPool clones this repository at the latest commit of
+   the helper's `ref` (`main`) and registers its `agents/<group>/<name>` folder in the Skill library. A
    helper already registered from a local checkout shows as added.
 3. Put the helper to work by adding it to a team or group, from the map's
    Skill agent pool or from Teams. It runs there as its own agent session.
@@ -91,11 +91,10 @@ members that own the code):
 | `harness`, `requires` | Not used: every helper runs in any agent harness |
 | `repo` | `https://github.com/nduwork/pengupool-agent-hub.git` |
 | `path` | `agents/<group>/<name>`: the folder sits under its group |
-| `ref` | Branch the pin was taken from |
-| `sha` | Full 40-character commit of this repository, pushed to GitHub |
+| `ref` | The branch PenguPool follows: `main` |
+| `sha` | Not used here: a helper of this repository follows its `ref`. Only a helper kept in its own repository may pin a full 40-character commit |
 | `credits` | Optional. The public third-party repositories the helper was distilled from, a list of `{"name", "url"}` with an https `url`, by convention `[{"name": "<owner>/<repo>", "url": "https://github.com/<owner>/<repo>"}]`. Shown to people only, never loaded into an agent's context. Leave it out when there is none; the owner's own repositories are not credited |
 
-An entry without a `sha` is skipped by PenguPool and refused by `check_catalog.py`.
 `capabilities` are the skill names under `skills/<name>/SKILL.md`; PenguPool uses
 them for routing and the map's pool. A helper kept in its own repository has a
 `repo` and no `path`.
@@ -105,20 +104,11 @@ The old `.claude-plugin/marketplace.json` maps field for field: `plugins` →
 `repo`, `source.path` → `path`, `source.ref` → `ref`, `source.sha` → `sha`,
 `credits` → `credits` (plugin validators warn that the field is unknown and ignore it).
 
-## Keeping the pins current
+## How helper changes reach installs
 
-A pin is current when it is the last commit on `main` that touched the helper's
-folder. A squash merge's commit only exists after the merge, so a helper change and
-its re-pin are two PRs:
-
-1. Open the PR that changes `agents/<group>/<name>/`; squash-merge it. On a pull
-   request, the folders it changes are exempt from the staleness check.
-2. On `main`, run `python3 scripts/check_catalog.py --fix`. It rewrites the stale
-   pins in both catalog files and prints a title such as `Re-pin <helpers> to <sha>`.
-   Open that as the re-pin PR and squash-merge it.
-
-Between the two merges the **Check catalog** run on `main` is red: the signal that a
-re-pin is due. `--fix` needs the full history (not a shallow clone).
+There are no pins: every helper follows `main`. A merged change to a helper's
+folder reaches the installed helpers on their next library sync, with no second
+PR. Review is the gate: nothing reaches `main` without a reviewed pull request.
 
 ## What a helper folder must have
 
@@ -174,13 +164,12 @@ opens a PR titled `Add <name> at <sha7>` or `Pin <name> to <sha7>`. It needs
 push access to this repository.
 
 By hand: change `agents/<group>/<name>/` (or add a new folder and its entry in both
-catalog files) and open a PR. Squash-merge it, then re-pin as described under
-*Keeping the pins current*.
+catalog files) and open a PR. Squash-merge it; installs pick it up on their next sync.
 
 Every PR runs the **Check catalog** workflow, which runs `scripts/check_catalog.py`. It checks
 that the catalog has the format above, that `.claude-plugin/marketplace.json` agrees with it, that
-names are unique, each helper here sits at `agents/<group>/<name>`,
-every `sha` exists on its repository and is the last commit to touch the helper's folder, each helper has
+names are unique, each helper here sits at `agents/<group>/<name>`
+(checked as the PR's merge commit has it; a `sha`, where one is given, must exist on its repository), each helper has
 an `AGENTS.md`, each `skills/<name>/SKILL.md` has a `description` and a
 `name` matching its folder, and every `pengupool <command>` a helper's
 instructions name is one `pengupool help` lists (`PENGUPOOL_COMMANDS`). Private repositories need the

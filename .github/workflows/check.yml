@@ -13,22 +13,13 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64]
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # the staleness check reads each helper folder's history
-      - name: Check the catalog, its pins and skills
+      - name: Check the catalog and its helpers
         env:
           # Reads the pinned skill repos; private ones need an org token with read access.
           GH_TOKEN: ${{ secrets.CATALOG_READ_TOKEN || github.token }}
-          BASE_REF: ${{ github.base_ref }}
         run: |
           python3 scripts/check_catalog.py --selftest
-          # On a pull request, folders the PR changes are exempt from the staleness check: their pin
-          # moves after the squash merge, in a re-pin PR (python3 scripts/check_catalog.py --fix).
-          # On a push to main every pin must be current.
-          if [ -n "$BASE_REF" ]; then
-            python3 scripts/check_catalog.py --base "origin/$BASE_REF"
-          else
-            python3 scripts/check_catalog.py
-          fi
+          # Helpers of this repository are checked at HEAD: on a pull request, the merge commit.
+          python3 scripts/check_catalog.py
       - name: Check the SVG draft check catches known failures
         run: python3 scripts/svg_check_selftest.py

@@ -18,8 +18,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/apps/ios-app-agent",
-        "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "ref": "main"
       },
       "strict": false
     },
@@ -34,8 +33,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/apps/macos-app-agent",
-        "ref": "main",
-        "sha": "ee6d249d4fc5fb4245531df262ccfc0740b82c4d"
+        "ref": "main"
       },
       "strict": false
     },
@@ -51,8 +49,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/research/research-agent",
-        "ref": "main",
-        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
+        "ref": "main"
       },
       "strict": false
     },
@@ -67,8 +64,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/git-ci-agent",
-        "ref": "main",
-        "sha": "6a1d2835e652b84a5a5272a7c1395280b3ce08ea"
+        "ref": "main"
       },
       "strict": false
     },
@@ -88,8 +84,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/pr-review-agent",
-        "ref": "main",
-        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
+        "ref": "main"
       },
       "strict": false
     },
@@ -106,8 +101,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/git-runner-agent",
-        "ref": "main",
-        "sha": "277d1adc237a686614bebb001cbfee72a6e8c6d9"
+        "ref": "main"
       },
       "strict": false
     },
@@ -122,8 +116,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/apps/frontend-ui-agent",
-        "ref": "main",
-        "sha": "9616d134de300ea1b2eace1ba3fc9672138c8110"
+        "ref": "main"
       },
       "strict": false,
       "credits": [
@@ -170,8 +163,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/team/team-lead-agent",
-        "ref": "main",
-        "sha": "ead8a49c7c5999989ada325ba8f6eb2839aa5e11"
+        "ref": "main"
       },
       "strict": false
     },
@@ -190,8 +182,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/dev-workflow-agent",
-        "ref": "main",
-        "sha": "9c20d88795764c76fc6ca014c4049be236eb43af"
+        "ref": "main"
       },
       "strict": false,
       "credits": [
@@ -214,8 +205,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/api-design-agent",
-        "ref": "main",
-        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
+        "ref": "main"
       },
       "strict": false
     },
@@ -232,8 +222,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/code/security-agent",
-        "ref": "main",
-        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
+        "ref": "main"
       },
       "strict": false
     },
@@ -251,8 +240,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/ops-readiness-agent",
-        "ref": "main",
-        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
+        "ref": "main"
       },
       "strict": false
     },
@@ -267,8 +255,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/gcp-service-agent",
-        "ref": "main",
-        "sha": "b29a2a59201714030e7cde647bc76e588f8a8027"
+        "ref": "main"
       },
       "strict": false
     },
@@ -286,8 +273,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/research/data-analysis-agent",
-        "ref": "main",
-        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
+        "ref": "main"
       },
       "strict": false
     },
@@ -305,8 +291,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/research/bioinfo-agent",
-        "ref": "main",
-        "sha": "e0b3bd36f6ac73f402562bc2a0b0136058335a81"
+        "ref": "main"
       },
       "strict": false,
       "credits": [
@@ -327,8 +312,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/apps/motion-video-agent",
-        "ref": "main",
-        "sha": "e857f2c6362de8385ff01fe8e4c8a5ab024aa24e"
+        "ref": "main"
       },
       "strict": false
     },
@@ -343,8 +327,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/apps/logo-design-agent",
-        "ref": "main",
-        "sha": "01174df9af1ed72cd0ad66f64b1ba6f86d18dd07"
+        "ref": "main"
       },
       "strict": false,
       "credits": [
@@ -365,8 +348,7 @@
         "source": "git-subdir",
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/operations/worktree-cleanup-agent",
-        "ref": "main",
-        "sha": "1272e0d132ab04ee7bc5a6bdfae31342a09d95f8"
+        "ref": "main"
       },
       "strict": false
     }
