@@ -223,7 +223,7 @@ def check_plugin(p, seen):
     if sha is not None and not SHA.match(str(sha)):
         return probs + [f"source.sha {sha!r} is not a full 40-character commit"]
     if repo == THIS_REPO:  # follows main: checked as this checkout has it (on a PR, the merge commit)
-        top = git_out("rev-parse", "--show-toplevel")
+        top = git_out("rev-parse", "--show-toplevel", cwd=os.path.dirname(os.path.abspath(__file__)))
         listed = git_out("ls-files", "-z", "--", base or ".", cwd=top) if top else None
         if listed is None:
             return probs + ["run the check in a git checkout of this repository"]
@@ -234,9 +234,8 @@ def check_plugin(p, seen):
                     return f.read()
             except (OSError, UnicodeDecodeError):
                 return ""
-        paths = [x for x in listed.split("\0") if x]
-        sizes = {x: os.path.getsize(os.path.join(top, x)) if os.path.exists(os.path.join(top, x)) else 0
-                 for x in paths}
+        sizes = {x: os.path.getsize(os.path.join(top, x)) for x in listed.split("\0")
+                 if x and os.path.isfile(os.path.join(top, x))}  # a tracked file deleted locally is missing
         return probs + files_problems(name, base, sizes, read)
     sha = sha or src.get("ref") or "HEAD"
     if get(f"/repos/{repo}/commits/{sha}") is None:
