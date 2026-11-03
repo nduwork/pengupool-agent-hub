@@ -344,7 +344,7 @@
         "url": "https://github.com/nduwork/pengupool-agent-hub.git",
         "path": "agents/apps/logo-design-agent",
         "ref": "main",
-        "sha": "b99c584af3060a355b972088e73855e407d53cbb"
+        "sha": "01174df9af1ed72cd0ad66f64b1ba6f86d18dd07"
       },
       "strict": false,
       "credits": [
