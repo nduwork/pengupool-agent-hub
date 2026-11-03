@@ -122,8 +122,8 @@ re-pin is due. `--fix` needs the full history (not a shallow clone).
 
 ## What a helper folder must have
 
-PenguPool checks this before it adds a helper, and its converter fixes a
-folder that fails:
+The **Check catalog** run on every PR (`scripts/check_catalog.py`) checks this. It is
+the only check: PenguPool does not check a helper again when it adds one.
 
 1. `AGENTS.md` at the folder root: the helper's persona and how to use its
    skills.
@@ -133,8 +133,8 @@ folder that fails:
     - only these front-matter keys: `name`, `description`, `license`,
       `compatibility`, `metadata`, `allowed-tools`, `triggers`;
     - a body of at most 8 KiB and at most 500 lines.
-3. No secrets in `AGENTS.md` or anywhere under `skills/`. `check_catalog.py` uses the
-   same secret pattern as PenguPool's checklist, so use placeholders such as `<token>`.
+3. No secrets in `AGENTS.md` or anywhere under `skills/`. `check_catalog.py` rejects
+   anything that looks like a key or token, so use placeholders such as `<token>`.
 4. Descriptions say what the helper or skill does, its functions and features,
    not where its ideas came from. This holds for the catalog `description`,
    each `SKILL.md` `description` and `AGENTS.md`. Credit goes in two places
