@@ -26,7 +26,7 @@ if [[ -n "${RUNNER_NAMES:-}" ]]; then
 else
   RUNNERS=()
   for ((i = 1; i <= RUNNER_COUNT; i++)); do
-    RUNNERS+=( "nduworkstation-$i" )
+    RUNNERS+=( "${RUNNER_PREFIX:-$(hostname -s)}-$i" )
   done
 fi
 

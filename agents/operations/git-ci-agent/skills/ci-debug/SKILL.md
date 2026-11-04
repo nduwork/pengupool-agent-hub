@@ -67,20 +67,20 @@ lead, not a verdict, so check the diff before merging.
 ## Wire a repository to auto-triage
 
 1. Its workflows must run on the self-hosted runner that has the local model runner installed (default labels
-   `self-hosted, macOS, ARM64, nduwork`).
-2. ci-debug must allow access from the owner's other private repos. This is set once:
-   `gh api -X PUT repos/nduworker/ci-debug/actions/permissions/access -f access_level=user`.
+   `self-hosted, macOS, ARM64`; pass `runner:` for others). Never on a public repository.
+2. The private repo holding `triage.yml` must allow access from the owner's other private repos. This is
+   set once: `gh api -X PUT repos/<owner>/<repo>/actions/permissions/access -f access_level=user`.
 3. Add `.github/workflows/ci-failure-triage.yml` to that repository's default branch, using the
    caller snippet at the top of `triage.yml`. List the workflow names to watch in `workflows:`, and
    pass `checks:` (for example `cd host && python -m pytest -q`). `workflow_run` triggers only fire
    from the default branch.
 
-## Worked example (oh-tidepool, 2026-10-09)
+## Worked example (2026-10-09)
 
 1. Both scheduled "Publish public briefing" runs failed with
    `Invalid format 'water-quality: San Diego: 2 postings at our sites'`.
 2. `briefing_covers_today.py`'s stdout goes to `$GITHUB_OUTPUT`, and the new `water_quality.collect`
    printed its progress there. The fix moved that line to stderr and added a test that stdout is only
    `skip=...`. A manual run with `require_freshness=true` then succeeded.
-3. In the same session, oh-tidepool's in-repo triage workflow was moved here as the reusable
+3. In the same session, that repo's in-repo triage workflow was moved here as the reusable
    `triage.yml`.

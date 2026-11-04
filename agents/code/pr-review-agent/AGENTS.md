@@ -13,7 +13,6 @@ one stdlib-only script, `scripts/preflight.py`, so any agent that can run a comm
 | Several PRs open at once (trial merge) | `skills/peer-review-multi-pr/SKILL.md` |
 | Optional second view for a risky PR (`adversarial_review: true`, or when asked) | `skills/review-guide-adversarial-review/SKILL.md` |
 | Author-side, optional: add or refresh the PR's Mermaid flowchart (writes the PR description) | `skills/review-guide-flowchart/SKILL.md` |
-| Replay the regression cases after the skill changes | `regression-cases.md` |
 
 ## How the review runs
 

@@ -19,7 +19,7 @@ name: Triage a failed run
 #       if: >-
 #         github.event.workflow_run.conclusion == 'failure' &&
 #         !startsWith(github.event.workflow_run.head_branch, 'triage/')
-#       uses: nduworker/ci-debug/.github/workflows/triage.yml@main
+#       uses: <owner>/<repo-holding-this-workflow>/.github/workflows/triage.yml@main
 #
 # Keep the prompt below in step with scripts/ci_triage.sh: a private reusable
 # workflow cannot check this repository out with the caller's token, so the
@@ -34,7 +34,7 @@ on:
       runner:
         description: JSON list of runner labels (self-hosted, with the local model runner).
         type: string
-        default: '["self-hosted", "macOS", "ARM64", "nduwork"]'
+        default: '["self-hosted", "macOS", "ARM64"]'
       checks:
         description: The command that verifies a fix, run by the model runner after editing.
         type: string
@@ -118,7 +118,7 @@ jobs:
             branch="triage/run-$RUN_ID"
             git switch -c "$branch"
             git add -A
-            git -c user.name="ci-debug" -c user.email="ndu@nduwork.com" \
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               commit -q -m "Fix the failure in $RUN_NAME run $RUN_ID (automatic triage)"
             git push -q origin "$branch"
             gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \

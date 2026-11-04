@@ -13,7 +13,7 @@ REPO_ROOT="${RUNNER_ROOT:-$HOME/actions-runners}"
 STATS_OUT="${STATS_OUT:-$REPO_ROOT/runner-stats.json}"
 LABEL="com.github.actions.runner-stats"
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")"
-OWNER="${GITHUB_OWNER:-nduworker}"
+OWNER="${GITHUB_OWNER:-}"  # empty: runners.local.json names the owner
 
 install() {
   if [[ "$SCRIPT_PATH" == /Volumes/* ]]; then

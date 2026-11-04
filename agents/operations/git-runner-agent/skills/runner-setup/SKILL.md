@@ -2,7 +2,7 @@
 name: runner-setup
 description: |
   Use when asked to set up, register, start, stop, restart or upgrade self-hosted GitHub Actions runners on
-  nduworkstation, for example "give repo X its own runners", "add two more runners to oh-tidepool", or
+  this Mac, for example "give repo X its own runners", "add two more runners to repo Y", or
   "update the runner version". Wraps setup_runners.sh and git_runners.sh. After a new runner is up, use
   runner-inventory to record it.
 triggers:
@@ -23,21 +23,20 @@ One canonical install (`~/actions-runners/template`) plus APFS copy-on-write clo
 
 ## Hard rules
 
-- **Always pass `RUNNER_NAMES`.** Both scripts default to `nduworkstation-1`…`-9`, which are careerlifty's
-  live runners. `setup_runners.sh` does `rm -rf` on each named instance dir and re-registers it (`--replace`),
-  so a run without `RUNNER_NAMES` wipes careerlifty's pool. `prepare_template` also deletes and re-extracts
+- **Always pass `RUNNER_NAMES`.** Both scripts default to `<host>-1`…`-9` (`<host>` is `hostname -s`), which
+  may be a live pool. `setup_runners.sh` does `rm -rf` on each named instance dir and re-registers it
+  (`--replace`), so a run without `RUNNER_NAMES` can wipe that pool. `prepare_template` also deletes and re-extracts
   `~/actions-runners/template` on every run.
-- **Runners are repo-scoped.** `nduworker` is a personal account, so a runner serves exactly one repo, and
-  repo A's runner can never take repo B's job. Each repo needs its own instances, named
-  `nduworkstation-<repo>[-N]`.
+- **Runners are repo-scoped** under a personal account: a runner serves exactly one repo, and repo A's
+  runner can never take repo B's job. Each repo needs its own instances, named `<host>-<repo>[-N]`.
+- **No self-hosted runner on a public repository**: a fork's pull request could run its code on this Mac.
 - **Labels must match the workflow's `runs-on`.** Every runner gets `self-hosted,macOS,ARM64`. Add a
-  repo label only if that repo's workflows ask for one (oh-tidepool and careerlifty use `nduwork`,
-  agenton uses `agenton`).
+  repo label only if that repo's workflows ask for one.
 - **Stop an instance before re-creating it** (`RUNNER_NAMES=… ./git_runners.sh stop`). Check it isn't
   running a job first: `ps -axo command | grep "<name>/bin/Runner.Worker"`.
-- `nduworkstation-nduwork` (`instances/nduworkstation-nduwork`) is managed by its own `svc.sh`
-  (`./svc.sh stop|start|status`; after moving the dir, `./svc.sh uninstall && ./svc.sh install`), not by
-  `git_runners.sh`. It keeps Interactive priority and a frozen `.path` with ollama for its LLM jobs.
+- A runner installed with its own `svc.sh` (`./svc.sh stop|start|status`; after moving the dir,
+  `./svc.sh uninstall && ./svc.sh install`) is not managed by `git_runners.sh`; its launchd label is in
+  `launchd_labels` of `runners.local.json`.
 
 ## Every task
 
@@ -47,11 +46,11 @@ One canonical install (`~/actions-runners/template`) plus APFS copy-on-write clo
    2. Pick the names and check none exists yet: `ls ~/actions-runners/instances`.
    3. Register:
       ```bash
-      GITHUB_OWNER=nduworker GITHUB_REPO=<repo> RUNNER_NAMES="nduworkstation-<repo> nduworkstation-<repo>-2" \
+      GITHUB_OWNER=<owner> GITHUB_REPO=<repo> RUNNER_NAMES="<host>-<repo> <host>-<repo>-2" \
         RUNNER_LABELS="self-hosted,macOS,ARM64[,<label>]" ./setup_runners.sh
       ```
    4. Start: `RUNNER_NAMES="…" ./git_runners.sh start`, then `… ./git_runners.sh status`.
-   5. Verify: `gh api repos/nduworker/<repo>/actions/runners -q '.runners[]|[.name,.status]|@tsv'` shows
+   5. Verify: `gh api repos/<owner>/<repo>/actions/runners -q '.runners[]|[.name,.status]|@tsv'` shows
       them `online`.
    6. **Upgrade** (check_runners reports drift): set `RUNNER_VERSION`, and for each repo's group in turn
       run stop → `setup_runners.sh` (same `RUNNER_NAMES`/labels) → start. Do it one group at a time, never
@@ -62,7 +61,7 @@ One canonical install (`~/actions-runners/template`) plus APFS copy-on-write clo
 
 ## Worked example
 
-conference-note-cost needed its own runner because GitHub-hosted minutes were billing-blocked:
-`GITHUB_OWNER=nduworker GITHUB_REPO=conference-note-cost RUNNER_NAMES=nduworkstation-conference-note-cost ./setup_runners.sh`,
-then `RUNNER_NAMES=nduworkstation-conference-note-cost ./git_runners.sh start`. It showed `online`, and was
-then added to the inventory (commit 68b06b7).
+A private repo needed its own runner because its GitHub-hosted minutes were billing-blocked:
+`GITHUB_OWNER=<owner> GITHUB_REPO=<repo> RUNNER_NAMES=<host>-<repo> ./setup_runners.sh`, then
+`RUNNER_NAMES=<host>-<repo> ./git_runners.sh start`. It showed `online`, and was then added to the
+inventory with runner-inventory.

@@ -14,15 +14,12 @@ entries, for PenguPool installs that still read it; it is removed once a PenguPo
 release reads only `.pengupool/catalog.json`. `check_catalog.py` fails when the two
 disagree.
 
-This repository holds the catalog and every helper. Each folder kept the Git
-history of the separate repository it came from (`git log --follow -- agents/<group>/<name>`).
-A helper's memories and task logs are
+This repository holds the catalog and every helper. A helper's memories and task logs are
 not in Git: PenguPool keeps them per skill in its own database
 (`~/.pengupool/v2/agents.db`), so adding or updating a helper never touches
 them.
 
-Moved here from `nduwork/pengupool-marketplace` (history of each helper stays there:
-`git log --follow` in that repository). Keep every `AGENTS.md` and `SKILL.md`
+Keep every `AGENTS.md` and `SKILL.md`
 harness- and model-agnostic and generalizable: `check_catalog.py` enforces it.
 
 ## Use it in PenguPool

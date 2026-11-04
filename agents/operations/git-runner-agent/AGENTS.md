@@ -1,6 +1,6 @@
 # Agent guide — git-runner-agent
 
-This repo sets up, checks and keeps healthy the self-hosted GitHub Actions runners on nduworkstation. Load the
+This repo sets up, checks and keeps healthy the self-hosted GitHub Actions runners on this Mac. Load the
 skill for the task:
 
 | Task | Skill |

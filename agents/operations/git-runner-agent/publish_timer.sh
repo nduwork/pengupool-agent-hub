@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# publish_timer.sh — dispatch oh-tidepool's "Publish public briefing" workflow
-# every morning at 06:00 host-local time (America/Los_Angeles, DST-aware via
-# launchd StartCalendarInterval). GitHub's own crons run hours late; they stay
+# publish_timer.sh — dispatch one repository's workflow every morning at 06:00
+# host-local time (DST-aware via launchd StartCalendarInterval). The repository,
+# workflow and inputs are the "publish" entry of runners.local.json (see
+# runners.example.json). GitHub's own crons run hours late; they stay
 # as a backup and the freshness gate skips a day already published.
 #
 #   ./publish_timer.sh            # dispatch now
@@ -17,8 +18,15 @@ RUNNER_ROOT="${RUNNER_ROOT:-$HOME/actions-runners}"
 LABEL="com.github.actions.publish-timer"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")"
-REPO="nduworker/oh-tidepool"
-WORKFLOW="publish-public-data.yml"
+CONFIG="${RUNNERS_CONFIG:-$(dirname "$SCRIPT_PATH")/runners.local.json}"
+publish() {  # publish() <repo|workflow|fields>: one value of the config's "publish" entry
+  /usr/bin/python3 -c 'import json,sys
+p = json.load(open(sys.argv[1])).get("publish", {})
+print(" ".join("-f " + x for x in p.get("fields", [])) if sys.argv[2] == "fields" else p.get(sys.argv[2], ""))' "$CONFIG" "$1"
+}
+REPO="$(publish repo)"
+WORKFLOW="$(publish workflow)"
+FIELDS="$(publish fields)"
 GH="${GH:-/opt/homebrew/bin/gh}"
 
 install() {
@@ -63,7 +71,12 @@ uninstall() {
 
 dispatch() {
   local out rc=0
-  out="$("$GH" workflow run "$WORKFLOW" -R "$REPO" -f require_freshness=true 2>&1)" || rc=$?
+  if [[ -z "$REPO" || -z "$WORKFLOW" ]]; then
+    echo "No publish repo or workflow in $CONFIG (see runners.example.json)" >&2
+    return 2
+  fi
+  # shellcheck disable=SC2086  # FIELDS is a list of -f arguments
+  out="$("$GH" workflow run "$WORKFLOW" -R "$REPO" $FIELDS 2>&1)" || rc=$?
   echo "$(date -u +%FT%TZ) rc=$rc $out"
   /usr/bin/python3 -c 'import json,sys; json.dump({"at":sys.argv[1],"ok":sys.argv[2]=="0","rc":int(sys.argv[2]),"output":sys.argv[3]}, open(sys.argv[4],"w"), indent=2)' \
     "$(date -u +%FT%TZ)" "$rc" "$out" "$RUNNER_ROOT/publish-dispatch.json"

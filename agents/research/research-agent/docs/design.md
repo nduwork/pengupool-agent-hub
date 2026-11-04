@@ -7,7 +7,7 @@ summon patterns in `orchestration.md`.
 
 ## 1. Identity and scope
 
-- **Name**: `research_agent`. **Owns**: research and investigation; producing decision-ready,
+- **Name**: `research-agent`. **Owns**: research and investigation; producing decision-ready,
   sourced findings.
 - **Keywords** (routing): `research, design, workflow, datasource, investigation, docs,
   due-diligence, api design, tooling`.

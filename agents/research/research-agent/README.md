@@ -1,4 +1,4 @@
-# research_agent
+# research-agent
 
 On-demand research for a pool of PenguPool agent sessions: **workflow design, function/API
 design, datasource discovery, repo/tooling setup, and general due-diligence**.
@@ -48,7 +48,7 @@ patterns (detail in `docs/orchestration.md`):
 
 | Pattern | When | Cost |
 | --- | --- | --- |
-| **@tag one-off** — `@research_agent <question>` in your prompt | a single question, right now | none; one-prompt line |
+| **@tag one-off** — `@research-agent <question>` in your prompt | a single question, right now | none; one-prompt line |
 | **Re-parent** — user groups this session under you | you need it for a while, alone | user action; serial |
 | **Spawn-per-request** — user starts a fresh research session under you | parallel research, isolated scope | user action; session sprawl |
 | **Route-to-hub** — keep it under a shared ancestor and route hop-by-hop | long-lived shared service | multi-hop latency, intermediate triage |

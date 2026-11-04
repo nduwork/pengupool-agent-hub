@@ -11,30 +11,30 @@ import subprocess
 import sys
 
 RUNNER_ROOT = os.path.expanduser(os.environ.get("RUNNER_ROOT", "~/actions-runners"))
-OWNER = os.environ.get("OWNER", "nduworker")
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The fleet (owner, repos, instance dirs) is local data, never committed: runners.local.json beside
+# this helper's scripts, in the format of the tracked runners.example.json.
+CONFIG = os.path.expanduser(os.environ.get("RUNNERS_CONFIG", os.path.join(HERE, "runners.local.json")))
+
+
+def load_config(path=CONFIG):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+_CFG = load_config()
+OWNER = os.environ.get("OWNER") or _CFG.get("owner", "")
 STATS_OUT = os.path.expanduser(os.environ.get("STATS_OUT", "~/actions-runners/runner-stats.json"))
 INSTANCES = os.path.join(RUNNER_ROOT, "instances")
-
-# repo -> (owner, [instance dirs]); every repo here is under the nduworker
-# user account. Keep in sync with README.
-REPO_OWNERS = {
-    "careerlifty": "nduworker",
-    "conference-note": "nduworker",
-    "oh-tidepool": "nduworker",
-    "agenton": "nduworker",
-    "nduwork": "nduworker",
-}
-
-# repo -> list of instance dir names (relative to INSTANCES) or absolute paths.
-# Keep in sync with README inventory.
-REPO_INSTANCES = {
-    "careerlifty": [f"nduworkstation-{i}" for i in range(1, 10)],
-    "conference-note": ["nduworkstation-conference-note"],
-    "conference-note-cost": ["nduworkstation-conference-note-cost"],
-    "oh-tidepool": ["nduworkstation-oh-tidepool", "nduworkstation-oh-tidepool-2", "nduworkstation-oh-tidepool-3", "nduworkstation-oh-tidepool-4"],
-    "agenton": ["nduworkstation-agenton"],
-    "nduwork": ["nduworkstation-nduwork"],
-}
+# repo -> owner, when it is not OWNER
+REPO_OWNERS = _CFG.get("repo_owners", {})
+# repo -> list of instance dir names (relative to INSTANCES) or absolute paths
+REPO_INSTANCES = _CFG.get("repo_instances", {})
+# instance -> launchd label, for a runner installed with svc.sh instead of git_runners.sh
+LAUNCHD_LABELS = _CFG.get("launchd_labels", {})
 
 
 def gh_runners(repo: str):
@@ -52,11 +52,7 @@ def gh_runners(repo: str):
 def instance_health(dir_name: str):
     path = dir_name if dir_name.startswith("/") else os.path.join(INSTANCES, dir_name)
     name = os.path.basename(path)
-    # nduworkstation-nduwork is installed via svc.sh (Interactive priority, frozen
-    # .path with ollama), so its launchd label differs from the git_runners.sh pattern.
-    label = f"com.github.actions.{name}"
-    if name == "nduworkstation-nduwork":
-        label = "actions.runner.nduworker-nduwork.nduworkstation-nduwork"
+    label = LAUNCHD_LABELS.get(name, f"com.github.actions.{name}")
     svc = subprocess.run(
         ["launchctl", "print", f"gui/{os.getuid()}/{label}"],
         capture_output=True).returncode == 0

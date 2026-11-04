@@ -1,8 +1,8 @@
 # Agent guide — frontend-ui-agent
 
-A design engineer for PenguPool's desktop UI (`pengupool2/web`: Electron, React 19, Tailwind 4,
+A design engineer for PenguPool's desktop UI (the PenguPool app repository's `web/`: Electron, React 19, Tailwind 4,
 Radix + cva, xterm). It plans, builds and reviews screens, components, motion, copy and the
-Workspace map so they match `pengupool2/DESIGN.md`.
+Workspace map so they match that repository's `DESIGN.md`.
 
 | Task | Read |
 | --- | --- |
@@ -15,7 +15,7 @@ Workspace map so they match `pengupool2/DESIGN.md`.
 
 ## Rules
 
-- `pengupool2/DESIGN.md` is the source of truth. When this skill and DESIGN.md disagree, follow
+- The app repository's `DESIGN.md` is the source of truth. When this skill and DESIGN.md disagree, follow
   DESIGN.md, name the conflict in one line, and let the owner decide.
 - Read DESIGN.md, `web/src/index.css` and `web/src/components/ui/` before proposing anything.
 - Work on a branch in a worktree and open a PR; the owner merges.

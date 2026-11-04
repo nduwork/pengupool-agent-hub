@@ -41,19 +41,18 @@ PANIC_DIRS = ["/Library/Logs/DiagnosticReports", "/Library/Logs/DiagnosticReport
 # boot_time - this grace is treated as "the panic that caused this boot".
 PANIC_BOOT_GRACE_SECONDS = 300
 
-# The shared testflight-keychain action signs via a temporary keychain named
+# A TestFlight signing action signs via a temporary keychain named
 # testflight-<run>-<attempt>-<pid>.keychain-db. Older versions made it the user
 # *default*; if the host dies mid-job its cleanup trap never runs and the box is
 # left broken. The action now takes a non-blocking lockf lock while it works.
 KEYCHAINS_DIR = os.path.expanduser("~/Library/Keychains")
 LOGIN_KEYCHAIN = os.path.join(KEYCHAINS_DIR, "login.keychain-db")
-TF_LOCK = os.path.join(KEYCHAINS_DIR, ".testflight-keychain.lock")
 TF_KEYCHAIN_RE = re.compile(r"^testflight-.*\.keychain-db$")
 
 # Runner jobs run under launchd, which TCC denies access to external volumes
 # (/Volumes/*): a plain mkdir gets EPERM, but xcodebuild blocks in mkdirat/open
 # forever. So Xcode's per-user dirs must stay on the internal disk, never be
-# symlinked to /Volumes/DATA (2026-10-08 hang, request ohtp-2026-10-08-runner-hang).
+# symlinked to an external volume (a 2026-10-08 CI hang).
 XCODE_DIRS = [os.path.expanduser("~/Library/Developer/Xcode/" + d)
               for d in ("DerivedData", "Archives", "iOS DeviceSupport")]
 
@@ -62,10 +61,14 @@ PUBLISH_DISPATCH_PATH = os.path.join(RUNNER_ROOT, "publish-dispatch.json")
 
 # Repos to check for orphaned runs (reuse the runner inventory mapping).
 try:
-    from _runner_stats_build import REPO_INSTANCES, REPO_OWNERS
+    from _runner_stats_build import _CFG, OWNER, REPO_INSTANCES, REPO_OWNERS
 except Exception:
+    _CFG = {}
+    OWNER = ""
     REPO_INSTANCES = {}
     REPO_OWNERS = {}
+# The lock file the signing action holds while it works (runners.local.json "keychain_lock").
+TF_LOCK = os.path.expanduser(_CFG.get("keychain_lock", ""))
 
 
 def iso(ts):
@@ -129,7 +132,7 @@ RUN_FIELDS = "databaseId,name,workflowName,status,conclusion,createdAt,updatedAt
 
 def repo_runs(repo):
     """Recent runs for a repo, or [] if gh is unavailable."""
-    owner = REPO_OWNERS.get(repo, "nduworker")
+    owner = REPO_OWNERS.get(repo, OWNER)
     raw = run(["gh", "run", "list", "-R", f"{owner}/{repo}", "--json", RUN_FIELDS, "--limit", "50"])
     if not raw.strip():
         return []
@@ -144,7 +147,7 @@ def orphaned_runs(boot_ts):
     boot — impossible on a rebooted host."""
     orphaned = []
     for repo, _dirs in REPO_INSTANCES.items():
-        owner = REPO_OWNERS.get(repo, "nduworker")
+        owner = REPO_OWNERS.get(repo, OWNER)
         for r in repo_runs(repo):
             if r.get("status") != "in_progress":
                 continue
@@ -172,7 +175,7 @@ def reboot_killed_runs(boot_ts):
     outstanding)."""
     killed = []
     for repo, _dirs in REPO_INSTANCES.items():
-        owner = REPO_OWNERS.get(repo, "nduworker")
+        owner = REPO_OWNERS.get(repo, OWNER)
         runs = repo_runs(repo)
         for r in runs:
             if r.get("conclusion") != "failure":
@@ -212,7 +215,7 @@ def unquote(s):
 
 def keychain_state():
     """Inspect the runner user's keychain for the host-death breakage the shared
-    testflight-keychain action's trap cannot clean up. Read-only."""
+    signing action's trap cannot clean up. Read-only."""
     out = run(["security", "default-keychain", "-d", "user"])
     default = ""
     default_missing = False
@@ -265,6 +268,9 @@ def keychain_repair(state):
     result = {"attempted": True, "repaired": False, "skipped": None, "output": ""}
     if not shutil.which("lockf"):
         result["skipped"] = "lockf unavailable; refusing to repair unlocked"
+        return result
+    if not TF_LOCK:
+        result["skipped"] = "no keychain_lock in runners.local.json; refusing to repair unlocked"
         return result
 
     cmds = ['security default-keychain -d user -s ' + shlex.quote(LOGIN_KEYCHAIN)]
@@ -380,7 +386,7 @@ def main():
     resolved_killed = [k for k in killed if k.get("resolved")]
     new_killed = [k for k in unresolved_killed if "{}:{}".format(k["repo"], k["run_id"]) not in reported_killed]
 
-    # Keychain health: the testflight-keychain action's cleanup trap cannot run
+    # Keychain health: the signing action's cleanup trap cannot run
     # if the host dies mid-job. Detect the breakage; repair only behind an
     # explicit flag and only while holding the action's non-blocking lock.
     kc = keychain_state()
@@ -450,7 +456,7 @@ def main():
                   "reboot_killed_runs = failed runs that started before and ended "
                   "after this boot; resolved_killed_runs = those superseded by a "
                   "later successful run of the same workflow (not outstanding); "
-                  "keychain = testflight-keychain default/search-list/orphan health "
+                  "keychain = TestFlight keychain default/search-list/orphan health "
                   "(repair via KEYCHAIN_REPAIR=1, which takes the action's lockf lock).").format(
                       PANIC_BOOT_GRACE_SECONDS),
     }

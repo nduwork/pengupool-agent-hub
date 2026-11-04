@@ -1,7 +1,7 @@
 ---
 name: runner-health
 description: |
-  Use when asked whether the self-hosted runners on nduworkstation are healthy, for runner status, counts or
+  Use when asked whether the self-hosted runners on this Mac are healthy, for runner status, counts or
   stats, after a job hung, died or never started on a self-hosted runner, when machine-health raises an
   alert, or to maintain the host LaunchAgents (machine-health, check-runners, runner-stats, publish-timer).
   Covers the runner-stats JSON, the machine-health checks (panics, reboot-killed runs, broken TestFlight
@@ -19,7 +19,7 @@ triggers:
 
 # runner-health
 
-All runners and helpers run on this Mac (nduworkstation) as launchd LaunchAgents. Read the JSON
+All runners and helpers run on this Mac as launchd LaunchAgents. Read the JSON
 snapshots first and only call `gh api` when they are stale.
 
 ## Hard rules
@@ -28,14 +28,13 @@ snapshots first and only call `gh api` when they are stale.
   `Operation not permitted`, but `xcodebuild` blocks forever in `mkdirat`/`open` at 0% CPU instead of
   failing. So:
   - LaunchAgents run this repo's scripts from the **internal deploy copy**
-    `~/actions-runners/runner-agent`, never from this checkout (`/Volumes/DATA/repos/runner-agent`, also
-    `~/Documents/repos/runner-agent`). Every `install` refuses a `/Volumes` path.
+    `~/actions-runners/runner-agent`, never from a checkout on an external volume. Every `install` refuses a `/Volumes` path.
   - `~/Library/Developer/Xcode/{DerivedData,Archives,iOS DeviceSupport}` stay real dirs on the internal
-    disk, never symlinked to `/Volumes/DATA`. machine-health flags them (`xcode_dirs`).
+    disk, never symlinked to an external volume. machine-health flags them (`xcode_dirs`).
 - **Test runner-context behaviour from launchd, not your shell.** The interactive shell has TCC grants the
   runners lack, and `log show` / `TCC.db` return nothing here, so "nothing in the TCC log" is not evidence.
 - Never kill another project's job without the owner's OK. Killing a job that holds
-  `~/Library/Keychains/.testflight-keychain.lock` frees every project's TestFlight queue.
+  the signing keychain lock (`keychain_lock` in `runners.local.json`) frees every project's TestFlight queue.
 
 ## Every task
 
@@ -61,16 +60,16 @@ snapshots first and only call `gh api` when they are stale.
      "Installing LaunchAgents"). Agents: `com.github.actions.{machine-health,check-runners,runner-stats,publish-timer}`.
      Their logs live in `~/actions-runners/*.log`. A line `bash: …: Operation not permitted` there means an agent
      points at `/Volumes`.
-   - **oh-tidepool publish timer:** `publish_timer.sh` dispatches `publish-public-data.yml` at 06:00
-     America/Los_Angeles; result in `~/actions-runners/publish-dispatch.json`. It needs the active `gh`
+   - **Publish timer:** `publish_timer.sh` dispatches the `publish` workflow of `runners.local.json` at
+     06:00 host-local time; result in `~/actions-runners/publish-dispatch.json`. It needs the active `gh`
      account to have the `workflow` scope (`gh auth status`).
 3. Reply with the outcome and its evidence. PenguPool records the work; write no log.
 4. If the owner stated a lasting rule, propose it (`AGENTS.md` rule 2).
 
 ## Worked example (2026-10-08)
 
-oh-tidepool CI sat 72 min at 0% CPU. `sample` showed `IDEOnDiskLogStore … mkdirat`. DerivedData was a
-symlink to `/Volumes/DATA`. A throwaway LaunchAgent running `xcodebuild -resolvePackageDependencies` on a
+An app's CI sat 72 min at 0% CPU. `sample` showed `IDEOnDiskLogStore … mkdirat`. DerivedData was a
+symlink to an external volume. A throwaway LaunchAgent running `xcodebuild -resolvePackageDependencies` on a
 scratch package hung the same way (with both `ProcessType` values), and a plain `mkdir` there got EPERM. The
 same probe with an internal `-derivedDataPath` finished in 5 s. Fix: the three Xcode symlinks became
 internal dirs (Archives copied back), the hung jobs were killed with the owners' OK, and the

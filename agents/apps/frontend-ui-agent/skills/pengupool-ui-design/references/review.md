@@ -11,7 +11,7 @@ Feed the real boundary (fixture, mock, store), never edited markup. One dataset,
 across rows. Use plausible values:
 
 - Session name: `review-guide-second-opinion-worker-2`; repo `pengutool-wt-skill-pool`;
-  path `/Volumes/DATA/repos/pengupool-showcase-final/web/src/components/ui/`.
+  path `/Volumes/External-Disk/repos/pengupool-showcase-worktree/web/src/components/ui/`.
 - Model id `vendor-large-model-5-5[1m]`; branch `propose/review-guide-selfcheck-41bc754`;
   full 40-char SHA.
 - Counts 0, 1, 12, 1,284; ctx% 0, 100; a 4 KiB team message; non-Latin and emoji in a name.

@@ -38,5 +38,28 @@ class PublishDispatchTest(unittest.TestCase):
             self.assertFalse(mh.publish_dispatch_state()["ok"])
 
 
+class RunnerConfigTest(unittest.TestCase):
+    def test_missing_config_is_an_empty_fleet(self):
+        import _runner_stats_build as rs
+        self.assertEqual(rs.load_config("/nonexistent/runners.local.json"), {})
+
+    def test_example_has_every_key(self):
+        import _runner_stats_build as rs
+        cfg = rs.load_config(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                                          "runners.example.json"))
+        for key in ("owner", "repo_owners", "repo_instances", "launchd_labels", "publish", "keychain_lock"):
+            self.assertIn(key, cfg)
+
+    def test_repair_refuses_without_a_lock(self):
+        saved = mh.TF_LOCK
+        mh.TF_LOCK = ""
+        try:
+            r = mh.keychain_repair({"search_list": [], "orphans": []})
+            self.assertFalse(r["repaired"])
+            self.assertTrue(r["skipped"])
+        finally:
+            mh.TF_LOCK = saved
+
+
 if __name__ == "__main__":
     unittest.main()

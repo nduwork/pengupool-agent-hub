@@ -63,7 +63,7 @@ check() {
   ( export RUNNER_ROOT; "$(python_bin)" "$SCRIPT_DIR/scripts/_machine_health.py" )
 }
 
-# Repair is explicit and opt-in: it takes the testflight-keychain action's
+# Repair is explicit and opt-in: it takes the signing action's (keychain_lock)
 # non-blocking lock, so it can never race a live signing job.
 repair() {
   ( export RUNNER_ROOT KEYCHAIN_REPAIR=1; "$(python_bin)" "$SCRIPT_DIR/scripts/_machine_health.py" )

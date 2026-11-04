@@ -1,8 +1,8 @@
 # Research request
 
 Fill what you know; leave the rest blank. Send it to the research agent with
-`intercom({ action: "ask", to: "research_agent", message: "<this>" })` (adjacent/first hop) or as
-an `@research_agent` tag in your prompt (one-off direct line).
+`intercom({ action: "ask", to: "research-agent", message: "<this>" })` (adjacent/first hop) or as
+an `@research-agent` tag in your prompt (one-off direct line).
 
 ```markdown
 **Objective** (what decision/action this informs):

@@ -1,6 +1,6 @@
 # How PenguPool orchestrates sessions, and how a research agent is summoned
 
-Findings from reading the PenguPool source at `/Users/nduwork/Documents/repos/pengutool`
+Findings from reading the PenguPool source (`nduwork/pengutool`)
 (package `pengupool`, v0.5.1). References are `file:line` in that repo.
 
 ## 1. The session model
@@ -55,7 +55,7 @@ two parents at once.** Re-parenting or spawning+grouping is a user/editor action
 
 ## 5. The temporary direct line (@tag)
 
-The user may write `@research_agent` in a prompt. PenguPool records a grant for that prompt
+The user may write `@research-agent` in a prompt. PenguPool records a grant for that prompt
 and lifts the adjacent-only rule **both ways** between the session and the tagged session
 (`routing.py:123-157` `grant`/`granted`; TTL `GRANT_TTL = 3600s`, cleared by the next prompt).
 Grants are only opened from the prompt hook, which sees what the user typed (the pi extension
@@ -67,12 +67,12 @@ direct line for one exchange.
 Because of §4, a single research session can serve **one** parent directly. Choose:
 
 ### A. @tag one-off (default for single questions)
-User types `@research_agent <question>` into the requesting session's prompt. The requester may
-`intercom ask research_agent …` and receive a reply in-turn. No restructuring, no repo change.
+User types `@research-agent <question>` into the requesting session's prompt. The requester may
+`intercom ask research-agent …` and receive a reply in-turn. No restructuring, no repo change.
 Best for: a datasource check, a naming/API question, a "where is X documented".
 
 ### B. Re-parent the shared singleton
-User drags `research_agent` under the requester (or `pengupool ctl group <me> <requester>` run by
+User drags `research-agent` under the requester (or `pengupool ctl group <me> <requester>` run by
 the user). The requester now messages directly, no user involvement per ask.
 Best for: a sustained stream of research for one session. Limits: one parent at a time, serial.
 Because a re-parent swaps the requester, it must trigger the context refresh protocol
@@ -86,7 +86,7 @@ spawn consistent.
 Best for: several requesters at once, or research with its own long budget/context.
 
 ### D. Route-to-hub (shared long-lived service)
-Keep `research_agent` under a common ancestor (e.g. the pool root). Any session routes a request
+Keep `research-agent` under a common ancestor (e.g. the pool root). Any session routes a request
 one hop at a time up/down (`ctl route`). No user action, but every hop costs a triage decision and
 latency; use explicit `request_id`/`reply_path`/`hop_limit`.
 Best for: a stable service with many occasional requesters and a cooperating tree.

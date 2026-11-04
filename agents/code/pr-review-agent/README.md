@@ -25,15 +25,12 @@ use it. The helper's own guide is `AGENTS.md`.
 - **Execution is the user's choice**: `REVIEW_GUIDE_EXECUTION=own | subagents[:N]` (default 3
   cheap read-only subagents) and `REVIEW_GUIDE_MODEL` (default: the cheapest capable model).
   `preflight.py execution` prints the result. Subagents get only the filtered input.
-- **`regression-cases.md`** lists three real bugs (#70, #74, #75) and clean PRs to replay by hand
-  after the skill changes.
 
 ## Layout
 
 ```
 pr-review-agent/
 ├── AGENTS.md             # the helper's guide
-├── regression-cases.md   # replayed by hand
 ├── skills/
 │   ├── peer-review/            SKILL.md: the whole main workflow
 │   ├── peer-review-subagents/  SKILL.md: split work, filtered input, verifier (load when subagents)
@@ -90,7 +87,7 @@ opt-out env var is `REVIEW_GUIDE_DISABLE=1`, and the execution settings are
   name matches `name:`.
 - Skills reference the bundled script relative to themselves: from `skills/<skill>/SKILL.md` the
   script is `../../scripts/preflight.py`.
-- Change `peer-review` and replay `regression-cases.md` by hand before the PR.
+- Change `peer-review`, then replay a few PRs with known bugs by hand before the PR.
 
 ### Checks
 

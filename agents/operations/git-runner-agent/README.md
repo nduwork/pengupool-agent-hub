@@ -15,15 +15,13 @@ The setup uses one canonical runner install plus APFS copy-on-write clones for e
   template/                           # canonical runner install (setup_runners.sh re-extracts it)
   downloads/                          # cached runner tarballs
   instances/                          # one registered runner per dir (APFS clones of template/)
-    nduworkstation-1 … -9/            #   careerlifty
-    nduworkstation-<repo>[-N]/        #   one group per repo (oh-tidepool, conference-note, agenton, …)
-    nduworkstation-nduwork/           #   nduwork (svc.sh-managed)
+    <host>-1 … -9/                    #   a pool for one repo
+    <host>-<repo>[-N]/                #   one group per repo
   runner-agent/                       # deploy copy of this repo; the helper LaunchAgents run from here
   *.json, *.log                       # helper outputs: runner-stats, machine-health(+state), check, publish-dispatch
 ```
 
-The checkout itself lives at `/Volumes/DATA/repos/runner-agent` (`~/Documents/repos/runner-agent`),
-with the other repos. Nothing runs from it.
+Nothing runs from the checkout itself: the LaunchAgents run from the deploy copy (see below).
 
 Why this works better than four separate full copies:
 
@@ -46,9 +44,10 @@ Why this works better than four separate full copies:
 - `check_runners.sh`: daily runner liveness + version-drift check
 - `runner_stats.sh`: writes a JSON snapshot of every runner (see `skills/runner-health`)
 - `machine_health.sh`: boot-time/per-hour kernel-panic + reboot-killed-job watch
-- `publish_timer.sh`: daily 06:00 Pacific dispatch of oh-tidepool's `publish-public-data.yml`
+- `publish_timer.sh`: daily 06:00 dispatch of one repository's workflow
 - `scripts/`: the Python builders behind `runner_stats.sh` and `machine_health.sh`
-- `docs/testflight-setup.md`: pointer to the canonical TestFlight setup + machine-health interface in `nduworker/testflight-keychain` (docs/)
+- `runners.example.json`: the format of `runners.local.json`, the local, never-committed list of the fleet
+  (owner, repos, instance dirs, launchd labels, the publish target, the signing keychain lock)
 
 ## Quick Start
 
@@ -56,26 +55,17 @@ Why this works better than four separate full copies:
 cd /path/to/this/repo
 chmod +x setup_runners.sh git_runners.sh
 
-export GITHUB_OWNER="nduworker"
-export GITHUB_REPO="careerlifty"
-export RUNNER_LABELS="self-hosted,macOS,ARM64,nduwork"
+export GITHUB_OWNER="<owner>"
+export GITHUB_REPO="<repo>"
+export RUNNER_LABELS="self-hosted,macOS,ARM64"
 
 ./setup_runners.sh
 ./git_runners.sh start
 ./git_runners.sh status
 ```
 
-By default the setup script creates these runner names:
-
-- `nduworkstation-1`
-- `nduworkstation-2`
-- `nduworkstation-3`
-- `nduworkstation-4`
-- `nduworkstation-5`
-- `nduworkstation-6`
-- `nduworkstation-7`
-- `nduworkstation-8`
-- `nduworkstation-9`
+By default the setup script creates `<host>-1` … `<host>-9`, where `<host>` is `hostname -s`
+(`RUNNER_PREFIX` overrides it).
 
 You can override them with `RUNNER_NAMES="runner-a runner-b runner-c runner-d"`, or change the count with `RUNNER_COUNT=9`.
 
@@ -92,7 +82,7 @@ Environment variables supported by `setup_runners.sh`:
 - `RUNNER_GROUP`: optional runner group
 - `RUNNER_WORKDIR_PREFIX`: optional work dir prefix, defaults to `_work`
 - `RUNNER_NAMES`: optional space-separated runner names
-- `RUNNER_COUNT`: optional number of `nduworkstation-N` runners, defaults to `9` (ignored when `RUNNER_NAMES` is set)
+- `RUNNER_COUNT`: optional number of `<host>-N` runners, defaults to `9` (ignored when `RUNNER_NAMES` is set)
 - `REPLACE_EXISTING`: optional, defaults to `true`
 
 Environment variables supported by `git_runners.sh`:
@@ -131,10 +121,10 @@ Each runner writes logs to:
 
 ## Installing LaunchAgents (run from the internal deploy copy)
 
-This checkout lives on `/Volumes/DATA`, which macOS TCC denies to launchd jobs
-(`bash: …: Operation not permitted`; all helper agents silently failed from
-2026-10-04 to 2026-10-08). Every `install` therefore refuses a `/Volumes` path.
-Deploy a copy to the internal disk and install from there; re-run after any change:
+macOS TCC denies launchd jobs any path on an external volume (`/Volumes/*`):
+`bash: …: Operation not permitted`, and the helper agents fail silently. Every
+`install` therefore refuses a `/Volumes` path. Deploy a copy to the internal disk
+and install from there; re-run after any change:
 
 ```bash
 rsync -a --delete --exclude .git --exclude .step-status --exclude __pycache__ \
@@ -143,12 +133,12 @@ cd ~/actions-runners/runner-agent
 ./machine_health.sh install; ./check_runners.sh install; ./runner_stats.sh install; ./publish_timer.sh install
 ```
 
-## Daily publish dispatch (oh-tidepool)
+## Daily publish dispatch
 
-GitHub runs the publish workflow's crons hours late, so `publish_timer.sh` dispatches
-`publish-public-data.yml -f require_freshness=true` at 06:00 host-local time
-(America/Los_Angeles, DST-aware; a run missed while asleep fires on wake). The
-workflow crons stay as a backup; the freshness gate skips a day already published.
+GitHub runs scheduled workflows hours late, so `publish_timer.sh` dispatches the
+workflow named in the `publish` entry of `runners.local.json` (repository, workflow
+file and `-f` inputs) at 06:00 host-local time (DST-aware; a run missed while
+asleep fires on wake). Keep the workflow's own cron as a backup.
 Each dispatch writes `~/actions-runners/publish-dispatch.json` (log:
 `publish-dispatch.log`), and machine-health alerts on a failed one (e.g. gh auth
 expired; it needs the active gh account to have the `workflow` scope).
@@ -185,19 +175,18 @@ It detects and (via macOS notification) alerts on:
   `completed/failure` spanning the boot rather than lingering `in_progress`.
   A killed run is marked **resolved** (and stops counting as outstanding) once a
   **later successful run of the same workflow** in the same repo exists.
-- **A keychain left broken by host death** — the shared `testflight-keychain`
-  action's cleanup trap cannot run if the host dies mid-job, which can leave the
+- **A keychain left broken by host death** — a TestFlight signing action's
+  cleanup trap cannot run if the host dies mid-job, which can leave the
   user default keychain pointing at an orphan `testflight-*.keychain-db`. The
   check flags a default that is ours or missing/nonexistent, our entries in the
   keychain search list, and orphan `testflight-*.keychain-db` files. This is a
-  generic check that consumes the action's naming/lock contract; the keychain
-  context itself is owned by
-  [`nduworker/testflight-keychain`](https://github.com/nduworker/testflight-keychain).
+  generic check that consumes the action's naming and lock contract
+  (`keychain_lock` in `runners.local.json`).
 - **Xcode dirs on an external volume** — runner jobs run under launchd, which
   macOS TCC denies access to `/Volumes/*`; xcodebuild then hangs forever in
   `mkdirat`/`open` instead of failing. Flags `~/Library/Developer/Xcode/`
   `DerivedData`, `Archives` or `iOS DeviceSupport` resolving to `/Volumes/` or
-  not listable. Keep them on the internal disk, never symlinked to `/Volumes/DATA`.
+  not listable. Keep them on the internal disk, never symlinked to an external volume.
 
 State is kept in `~/actions-runners/machine-health-state.json` (so it never
 re-alerts for a known problem); the current picture is written atomically to
@@ -211,8 +200,8 @@ Keychain **repair** is explicit and safe:
 ./machine_health.sh repair   # reset default→login, drop our search-list entries, delete orphans
 ```
 
-It takes the **same non-blocking `lockf` lock** the `testflight-keychain` action
-holds (`~/Library/Keychains/.testflight-keychain.lock`, `-t 0`), so it never races
+It takes the **same non-blocking `lockf` lock** the signing action holds (the
+`keychain_lock` file in `runners.local.json`, `-t 0`), so it never races
 a live signing job: if the lock is busy it alerts and skips. A plain `check`
 (alert-only) never takes the lock.
 
@@ -245,25 +234,15 @@ To remove all locally registered runners from GitHub and stop them:
 - If jobs queue but do not start, confirm the runner labels in your workflow match the labels passed during registration.
 - If `./setup_runners.sh` fails with `401 Unauthorized`, run `gh auth status -h github.com` and re-login if the stored token is invalid.
 
-## Current runner inventory (all on this Mac, macOS arm64)
+## Runner inventory
 
-All runners run locally as launchd KeepAlive services (`git_runners.sh start/status`; standalone `nduwork` uses `svc.sh`). Shared labels across repos are `self-hosted, macOS, ARM64` plus repo-specific labels below.
+The fleet is local data: `runners.local.json` (gitignored, in the format of
+`runners.example.json`) lists the owner, each repo's instance dirs, launchd labels for a
+runner installed with `svc.sh`, the publish target and the signing keychain lock.
+`runner_stats.sh` and `machine_health.sh` read it. A public repository gets no self-hosted
+runner. Idle runners consume ~no resources (only a keep-alive listener process), so keeping
+many instances is fine.
 
-| Repo | Runner (dir) | Count | Labels | Registered how | Notes |
-|------|---------------|-------|--------|----------------|-------|
-| `nduworker/careerlifty` | `nduworkstation-1`…`-9` (`~/actions-runners/instances/nduworkstation-N`) | 9 | `self-hosted, macOS, ARM64, nduwork` | `./setup_runners.sh` (repo-scoped) | Original pool; all online |
-| `nduworker/conference-note` | `nduworkstation-conference-note` (~/actions-runners/instances/) | 1 | `self-hosted, macOS, ARM64` | `./setup_runners.sh` (repo-scoped) | online |
-| `nduworker/conference-note-cost` | `nduworkstation-conference-note-cost` (~/actions-runners/instances/) | 1 | `self-hosted, macOS, ARM64` | `./setup_runners.sh` (repo-scoped) | online; test + Firestore-emulator CI (GitHub-hosted minutes are billing-blocked) |
-| `nduworker/oh-tidepool` | `nduworkstation-oh-tidepool`, `-2`, `-3`, `-4` (~/actions-runners/instances/) | 4 | `self-hosted, macOS, ARM64, nduwork` | `./setup_runners.sh` (repo-scoped) | online; workflows switched to it |
-| `nduworker/agenton` | `nduworkstation-agenton` (~/actions-runners/instances/) | 1 | `self-hosted, macOS, ARM64, agenton` | `./setup_runners.sh` (repo-scoped) | online; CI and TestFlight |
-| `nduworker/nduwork` | `nduworkstation-nduwork` (`~/actions-runners/instances/nduworkstation-nduwork`) | 1 | `self-hosted, macOS, ARM64, nduwork` | `svc.sh` single-instance | online; `OLLAMA_MODEL=qwen3.8:27b` var |
-
-**Total: 17 self-hosted runners, all online.**
-
-> Every repo here lives under the personal user account `nduworker`. A public repository gets no self-hosted runner. Idle runners consume ~no resources (only a keep-alive listener process), so keeping many instances is fine.
-
-**Important constraint:** `nduworker` is a **personal (User) account**, not an Organization. GitHub only supports shared runner *pools* (org-level runner groups) for organizations — a personal account can only register runners **per repository**. So these runners are repo-scoped and a repo A runner cannot run repo B jobs. A true shared pool would require converting `nduworker` to an org (human action, web UI).
-
-**Toolchain present on the host (for self-hosted macOS jobs):** Xcode 26.6 (`/Applications/Xcode.app`, override via `XCODE_PATH`), xcodegen, fastlane, Homebrew Ruby 4.0 (`/opt/homebrew/bin/bundle`; avoid the broken system `/usr/bin/bundle`/Ruby 2.6), python3.13 (`/opt/homebrew/bin/python3.13`; Homebrew blocks system pip via PEP-668 so use a venv), local Ollama (models incl. `qwen3.8:27b`), Docker Desktop (must be launched before buildx).
-
-**Known gaps / human-needed:** `oh-tidepool` GCP deploy needs vars `ENABLE_GCP_DEPLOY=true`, `GCP_PROJECT_ID/GCP_REGION/GCP_ARTIFACT_REPOSITORY/GCP_RUNTIME_SERVICE_ACCOUNT` (`HOST_*` too) and secrets `GCP_WORKLOAD_IDENTITY_PROVIDER`/`GCP_DEPLOYER_SERVICE_ACCOUNT` (none set yet). TestFlight secrets are present on `oh-tidepool` and `conference-note`.
+**Repo-scoped runners:** GitHub supports shared runner *pools* (runner groups) only for
+organizations. Under a personal account a runner registers **per repository**, so a repo A
+runner cannot run repo B jobs.
