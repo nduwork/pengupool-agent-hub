@@ -28,7 +28,7 @@ Master copies are in the owner's **password manager**, shared across apps. Every
 | App Store provisioning profile | **Per app** (bundle ID) | GitHub secret `IOS_PROVISIONING_PROFILE` (base64) |
 | Team ID | Team | GitHub secret `FASTLANE_TEAM_ID` |
 | Runner keychain password | The build Mac | GitHub secret `KEYCHAIN_PASSWORD` |
-| Deploy key for the shared signing action | Per consuming repo | GitHub secret `TESTFLIGHT_KEYCHAIN_DEPLOY_KEY` (read-only on `nduworker/testflight-keychain`) |
+| Deploy key for the shared signing action | Per consuming repo | GitHub secret `<SIGNING_ACTION_DEPLOY_KEY>` (read-only on `<owner>/<signing-action-repo>`) |
 
 Rules:
 - **Never print, paste or commit a key's contents.** Refer to it by path or secret name only. Do not `cat` a
@@ -50,8 +50,8 @@ Rules:
    API key), `build` (gym, `export_method: app-store`), `upload` (pilot, `changelog` read from a committed
    `TestFlightNotes.txt`), `release` (build + upload). Pin gems in `Gemfile.lock`.
 3. **CI workflow** `testflight.yml`: `workflow_dispatch` with `dry_run` (default true) and optional
-   `build_number`; runs on the self-hosted Mac (`[self-hosted, macOS, ARM64, nduwork]`). It checks out
-   `nduworker/testflight-keychain@v1` with the deploy key and runs the build inside it. That action holds
+   `build_number`; runs on the self-hosted Mac (`[self-hosted, macOS, ARM64]`). It checks out
+   `<owner>/<signing-action-repo>@v1` with the deploy key and runs the build inside it. That action holds
    the keychain lock for the whole build and restores the runner keychain afterwards, so app builds sharing
    the Mac don't clobber each other. Before building it stamps `CURRENT_PROJECT_VERSION` in `project.yml`.
 4. **App Store Connect record**: bundle ID, app record, manual App Store profile, a public privacy policy
