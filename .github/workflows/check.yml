@@ -30,7 +30,13 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/resvg.tar.gz" "$RESVG_URL"
           echo "$RESVG_SHA256  $RUNNER_TEMP/resvg.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/resvg.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/resvg" "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/resvg.tar.gz" -C "$RUNNER_TEMP/resvg"
+          # resvg defaults to Times New Roman and Arial, which Ubuntu lacks, and ignores fontconfig
+          # aliases: point the serif and sans-serif families at the metric-compatible Liberation faces.
+          printf '#!/bin/sh\nexec "%s/resvg/resvg" --serif-family "Liberation Serif" --sans-serif-family "Liberation Sans" "$@"\n' \
+            "$RUNNER_TEMP" > "$RUNNER_TEMP/bin/resvg"
+          chmod +x "$RUNNER_TEMP/bin/resvg"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Check the SVG draft check catches known failures
         run: python3 scripts/svg_check_selftest.py

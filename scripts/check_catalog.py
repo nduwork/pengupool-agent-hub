@@ -14,8 +14,8 @@ must sit at agents/<category>/<name>. No harness folders (.claude/, .codex/, ...
 no harness-only tool names in its AGENTS.md or SKILL.md files, and no harness
 name in the files that instruct an agent, outside an optional addons/<harness>/ folder or a skill
 named for its harness. Every `pengupool <command>` those files name must be one the app's
-`pengupool help` lists. Reads repos with $GH_TOKEN
-(needed for private repos). Exits 1 and prints
+`pengupool help` lists. Reads a helper kept in another repo through
+the GitHub API ($GH_TOKEN, optional, for its rate limit). Exits 1 and prints
 every problem found.
 """
 import argparse
