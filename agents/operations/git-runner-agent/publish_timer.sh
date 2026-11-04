@@ -21,7 +21,10 @@ SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH
 CONFIG="${RUNNERS_CONFIG:-$(dirname "$SCRIPT_PATH")/runners.local.json}"
 publish() {  # publish() <repo|workflow|fields>: one value of the config's "publish" entry
   /usr/bin/python3 -c 'import json,sys
-p = json.load(open(sys.argv[1])).get("publish", {})
+try:
+    p = json.load(open(sys.argv[1])).get("publish", {})
+except (OSError, ValueError):
+    p = {}
 print(" ".join("-f " + x for x in p.get("fields", [])) if sys.argv[2] == "fields" else p.get(sys.argv[2], ""))' "$CONFIG" "$1"
 }
 REPO="$(publish repo)"
@@ -71,12 +74,12 @@ uninstall() {
 
 dispatch() {
   local out rc=0
-  if [[ -z "$REPO" || -z "$WORKFLOW" ]]; then
-    echo "No publish repo or workflow in $CONFIG (see runners.example.json)" >&2
-    return 2
+  if [[ -z "$REPO" || -z "$WORKFLOW" ]]; then  # recorded as a failed dispatch, so machine-health flags it
+    out="no publish repo or workflow in $CONFIG (see runners.example.json)" rc=2
+  else
+    # shellcheck disable=SC2086  # FIELDS is a list of -f arguments
+    out="$("$GH" workflow run "$WORKFLOW" -R "$REPO" $FIELDS 2>&1)" || rc=$?
   fi
-  # shellcheck disable=SC2086  # FIELDS is a list of -f arguments
-  out="$("$GH" workflow run "$WORKFLOW" -R "$REPO" $FIELDS 2>&1)" || rc=$?
   echo "$(date -u +%FT%TZ) rc=$rc $out"
   /usr/bin/python3 -c 'import json,sys; json.dump({"at":sys.argv[1],"ok":sys.argv[2]=="0","rc":int(sys.argv[2]),"output":sys.argv[3]}, open(sys.argv[4],"w"), indent=2)' \
     "$(date -u +%FT%TZ)" "$rc" "$out" "$RUNNER_ROOT/publish-dispatch.json"

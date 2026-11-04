@@ -51,7 +51,7 @@ Part of the ios-shipping skill; read it when [SKILL.md](../SKILL.md) points here
   renamed in stores that are used with CloudKit"). The simulator doesn't reproduce it (Debug builds there
   have no iCloud entitlement), so test on a device.
 - **Never delete `com.apple.coredata.cloudkit.zone` to "reset" sync.** Core Data reads it as a user wipe and
-  purges the local store. A Conference Note talk was lost this way.
+  purges the local store. An app's user data was lost this way.
 - `xcrun cktool`: create a management token in CloudKit Console > Tokens & Keys. Non-interactive shells
   can't answer the hidden prompt, so run `xcrun cktool save-token <TOKEN> --type management`, then
   `get-teams` and `export-schema --team-id <T> --container-id <C> --environment production|development

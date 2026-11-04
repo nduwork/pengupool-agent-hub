@@ -128,7 +128,7 @@ and install from there; re-run after any change:
 
 ```bash
 rsync -a --delete --exclude .git --exclude .step-status --exclude __pycache__ \
-  ./ ~/actions-runners/runner-agent/
+  --exclude runners.local.json ./ ~/actions-runners/runner-agent/   # the deploy copy keeps its own fleet file
 cd ~/actions-runners/runner-agent
 ./machine_health.sh install; ./check_runners.sh install; ./runner_stats.sh install; ./publish_timer.sh install
 ```

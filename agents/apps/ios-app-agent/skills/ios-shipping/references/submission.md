@@ -15,7 +15,7 @@ Part of the ios-shipping skill; read it when [SKILL.md](../SKILL.md) points here
 - Background refresh needs `UIBackgroundModes: [fetch]`, a permitted `BGTaskScheduler` identifier, and a
   reschedule on every run. Pending local notifications are capped at 64.
 
-## Worked example: Oh Tidepool 1.0 (October 2026)
+## Worked example: an app's 1.0 (October 2026)
 
 Builds were uploaded by dispatching `testflight.yml` on the self-hosted runner; each reached `VALID` within
 minutes. Add for Review was first blocked by Content Rights, set by API after a photo-licence audit removed

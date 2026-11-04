@@ -81,7 +81,7 @@ Rules:
 | XcodeGen, signing, extension targets, betas, backend keys, CI verification, Swift 6 concurrency | [references/project-and-ci.md](references/project-and-ci.md) |
 | Sign in with Apple, StoreKit, credit packs, the first paid IAP, demo mode for App Review | [references/purchases-and-review.md](references/purchases-and-review.md) |
 | SwiftData + CloudKit: optional relationships, two environments, `_ckAsset` fields, CKError 2, cktool, device logs | [references/cloudkit-sync.md](references/cloudkit-sync.md) |
-| Add for Review blocked, swapping a build in review, review notes, screenshots, background refresh; the Oh Tidepool 1.0 example | [references/submission.md](references/submission.md) |
+| Add for Review blocked, swapping a build in review, review notes, screenshots, background refresh; a 1.0 release example | [references/submission.md](references/submission.md) |
 | fastlane/bundler, `.app` names, devicectl, Xcode licence, disk full, the shared runner | [references/local-tooling.md](references/local-tooling.md) |
 
 Hard rules from those files, so they hold even unread:

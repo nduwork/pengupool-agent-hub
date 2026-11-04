@@ -36,7 +36,7 @@ and move it into the verified list above once done.**
    version page). Later ones can be submitted alone.
 3. Sandbox: create testers in ASC > Users and Access > Sandbox, sign in on the device under Settings >
    Developer (or App Store) > Sandbox Account. TestFlight builds don't use sandbox accounts: purchases are
-   free with the normal Apple ID (verified, Conference Note). A new IAP can take hours before
+   free with the normal Apple ID (verified on a shipped app). A new IAP can take hours before
    `Product.products` returns it.
 4. Server: verify the signed JWS transaction against Apple's root CA (App Store Server Library), and check
    `bundleId`, `environment` (Sandbox vs Production; App Review buys in Sandbox, so production servers must
