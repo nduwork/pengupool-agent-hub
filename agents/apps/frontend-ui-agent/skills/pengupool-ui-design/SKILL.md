@@ -1,6 +1,6 @@
 ---
 name: pengupool-ui-design
-description: Design and review PenguPool's desktop UI (Electron, React 19, Tailwind 4, Radix + cva, xterm). Use when building, rebuilding or reviewing any screen, component, motion, copy or layout in pengupool2/web. Covers visual direction, hierarchy, motion, copy, accessibility, the Workspace map, documentation diagrams and UI reviews, with pengupool2/DESIGN.md as the authority.
+description: Design and review PenguPool's desktop UI (Electron, React 19, Tailwind 4, Radix + cva, xterm). Use when building, rebuilding or reviewing any screen, component, motion, copy or layout in the PenguPool app repository's web/. Covers visual direction, hierarchy, motion, copy, accessibility, the Workspace map, documentation diagrams and UI reviews, with that repository's DESIGN.md as the authority.
 ---
 
 # PenguPool UI design
