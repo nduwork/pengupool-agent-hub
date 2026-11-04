@@ -25,7 +25,7 @@ read to know which runner serves which repo. A runner that is missing from it is
       - Add `"<repo>": ["<instance>", …]` to `REPO_INSTANCES`. Instance dirs are relative to
         `~/actions-runners/instances`; the standalone runner takes an absolute path.
       - Add `"<repo>": "<owner>"` to `REPO_OWNERS` only if the owner isn't the default `nduworker`
-        (pengutool is under the `nduwork` org).
+        (for example a repo under the `nduwork` org).
       - Both maps also drive machine-health's orphaned-run checks.
    2. **`README.md` "Current runner inventory":** add or update the row (repo, runner names and dir,
       count, labels, how it was registered, notes), then fix the **Total** line.

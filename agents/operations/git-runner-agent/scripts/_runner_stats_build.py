@@ -15,16 +15,14 @@ OWNER = os.environ.get("OWNER", "nduworker")
 STATS_OUT = os.path.expanduser(os.environ.get("STATS_OUT", "~/actions-runners/runner-stats.json"))
 INSTANCES = os.path.join(RUNNER_ROOT, "instances")
 
-# repo -> (owner, [instance dirs]) — most repos live under the nduworker user
-# account; pengutool is under the `nduwork` ORG. Keep in sync with README.
+# repo -> (owner, [instance dirs]); every repo here is under the nduworker
+# user account. Keep in sync with README.
 REPO_OWNERS = {
     "careerlifty": "nduworker",
     "conference-note": "nduworker",
     "oh-tidepool": "nduworker",
     "agenton": "nduworker",
     "nduwork": "nduworker",
-    "pengutool": "nduwork",
-    "pengupool-agent-hub": "nduwork",
 }
 
 # repo -> list of instance dir names (relative to INSTANCES) or absolute paths.
@@ -36,8 +34,6 @@ REPO_INSTANCES = {
     "oh-tidepool": ["nduworkstation-oh-tidepool", "nduworkstation-oh-tidepool-2", "nduworkstation-oh-tidepool-3", "nduworkstation-oh-tidepool-4"],
     "agenton": ["nduworkstation-agenton"],
     "nduwork": ["nduworkstation-nduwork"],
-    "pengutool": ["nduworkstation-pengutool", "nduworkstation-pengutool-2"],
-    "pengupool-agent-hub": ["nduworkstation-pengupool-agent-hub", "nduworkstation-pengupool-agent-hub-2"],
 }
 
 

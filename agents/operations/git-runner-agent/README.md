@@ -16,7 +16,7 @@ The setup uses one canonical runner install plus APFS copy-on-write clones for e
   downloads/                          # cached runner tarballs
   instances/                          # one registered runner per dir (APFS clones of template/)
     nduworkstation-1 … -9/            #   careerlifty
-    nduworkstation-<repo>[-N]/        #   one group per repo (oh-tidepool, conference-note, agenton, pengutool, …)
+    nduworkstation-<repo>[-N]/        #   one group per repo (oh-tidepool, conference-note, agenton, …)
     nduworkstation-nduwork/           #   nduwork (svc.sh-managed)
   runner-agent/                       # deploy copy of this repo; the helper LaunchAgents run from here
   *.json, *.log                       # helper outputs: runner-stats, machine-health(+state), check, publish-dispatch
@@ -257,12 +257,10 @@ All runners run locally as launchd KeepAlive services (`git_runners.sh start/sta
 | `nduworker/oh-tidepool` | `nduworkstation-oh-tidepool`, `-2`, `-3`, `-4` (~/actions-runners/instances/) | 4 | `self-hosted, macOS, ARM64, nduwork` | `./setup_runners.sh` (repo-scoped) | online; workflows switched to it |
 | `nduworker/agenton` | `nduworkstation-agenton` (~/actions-runners/instances/) | 1 | `self-hosted, macOS, ARM64, agenton` | `./setup_runners.sh` (repo-scoped) | online; CI and TestFlight |
 | `nduworker/nduwork` | `nduworkstation-nduwork` (`~/actions-runners/instances/nduworkstation-nduwork`) | 1 | `self-hosted, macOS, ARM64, nduwork` | `svc.sh` single-instance | online; `OLLAMA_MODEL=qwen3.8:27b` var |
-| `nduwork/pengutool` | `nduworkstation-pengutool`, `-2` (~/actions-runners/instances/) | 2 | `self-hosted, macOS, ARM64` | `./setup_runners.sh` (repo-scoped) | online; note: owned by the **`nduwork` org** and **public** |
-| `nduwork/pengupool-agent-hub` | `nduworkstation-pengupool-agent-hub`, `-2` (~/actions-runners/instances/) | 2 | `self-hosted, macOS, ARM64` | `./setup_runners.sh` (repo-scoped) | online; private, `nduwork` org; `check.yml` runs on it |
 
-**Total: 21 self-hosted runners, all online.**
+**Total: 17 self-hosted runners, all online.**
 
-> Most repos live under the personal user account `nduworker`; `pengutool` is under the **`nduwork` Organization** and is a **public** repo (unlike the rest). Idle runners consume ~no resources (only a keep-alive listener process), so keeping many instances is fine.
+> Every repo here lives under the personal user account `nduworker`. A public repository gets no self-hosted runner. Idle runners consume ~no resources (only a keep-alive listener process), so keeping many instances is fine.
 
 **Important constraint:** `nduworker` is a **personal (User) account**, not an Organization. GitHub only supports shared runner *pools* (org-level runner groups) for organizations — a personal account can only register runners **per repository**. So these runners are repo-scoped and a repo A runner cannot run repo B jobs. A true shared pool would require converting `nduworker` to an org (human action, web UI).
 
