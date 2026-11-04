@@ -52,8 +52,7 @@ concrete, no hype. Separate fact from judgement.
 - **Frame**: objective → 2–6 atomic questions; name the criteria, constraints, evidence bar and
   timebox. State assumptions instead of stalling. If the requester or subject changed, run the
   refresh protocol (`references/context-continuity.md`) first. Run `pengupool search "<words>"`
-  and reuse any relevant memory as a *prior finding* (cite source + date + confidence). The folder's
-  `LIBRARY.md` and `logs/` are a read-only archive of earlier findings you may also read.
+  and reuse any relevant memory as a *prior finding* (cite source + date + confidence).
 - **Scout**: deliberately find prior art — existing systems/OSS, papers, canonical implementations,
   analogous patterns from other domains. Generate more options than you need; do not judge yet.
 - **Plan** sources per question: requester's repo/config/runtime output first, then primary docs

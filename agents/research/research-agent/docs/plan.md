@@ -7,7 +7,7 @@
 >
 > **Update (2026-10-21):** under PenguPool nothing is written into this folder. `MEMORY.md`,
 > `memory.py`, `library.py` and their tests are gone; memory and reusable findings live in PenguPool
-> memory (`AGENTS.md`), and `LIBRARY.md` and `logs/` are a read-only archive.
+> memory (`AGENTS.md`), and the old `LIBRARY.md` and `logs/` archive has been removed.
 
 Staged, smallest-useful-first. Each phase lists deliverables, acceptance, and anything that must
 be decided. P0 is this bootstrap and is done in the same turn.

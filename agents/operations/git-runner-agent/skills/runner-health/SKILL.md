@@ -67,7 +67,7 @@ snapshots first and only call `gh api` when they are stale.
 3. Reply with the outcome and its evidence. PenguPool records the work; write no log.
 4. If the owner stated a lasting rule, propose it (`AGENTS.md` rule 2).
 
-## Worked example (2026-10-08, `logs/xcode-tcc-hang.md`)
+## Worked example (2026-10-08)
 
 oh-tidepool CI sat 72 min at 0% CPU. `sample` showed `IDEOnDiskLogStore … mkdirat`. DerivedData was a
 symlink to `/Volumes/DATA`. A throwaway LaunchAgent running `xcodebuild -resolvePackageDependencies` on a

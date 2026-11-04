@@ -20,8 +20,7 @@ skill for the task:
 ## Always on
 
 1. **Start from what is known.** Look up the owner's rules and earlier work with
-   `pengupool search "<words>"`. `logs/` in this folder is a read-only archive of earlier work:
-   read it for prior findings, never write to it.
+   `pengupool search "<words>"`.
 2. **Leave what should last to PenguPool.** When the owner states a lasting rule about how you work,
    say it back to them in one line. PenguPool's triage proposes it from their own words and the owner
    approves it; you propose nothing yourself.

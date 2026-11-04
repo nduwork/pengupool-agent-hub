@@ -33,7 +33,6 @@ skills/research-library/      marks reusable findings so `pengupool search` find
 templates/request.md          a research request to fill in and send
 templates/report.md           the format of the report section inside a log entry
 templates/trade-study.md      weighted decision matrix template
-LIBRARY.md, logs/             read-only archive of earlier findings (never written)
 ```
 
 ## Memory

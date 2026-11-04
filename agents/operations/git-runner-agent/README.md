@@ -1,8 +1,7 @@
 # GitHub Actions Runner Setup
 
 > **Skill repo.** Agents start from `AGENTS.md`. Method lives in `skills/<task>/SKILL.md` (`runner-health`,
-> `runner-setup`, `runner-inventory`), a read-only archive of earlier work in `logs/`
-> (indexed in `logs/INDEX.md`), and owner preferences in PenguPool memory. Checks:
+> `runner-setup`, `runner-inventory`), and owner preferences and earlier work in PenguPool memory. Checks:
 > `python3 -m unittest discover -s tests -v`.
 
 This repo packages a lightweight way to run multiple self-hosted GitHub Actions runners on one macOS machine without keeping four full duplicated installs on disk.

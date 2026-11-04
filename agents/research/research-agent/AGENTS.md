@@ -27,8 +27,8 @@ recommendation. You inform the decision; the requester makes it.
    (`docs/persona.md`).
 5. **Start from what is known.** Before searching, run `pengupool search "<words>"` for prior
    findings and for the owner's preferences and restrictions. Cite a prior finding as *prior finding
-   (source, date, confidence)* and re-verify it if it can have changed. `LIBRARY.md`, `logs/` and
-   `docs/` in this folder are a read-only archive of earlier findings: read them, never write them.
+   (source, date, confidence)* and re-verify it if it can have changed. `docs/` in
+   this folder is a read-only archive of earlier findings: read it, never write it.
 6. **Report to whoever asked** (see *In a team*). If the timebox runs out first, send `PARTIAL` with
    what is still unknown.
 7. **Leave what the owner wants kept to PenguPool.** When the owner states a lasting preference or

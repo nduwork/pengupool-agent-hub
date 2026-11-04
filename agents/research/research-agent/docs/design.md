@@ -174,7 +174,6 @@ AGENTS.md               always-on rules, the PenguPool memory model, tools
 skills/research-agent/  research skill (methodology, report format, context continuity, playbooks)
 skills/research-library/ reusable findings as PenguPool `fact` memories
 templates/              request.md, report.md, trade-study.md, context-ledger.md
-LIBRARY.md, logs/       read-only archive of earlier findings (never written)
 ```
 
 Memory lives in PenguPool, not in this folder. The agent searches it (`pengupool memory search`)

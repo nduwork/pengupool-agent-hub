@@ -15,8 +15,7 @@ triggers:
 # ios-shipping
 
 How a SwiftUI app goes from a repo to the App Store, and how its secrets are kept. App-specific facts
-(IDs, past releases) are in PenguPool memory (`pengupool search`) and the read-only `logs/`
-archive, not here.
+(IDs, past releases) are in PenguPool memory (`pengupool search`), not here.
 
 ## Secrets: where each one lives
 

@@ -21,4 +21,4 @@ Builds were uploaded by dispatching `testflight.yml` on the self-hosted runner; 
 minutes. Add for Review was first blocked by Content Rights, set by API after a photo-licence audit removed
 six uncertain images. A late UI change then needed a new build while 1.0 sat in Waiting for Review: the
 owner removed it from review, build 42 was attached with `PATCH …/relationships/build`, the review notes
-were updated by API, and the owner pressed Submit. Full record: `logs/2026-10-04-offload.md`.
+were updated by API, and the owner pressed Submit.

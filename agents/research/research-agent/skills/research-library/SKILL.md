@@ -17,8 +17,7 @@ triggers:
 # Research library — reusable findings in PenguPool's record
 
 A reusable finding is kept as a **`Reusable finding:` line in your report**. PenguPool records the
-turn by itself, and `pengupool search` finds the line later. Nothing is written into this folder or any repository: the old
-`LIBRARY.md` and `logs/` here are a read-only archive of earlier findings you may read, never write.
+turn by itself, and `pengupool search` finds the line later. Nothing is written into this folder or any repository.
 
 `pengupool` is the absolute CLI path your session context prints.
 
@@ -61,8 +60,7 @@ If none qualify, stay silent: a prompt every task trains the owner to dismiss it
 
 ## Reuse (read side)
 
-At the **start** of a task, `pengupool search` for the subject and read the matching findings. You
-may also read the archive (`LIBRARY.md`, `logs/`). Cite what you reuse as *(prior finding — source,
+At the **start** of a task, `pengupool search` for the subject and read the matching findings. Cite what you reuse as *(prior finding — source,
 date, confidence)* and re-verify it if it can have changed. Never present a prior finding as freshly
 verified. If one turns out wrong, mark a corrected finding that says what it supersedes; do not
 silently work around it.
@@ -74,4 +72,3 @@ silently work around it.
 | Reusable findings | `Reusable finding:` lines in PenguPool's record | you mark them, the host records them |
 | The owner's preferences and restrictions | the owner's Compass | PenguPool's triage proposes from the owner's words, the owner approves |
 | Every turn and message | PenguPool's record | the host, by itself |
-| Earlier findings | `LIBRARY.md`, `logs/` in this folder | nobody: a read-only archive |
