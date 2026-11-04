@@ -166,6 +166,6 @@ no `sha` (a helper kept elsewhere may pin one, which must exist on its repositor
 an `AGENTS.md`, each `skills/<name>/SKILL.md` has a `description` and a
 `name` matching its folder, and every `pengupool <command>` a helper's
 instructions name is one `pengupool help` lists (`PENGUPOOL_COMMANDS`). This repository's helpers are
-read from the checkout (on a PR, the merge commit); others through the GitHub API. Private repositories need the
-`CATALOG_READ_TOKEN` secret: a token that can read them. Run the script
-locally with `GH_TOKEN=$(gh auth token) python3 scripts/check_catalog.py`.
+read from the checkout (on a PR, the merge commit); others through the GitHub API, so a helper kept
+elsewhere must be in a public repository. The workflow runs on a GitHub-hosted runner and uses no
+secret. Run the script locally with `python3 scripts/check_catalog.py`.
