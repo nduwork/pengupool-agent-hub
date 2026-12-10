@@ -1,6 +1,6 @@
 ---
 name: story-fortune-shape
-description: Names and checks the fortune curve of a fable, commercial short, or brand arc, and records when the curve is the wrong tool. Use only after story-route has named this engine. It does not force a fall-then-rise, treat the curve as the plot, or score quality by download counts.
+description: Names and checks the fortune curve of a fable, commercial short, or brand arc, and records when the curve is the wrong tool. Use only after story-route has named this engine. It does not force a fall-then-rise or treat the curve as the plot.
 triggers:
   - fortune curve
   - emotional arc
@@ -16,8 +16,8 @@ Draft only if the route block names `story-fortune-shape` and lists the other fo
 Forbidden. If the block is missing or names another engine, stop and read
 `skills/story-route/SKILL.md`. Do not change the route. Do not read the other four skills.
 
-The curve is the fortune of the subject from beginning to end. It is not the plot. The sources
-and the six download findings are in `references/shapes.md`.
+The curve is the fortune of the subject from beginning to end. It is not the plot.
+The shape names are in `references/shapes.md`.
 
 ## Name one shape, or refuse
 
@@ -30,8 +30,7 @@ Use one of these names, and only as a description of fortune:
 - rise, fall, rise
 - fall, rise, fall
 
-Do not pick fall-then-rise because it is familiar. Do not pick a shape because more copies of that
-shape were downloaded. Downloads are not a quality test.
+Do not pick fall-then-rise because it is familiar. Do not rank a shape by how often it is downloaded.
 
 If the audience cannot tell good news from bad news, the curve is the wrong tool. Say so, record
 that case, and stop. Do not force a shape. Do not switch engines.
@@ -49,4 +48,4 @@ that case, and stop. Do not force a shape. Do not switch engines.
 ## Report
 
 The route block, unchanged. The shape name, or the line that the curve is the wrong tool. The
-three fortune points when you named a shape. One line that you did not rank the shape by downloads.
+three fortune points when you named a shape.

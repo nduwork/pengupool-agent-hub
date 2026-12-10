@@ -16,8 +16,7 @@ Draft only if the route block names `story-but-therefore` and lists the other fo
 Forbidden. If the block is missing or names another engine, stop and read
 `skills/story-route/SKILL.md`. Do not change the route. Do not read the other four skills.
 
-This is the seminar test for causal plot, not a command to rewrite every story. The wording is in
-`references/seminar.md`.
+The test and the scene job are in `references/seminar.md`.
 
 ## The test
 
@@ -31,9 +30,6 @@ Write the beats in order. Between each pair, put one word: **but**, **because**,
 "And then" is a failure here. It is not a defect in every form. A revelation, catalog, montage,
 lyric, or comfort piece that is built on sequence is the wrong contract. Do not invent a but to
 force it through. Stop and return to `story-route`.
-
-A later paraphrase that keeps only but and therefore, and that orders every beat in every story
-rewritten, is not this test. Do not teach that paraphrase.
 
 ## Each scene does its own job
 

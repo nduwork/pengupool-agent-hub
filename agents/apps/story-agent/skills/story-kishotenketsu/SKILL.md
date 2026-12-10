@@ -16,8 +16,7 @@ Draft only if the route block names `story-kishotenketsu` and lists the other fo
 Forbidden. If the block is missing or names another engine, stop and read
 `skills/story-route/SKILL.md`. Do not change the route. Do not read the other four skills.
 
-The source limits are in `references/form.md`. Follow that article and the description of the turn
-it quotes. Do not teach "stories without conflict".
+The four parts are in `references/form.md`.
 
 ## Shape
 
