@@ -65,6 +65,10 @@ Engine: https://github.com/antirez/h3.c (MIT). Weights: a MiniMax-H3 Hugging Fac
 directory the assignment names, outside any git tree. Do not vendor the weights. Do not commit
 the clone. Do not use FastMetal.
 
+If the engine or the snapshot changes, its flags and checkpoint names change with it: read the
+build's own `./h3 --help` before reusing a command. Width, height and frames come from the assignment;
+the values in `references/run.md` are the documented example.
+
 Run the commands in `references/run.md`.
 
 Do not pass `--show`. Do not raise frames or steps past what the assignment asks. The 22-frame

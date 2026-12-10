@@ -38,7 +38,8 @@ format and paths.
 - The mix at the session's mix path.
 - The timeline at the session's timeline path: passage index, start and end, gain, fade length,
   room-tone bed, and the measured loudness and true peak.
-- Per-frame mouth levels at the timeline path when the piece needs lip-sync.
+- Per-frame mouth levels at the timeline path when the session's lip-sync input asks for them.
+- The session's disclosure string, recorded in the report at the session's report path.
 
 ## Must not
 

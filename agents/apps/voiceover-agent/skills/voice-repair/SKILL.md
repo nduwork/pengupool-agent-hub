@@ -21,6 +21,7 @@ inside it.
 Use when the defect is in what was said or how the voice produced it:
 
 - A clipped word at a loud edge.
+- A measured pace outside the brief's band.
 - A wrong word, number or name.
 - Wrong emotion, accent or pitch character.
 - A pause that forces a cut inside a word.
@@ -35,7 +36,7 @@ Use when the take is right and the defect is in the seams, level or noise floor:
 - DC offset.
 - Mild sibilance.
 - A click that sits in room tone.
-- An over-long pause in silence.
+- An over-long pause in silence that `voice-mix` did not cap.
 - Loudness and true peak.
 - One resample.
 - An edge that has room tone to fade into.
@@ -53,7 +54,7 @@ from the clean source; do not stack a second lossy pass.
 
 ## Must not
 
-- Stretch beyond 2.0 per time-stretch instance.
+- Time-stretch speech. A pace outside the brief's band is a re-voice.
 - De-click inside speech; a click in a word is a re-voice.
 - Paper over a wrong word with processing.
 - Apply more than one repair to the same defect without saying so.

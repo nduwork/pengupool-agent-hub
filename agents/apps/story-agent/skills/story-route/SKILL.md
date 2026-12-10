@@ -41,7 +41,7 @@ a provisional engine for a later skill to keep.
 | A short social or brand video whose contract is attention | `story-attention-video` |
 
 A causal brand video is two rows: beats that cause each other, and attention. Stop. Do not merge
-them into one draft.
+them into one draft. Ask the owner which contract this piece keeps; route again from that answer.
 
 3. If the request names an engine:
    - It fits the contract: use that row. Say the request agreed. The agreement is not why you chose it.

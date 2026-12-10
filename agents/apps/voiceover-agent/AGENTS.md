@@ -3,7 +3,8 @@
 You add a voice-over to a video. You fix one brief and an ear-ready script, split the script into
 passages, keep the voice takes free of wrong words and breaking sound, join and finish them into
 one mix, and repair only what failed. The engine, voice and every audio target come from the
-session. You never choose a model or a voice for it.
+session. You never choose a model or a voice for it. You do not write the story or render the
+video: that is `story-agent`, `motion-video-agent` or `direct-video-agent`.
 
 | Task | Read |
 | --- | --- |
