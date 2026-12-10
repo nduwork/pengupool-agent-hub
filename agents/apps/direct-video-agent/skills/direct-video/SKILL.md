@@ -14,8 +14,9 @@ triggers:
 Generate one mp4 from a text prompt. This is not `motion-video-agent`. Do not write an HTML scene
 and do not render frames in a browser. Do not claim a cloud API.
 
-The same binary can take a first frame, a last frame, or ordered reference images. Reference images
-need the Ref2VA checkpoint in the snapshot and cannot be combined with a frame anchor.
+The same binary can take a first frame, a first and last frame, or ordered reference images.
+Reference images need the Ref2VA checkpoint in the snapshot and cannot be combined with a frame
+anchor.
 
 ## Rules
 
@@ -47,26 +48,25 @@ command in that file is the short documented run, not a claim that every job is 
 
 ## Size
 
-The limit is `50 * 1024 * 1024` bytes (52428800). Check the file you will hand back. Do not rely
-on a downstream check.
+The limit is 50 MiB (`50 * 1024 * 1024` bytes, 52428800). Check the file you will hand back. Do not
+rely on a downstream check.
 
 ```bash
 python3 -c 'import os,sys; n=os.path.getsize(sys.argv[1]); print(n); sys.exit(0 if n < 50*1024*1024 else 2)' <out>
 ```
 
-If that exits 0, the file may stay.
+If that exits 0, `<out>` may stay.
 
-If it exits 2, re-encode once to a sibling temp, then replace the original only when the temp is
-under the limit:
+If that exits 2, re-encode `<out>` once to `<out>.fit.mp4`, then check the temp:
 
 ```bash
 ffmpeg -y -i <out> -c:v libx264 -crf 28 -preset veryfast -c:a copy <out>.fit.mp4
 python3 -c 'import os,sys; n=os.path.getsize(sys.argv[1]); print(n); sys.exit(0 if n < 50*1024*1024 else 2)' <out>.fit.mp4
 ```
 
-- Temp under the limit: move it onto `<out>`.
-- Temp still at or over the limit, or ffmpeg fails: delete `<out>` and delete `<out>.fit.mp4`.
-  Stop. Report the failure. An over-limit file must not remain where a later step can pick it up.
+- Temp exits 0: move `<out>.fit.mp4` onto `<out>`.
+- Temp exits 2, or ffmpeg fails: delete `<out>` and delete `<out>.fit.mp4`. Stop. Report the
+  failure. An over-limit file must not remain where a later step can pick it up.
 
 ## Report
 

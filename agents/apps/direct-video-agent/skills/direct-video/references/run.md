@@ -89,8 +89,22 @@ Reject the take if the subject changes mid-clip, the object count is wrong, obje
 other or float, liquid moves the wrong way, wheels slip, or a vehicle faces backwards. Do not try to
 fix those with adjectives in the prompt. Re-roll or stop.
 
-After the file is written, its size must be under 50 * 1024 * 1024 bytes. If it is not, re-encode once. If it is still over, delete it and stop. An over-limit file must not remain.
+After the file is written, check `<out>` against the 50 MiB limit (`50 * 1024 * 1024` bytes). Do not
+rely on a downstream check.
+
+```bash
+python3 -c 'import os,sys; n=os.path.getsize(sys.argv[1]); print(n); sys.exit(0 if n < 50*1024*1024 else 2)' <out>
+```
+
+If that exits 0, `<out>` may stay.
+
+If that exits 2, re-encode `<out>` once to `<out>.fit.mp4`, then check the temp:
 
 ```bash
 ffmpeg -y -i <out> -c:v libx264 -crf 28 -preset veryfast -c:a copy <out>.fit.mp4
+python3 -c 'import os,sys; n=os.path.getsize(sys.argv[1]); print(n); sys.exit(0 if n < 50*1024*1024 else 2)' <out>.fit.mp4
 ```
+
+- Temp exits 0: move `<out>.fit.mp4` onto `<out>`.
+- Temp exits 2, or ffmpeg fails: delete `<out>` and delete `<out>.fit.mp4`. Stop. Report the
+  failure. An over-limit file must not remain where a later step can pick it up.
