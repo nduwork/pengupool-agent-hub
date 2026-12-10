@@ -16,9 +16,6 @@ Draft only if the route block names `story-plant-payoff` and lists the other fou
 Forbidden. If the block is missing or names another engine, stop and read
 `skills/story-route/SKILL.md`. Do not change the route. Do not read the other four skills.
 
-The rule is the 1889 letter, not a wall-gun slogan. The letter and the gloss are in
-`references/letter.md`.
-
 ## The rule
 
 Do not put a loaded rifle on the stage if no one means to fire it. Do not make promises.
@@ -26,10 +23,6 @@ Do not put a loaded rifle on the stage if no one means to fire it. Do not make p
 A shown detail the audience will take as a promise is a contract. Either the piece means to keep
 it, or it should not be on the stage. "Means to fire" is a plan the piece actually has, not a
 later excuse.
-
-The slogan "if a gun is hanging on the wall in the first act, it has to go off by the third" is
-not this letter. Do not teach that slogan as the rule. Do not teach a later reading in which an
-early detail hides its plot significance. That reading is not the letter.
 
 ## What is not a promise
 
