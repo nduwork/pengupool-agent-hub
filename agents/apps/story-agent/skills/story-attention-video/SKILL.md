@@ -35,10 +35,10 @@ import those skills to "complete" a step. Source notes are in `references/post.m
 3. **Feel.** Put the feeling before the product. The brand belongs inside the story, after the
    viewer cares. Use words they can picture. Make the story about their situation, not about the
    product's features.
-4. **Finish.** A detail that never pays off is cut. A beat that does not connect to the next is
-   rewritten. This finish step stays inside this skill. It is not the seminar beat test and not
-   the 1889 letter. Do not open those skills to perform it. Do not apply "cut any frame that is
-   not new information" outside this video.
+4. **Finish.** A frame that gives no new information is cut. A detail that never pays off is cut.
+   A beat that does not connect to the next is rewritten. This finish step stays inside this
+   skill. It is not the seminar beat test and not the 1889 letter. Do not open those skills to
+   perform it. Do not apply this frame cut outside this video.
 5. **Send.** The piece can be retold in one sentence. The person who shares it has a reason they
    look good to a friend. You are not trying to impress the viewer. You are giving the viewer's
    friend something the sharer is glad to have said.
@@ -55,8 +55,10 @@ tendency, not a law. Keep that limit on all of them. Do not cite a study as proo
    the question, the two-second orientation, the feeling, where the product appears (not first),
    the payoff, the retell sentence, and what the sharer gets to say about themselves.
 3. Write the script from those lines. If the product is in the hook, move it.
+4. Frame pass, inside this video only: cut any frame that gives no new information.
 
 ## Report
 
-The route block, unchanged. The nine lines. The script. One line that the named studies were not
-treated as laws.
+The route block, unchanged. The nine lines. The script. The frames the frame pass cut. One line
+that the named studies were not treated as laws. One line that this frame cut was not applied
+outside this video.
