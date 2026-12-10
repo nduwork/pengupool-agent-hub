@@ -42,7 +42,7 @@ If it exits 2, re-encode once to a sibling temp, then replace the original only 
 under the limit:
 
 ```bash
-ffmpeg -y -i <out> -c:v libx264 -crf 28 -preset veryfast -an <out>.fit.mp4
+ffmpeg -y -i <out> -c:v libx264 -crf 28 -preset veryfast -c:a copy <out>.fit.mp4
 python3 -c 'import os,sys; n=os.path.getsize(sys.argv[1]); print(n); sys.exit(0 if n < 50*1024*1024 else 2)' <out>.fit.mp4
 ```
 
