@@ -36,8 +36,14 @@ Give each passage exactly one:
 - **LISTEN** — a person must hear this passage before the piece ships. LISTEN is not a pass, and it
   does not become one without that listen.
 
-For any FAIL or LISTEN, name the defect class from `references/artefacts.md` and the passage index.
-Hand those passages to `voice-repair`; hand the report and all PASS passages to `voice-mix`.
+For any FAIL, name the defect class from `references/artefacts.md` and the passage index, and route
+each verdict by class:
+
+- **FAIL** with a named defect class goes to `voice-repair`.
+- **LISTEN** goes to the session, for a person to hear. A LISTEN is not a repair ticket, and it
+  does not go to `voice-repair`. Only when that listen names a defect does the passage become a
+  FAIL and go to `voice-repair`.
+- **PASS**, or repaired and re-checked, goes to `voice-mix`.
 
 ## Must not
 

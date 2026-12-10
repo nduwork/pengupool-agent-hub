@@ -25,13 +25,13 @@ and paths are known.
 
 ## Key every take
 
-Give each request a key made of the engine, model (when one is required), voice id, the brief
-version and the passage text. Record the key with the take.
+Give each request a key made of the engine, model (when one is required), voice id, the script
+version, the brief version and the passage text. Record the key with the take.
 
-- A changed passage or a changed brief changes only the keys it touches, so only those passages are
-  re-voiced.
-- A fresh script version voices the whole story fresh. Do not carry takes from an older version
-  into it.
+- The script version is part of every key, so a fresh script version changes every key and the whole
+  story is re-voiced. Do not carry takes from an older version into it.
+- Within one script version, only a changed passage or a changed brief changes the keys it touches,
+  so only those passages are re-voiced.
 - Store takes at the paths the session names, one file per passage, named by index and key.
 
 ## One request per passage

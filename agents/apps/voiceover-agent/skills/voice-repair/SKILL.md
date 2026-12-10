@@ -11,8 +11,10 @@ triggers:
 # Voice repair
 
 Start from a named defect: a FAIL from `voice-check`, or a missed loudness or true-peak target from
-`voice-mix`. Pick one of re-voice, edit or re-encode, say which and why, and fix only that defect.
-Re-voice the whole passage, never one line inside it.
+`voice-mix`. A LISTEN is not a named defect; it goes to the session for a person to hear, and only
+becomes a repair ticket when that listen names the defect class. Pick one of re-voice, edit or
+re-encode, say which and why, and fix only that defect. Re-voice the whole passage, never one line
+inside it.
 
 ## Re-voice
 

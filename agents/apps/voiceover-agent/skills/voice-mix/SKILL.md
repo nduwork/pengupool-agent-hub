@@ -24,7 +24,7 @@ first: loudness target, true-peak ceiling, sample rate, channels, output format 
 4. **Keep a quiet room tone under the whole track.** No pause between passages is dead silence; the
    bed comes from the takes' own room tone.
 5. **Cap an over-long internal pause by cutting silence, never speech.** Cut at a zero crossing
-   inside the pause and keep the remaining pause inside the session's granularity.
+   inside the pause and keep the remaining pause no longer than the session's maximum internal gap.
 
 ## Finish
 
