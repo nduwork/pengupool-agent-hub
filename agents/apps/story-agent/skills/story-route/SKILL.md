@@ -20,8 +20,7 @@ and no `story-write` skill.
 There is no default engine. Do not pick the nearest method. Do not pick the one you know best.
 
 But/therefore is not the default. A request that names it, or that says "and then" is wrong, has
-not selected it. A method named in the request is not an owner preference. No owner preference
-for a story method is on record. Do not invent one.
+not selected it. A method named in one request is not a standing preference. Do not invent one.
 
 If you cannot name exactly one engine, stop. Say what is missing. Do not draft, and do not leave
 a provisional engine for a later skill to keep.
