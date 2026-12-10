@@ -301,6 +301,21 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/apps/direct-video-agent",
       "ref": "main"
+    },
+    {
+      "name": "voiceover-agent",
+      "description": "Adds a voice-over to a video: one fixed brief and an ear-ready script, passages keyed so only changed text is re-voiced, a per-passage check for wrong words and breaking sound, a joined mix finished at the session's loudness and true-peak targets, and repair or re-voice of only the passages that fail. The engine, voice and every audio target come from the session; it never chooses a model or a voice.",
+      "group": "apps",
+      "capabilities": [
+        "voice-brief",
+        "voice-passages",
+        "voice-check",
+        "voice-mix",
+        "voice-repair"
+      ],
+      "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
+      "path": "agents/apps/voiceover-agent",
+      "ref": "main"
     }
   ]
 }
