@@ -58,6 +58,7 @@ group, change its `group` and move its folder in the same PR.
 | | `macos-app-agent` | Signs, notarizes and packages a macOS app for distribution outside the Mac App Store |
 | | `motion-video-agent` | Makes motion videos as deterministic code: brief, stills review, frame-exact render, sound, QA |
 | | `logo-design-agent` | Designs logos and brand marks from brief to tested SVG and delivery kit |
+| | `story-agent` | Routes one story to a single engine and drafts only there: causal beats, perspective shift, promise and payoff, fortune curve, or a short attention video |
 | Research and data (`research`) | `research-agent` | Answers engineering research questions with sourced findings |
 | | `data-analysis-agent` | Explores data, writes SQL, validates quality, runs statistics; aggregates only |
 | | `bioinfo-agent` | Nextflow pipelines, single-cell QC and scvi-tools modelling, question scoping |
