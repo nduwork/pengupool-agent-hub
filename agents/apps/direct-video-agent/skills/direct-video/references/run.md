@@ -11,6 +11,12 @@ make -j8
 ./h3 --info -d <model>
 ```
 
+## Setup
+
+- A quantized single-file package rendered at 256 square can swap the subject. That is a
+  configuration defect, not a prompt problem: pass `--use-reference-rope`.
+- Ordered reference images need the Ref2VA subtree present. FL2VA alone stops with an error.
+
 ```bash
 ./h3 \
   -d <model> \
@@ -74,7 +80,7 @@ Published, ordered reference images. They run the Ref2VA path, so the snapshot m
 ```bash
 ./h3 \
   -d <model> \
-  -p "<the assignment prompt>" \
+  -p "<scene and action only>" \
   --width 512 --height 512 \
   --frames 22 --steps 50 --layers 50 --reuse 1 \
   --seed <n> \

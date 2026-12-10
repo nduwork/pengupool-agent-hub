@@ -24,14 +24,38 @@ anchor.
    reference images. Never combine a frame anchor with reference images. FL2VA and Ref2VA are
    separate checkpoints; reference images run on the Ref2VA one. A new clip does not remember the
    last clip.
-2. Put the subject, the action, the camera, and the object counts in the prompt. Hold the seed
-   fixed when comparing two runs.
-3. A published take uses `--steps 50 --layers 50 --reuse 1`. A 22-frame `--steps 4` run is a
-   preview. Do not publish a preview.
-4. After the file is written, reject it if any of these fail: the subject changes mid-clip, the
-   object count is wrong, objects pass through each other or float, liquid moves the wrong way,
-   wheels slip, a vehicle faces backwards. Do not ask the model to fix those with adjectives.
-   Re-roll or stop.
+2. Text-only or frame-anchored prompt: state the subject, the action, the camera, and the object
+   counts.
+3. Reference-image prompt: describe the scene and the action only. Do not describe appearance,
+   wardrobe, ethnicity, age, or body. What the prompt states wins; the reference fills only what
+   the prompt leaves empty. If a reference changes, its description in the prompt changes with it,
+   or is absent.
+4. Do not write counting words such as "hundreds of", "packed full", or "every space". Write
+   explicit variety instead: mixed kinds, varied sizes, irregular spacing, real gaps. Negative
+   list: no repeating pattern, tiling, cloned, duplicated, wallpaper, symmetrical, mirrored,
+   evenly spaced, rows.
+5. A published take uses `--steps 50 --layers 50 --reuse 1`. Hold the seed fixed when comparing two
+   runs. A 22-frame `--steps 4` run is a preview. Do not publish a preview.
+6. Steps do not add detail. The published step count protects composition and motion; it adds no
+   facial or fine detail beyond what the frame can hold. For detail, change resolution or framing,
+   not steps or seeds.
+7. Prefer slow, steady camera wording. Fast camera wording spends the frame on displacement and
+   leaves less texture. If a shot needs speed, say it once and describe the surroundings enough to
+   carry through.
+8. Describe where a move ends at the same length as where it starts. A descent with eight lines of
+   sky and one of ground arrives flat.
+9. When a piece is longer than one run, continue from the last frame of a clean short clip. Only
+   what is visible in that handoff frame survives, so choose the frame that carries the subject and
+   the style.
+10. A single run of 56 frames or more can diverge on some prompts. Chain 22 → 56 → the rest from
+    clean last frames instead of one long run.
+11. Never write `@Image1` or `@Audio1` tags. Never write an instruction that treats an image as both
+    an anchor and a reference ("attach it as the first frame but say it is a reference only");
+    anchors and references cannot mix. Never add steps to fix a face.
+12. After the file is written, reject it if any of these fail: the subject changes mid-clip, the
+    object count is wrong, objects pass through each other or float, liquid moves the wrong way,
+    wheels slip, a vehicle faces backwards. Do not ask the model to fix those with adjectives.
+    Re-roll or stop.
 
 Never combine `--token-reduction` with `--layers 40` and `--reuse 3`.
 
