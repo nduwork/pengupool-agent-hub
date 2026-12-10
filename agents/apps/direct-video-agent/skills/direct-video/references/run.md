@@ -48,7 +48,8 @@ A last frame:
 
 Both anchors may be passed together. Do not combine either anchor with a reference image.
 
-Ordered reference images:
+Ordered reference images run the Ref2VA path, so the snapshot must also contain the Ref2VA
+checkpoint. Without it h3 stops with an error instead of generating.
 
 ```bash
 ./h3 \

@@ -14,7 +14,8 @@ triggers:
 Generate one mp4 from a text prompt. This is not `motion-video-agent`. Do not write an HTML scene
 and do not render frames in a browser. Do not claim a cloud API.
 
-The same binary can take a first frame, a last frame, or ordered reference images.
+The same binary can take a first frame, a last frame, or ordered reference images. Reference images
+need the Ref2VA checkpoint in the snapshot and cannot be combined with a frame anchor.
 
 ## The pin
 
