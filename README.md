@@ -25,7 +25,8 @@ harness- and model-agnostic and generalizable: `check_catalog.py` enforces it.
 ## Use it in PenguPool
 
 1. Skill library → **Marketplace** → add this repository's URL. PenguPool
-   clones it with your Git credentials (it is private) and lists the helpers.
+   clones it with your Git credentials and lists the helpers. The repository is
+   public, so every tracked file is world-readable.
 2. **Add** a helper. PenguPool clones this repository at the latest commit of
    the helper's `ref` (`main`) and registers its `agents/<group>/<name>` folder in the Skill library. A
    helper already registered from a local checkout shows as added.

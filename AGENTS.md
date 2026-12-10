@@ -94,7 +94,7 @@ The reader is an agent with no memory of this repository.
   also 50 MB unless the assignment says so.
 - Every command is runnable as written, with `<placeholder>` for what the
   assignment supplies. No "and so on" inside a command.
-- Keep the body under the 8 KiB and 500-line caps by moving tables into
+- Keep the body at most 8 KiB and 500 lines by moving tables into
   `references/`, not by deleting the rules.
 
 ## 6. Verify before you open the pull request
@@ -110,7 +110,7 @@ Run, in this order:
    voice and host names.
 5. Check cross-consistency: does any rule contradict another, the size procedure,
    the pin, or the router? Do the referenced files exist? Do the capabilities match
-   the skill folders in the same order?
+   the skill folders?
 
 If a check fails, fix it before asking for review. A reviewer should not be the
 first reader.
@@ -143,7 +143,7 @@ first reader.
 
 ## 9. Known failure modes in this repository
 
-Each of these shipped once and was caught in review. Do not repeat them.
+Each of these reached review once and was caught there. Do not repeat them.
 
 - Research diary left in the skill: opened dates, confidence, rejected models.
 - A reference file deleted because it "looked like research", taking the working
@@ -166,7 +166,7 @@ Before you open the pull request:
 - [ ] `AGENTS.md`: what it does, what it leaves to others, a task table, always-on
       rules, a never list, team rules.
 - [ ] One skill per stage; front-matter `name` equals its folder; `description` says
-      when to use it; body under 8 KiB and 500 lines.
+      when to use it; body at most 8 KiB and 500 lines.
 - [ ] A routing skill if more than one method exists; no default; no generic drafter.
 - [ ] Every `references/` file is a working rule and is linked from a skill.
 - [ ] Session or assignment supplies every value the helper needs; nothing defaulted.
