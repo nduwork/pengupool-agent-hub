@@ -1,27 +1,13 @@
-# Causal beats
+# Beat test
 
-Use this only after `story-route` names `story-but-therefore`.
+Write the beats in order. Between each pair, put one word: but, because, or therefore.
 
-## The test
+- therefore or because: the next beat is caused by this one. Keep because.
+- but: the next beat contradicts or obstructs this one.
+- and then: inside this engine, the pair fails. The beats are only a sequence.
 
-Write the beats in order. Between each pair, put one word: **but**, **because**, or **therefore**.
+The test in the writers' words: if "and then" belongs between the beats, the piece is only a sequence. What should sit between every beat is "therefore" or "but". Stone also names "because". Keep it.
 
-| Word | The next beat |
-| --- | --- |
-| therefore | Caused by this one |
-| because | Caused by this one. Keep this word. Do not reduce the test to but and therefore |
-| but | Contradicts or obstructs this one |
-| and then | Fails inside this engine. The beats are only a sequence |
+A connective word is not enough. Every scene needs its own job. In a plot comedy, the scene would work as its own sketch. In a thriller, episode outline, or causal video, the scene turns, reveals, or forces a decision.
 
-"And then" is a failure here. It is not a defect in every form. A revelation, catalog, montage,
-lyric, or comfort piece that is built on sequence is the wrong contract. Do not invent a but to
-force it through. Stop and return to `story-route`.
-
-## Each scene needs its own job
-
-A connective word is not enough.
-
-| Piece | The scene's job |
-| --- | --- |
-| Plot comedy | Would work as its own sketch. A scene with no point does not stay |
-| Thriller, episode outline, or causal video | Turns, reveals, or forces a decision. Moving someone to the next place fails, even with a therefore |
+And then is a failure here only. Do not invent a but to force a revelation, catalog, montage, lyric, or comfort piece through this test.
