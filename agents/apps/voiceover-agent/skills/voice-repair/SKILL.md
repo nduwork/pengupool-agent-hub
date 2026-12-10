@@ -36,7 +36,7 @@ Use when the take is right and the defect is in the seams, level or noise floor:
 - DC offset.
 - Mild sibilance.
 - A click that sits in room tone.
-- An over-long pause in silence.
+- An over-long pause in silence that `voice-mix` did not cap.
 - Loudness and true peak.
 - One resample.
 - An edge that has room tone to fade into.

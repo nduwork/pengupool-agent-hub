@@ -22,8 +22,8 @@ For each passage, record and verdict each of these:
 3. **First and last word survive.** The first and last word are present and not clipped at a loud
    edge.
 4. **Longest internal gap.** Measure the longest silent gap inside the passage and record it
-   against the session's maximum internal gap. A gap in silence over that maximum goes to
-   `voice-mix` to cap. A gap that forces a cut inside a word fails.
+   against the session's maximum internal gap. A gap in silence over that maximum does not change
+   the verdict; `voice-mix` caps it (its rule 5). A gap that forces a cut inside a word fails.
 5. **Measured pace.** Words per minute from the take's word count and duration; compare it with the
    brief's band. Measure, do not estimate.
 6. **Click at a join.** Listen at every join inside the take and at both edges. Record any click.
