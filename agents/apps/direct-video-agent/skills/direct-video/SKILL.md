@@ -39,14 +39,14 @@ anchor.
 6. Steps do not add detail. The published step count protects composition and motion; it adds no
    facial or fine detail beyond what the frame can hold. For detail, change resolution or framing,
    not steps or seeds.
-7. Prefer slow, steady camera wording. Fast camera wording spends the frame on displacement and
-   leaves less texture. If a shot needs speed, say it once and describe the surroundings enough to
-   carry through.
+7. Prefer slow, steady camera wording. Fast camera wording tends to spend the frame on
+   displacement and leave less texture. When a shot needs speed, prefer saying it once and giving
+   the surroundings enough description to carry through.
 8. Describe where a move ends at the same length as where it starts. A descent with eight lines of
    sky and one of ground arrives flat.
-9. When a piece is longer than one run, continue from the last frame of a clean short clip. Only
-   what is visible in that handoff frame survives, so choose the frame that carries the subject and
-   the style.
+9. When a piece is longer than one run, prefer continuing from the last frame of a clean short
+   clip. Only what is visible in that handoff frame tends to survive, so prefer a frame that
+   carries the subject and the style.
 10. A single run of 56 frames or more can diverge on some prompts. Chain 22 → 56 → the rest from
     clean last frames instead of one long run.
 11. Never write `@Image1` or `@Audio1` tags. Never write an instruction that treats an image as both
