@@ -23,12 +23,10 @@ Use `FastVideo/FastMetal-5B-QAD` (Apache-2.0, MLX). Do not vendor the weights an
 checkpoint.
 
 Do not use `Wan-AI/Wan2.1-T2V-14B`. That model is about 64.31 GiB on disk and about 230 seconds
-per DiT step on an M4 Max.
+per DiT step.
 
-The measured run for this pin is height 704, width 1280, 81 frames. The lab post measured that
-shape at a 9.34 GiB peak and 151.42 seconds end-to-end on an Apple M4 Max with 36 GB of unified
-memory. Say that. Do not write an M4 Pro seconds figure. No M4 Pro timing was published for this
-run.
+The measured run for this pin is height 704, width 1280, 81 frames. Cite the lab post for the
+published peak and end-to-end time. Do not add a chip, a memory size, or a host.
 
 Do not raise height, width, or frame count past that measured run. The generator's own defaults
 are a different shape. Pass 704, 1280, and 81 on the command line. The model card also lists 121
@@ -90,5 +88,4 @@ python3 -c 'import os,sys; n=os.path.getsize(sys.argv[1]); print(n); sys.exit(0 
 ## Report
 
 The mp4 path, its byte size, and the model id. One line that the run was text-to-video at
-704×1280, 81 frames. One line that the 151.42 second figure is the M4 Max measurement, not a
-timing from this machine unless you measured this machine and name it.
+704×1280, 81 frames. Do not add a chip, a memory size, or a host.

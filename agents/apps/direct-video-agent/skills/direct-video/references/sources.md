@@ -9,9 +9,9 @@ The card's resolution line says 704×1280 and 121 frames. The 9.34 GiB peak was 
 
 Lab post: https://haoailab.com/blogs/fastmetal/
 
-Measured on an Apple M4 Max with 36 GB of unified memory, normal three-step generation:
-`FastMetal-5B-QAD`, 704×1280, 81 frames, 151.42 seconds end-to-end, 9.34 GiB MLX peak.
-The post does not give an M4 Pro seconds figure. Do not invent one.
+Citation of that post only: normal three-step generation of `FastMetal-5B-QAD` at 704×1280,
+81 frames, 151.42 seconds end-to-end, 9.34 GiB MLX peak, on an Apple M4 Max with 36 GB of
+unified memory.
 
 The same post: "Image-to-video is a major next step." This helper does not do that step.
 
