@@ -17,6 +17,23 @@ and do not render frames in a browser. Do not claim a cloud API.
 The same binary can take a first frame, a last frame, or ordered reference images. Reference images
 need the Ref2VA checkpoint in the snapshot and cannot be combined with a frame anchor.
 
+## Rules
+
+1. One identity mechanism per run, and name it: a first frame, a first and last frame, or ordered
+   reference images. Never combine a frame anchor with reference images. FL2VA and Ref2VA are
+   separate checkpoints; reference images run on the Ref2VA one. A new clip does not remember the
+   last clip.
+2. Put the subject, the action, the camera, and the object counts in the prompt. Hold the seed
+   fixed when comparing two runs.
+3. A published take uses `--steps 50 --layers 50 --reuse 1`. A 22-frame `--steps 4` run is a
+   preview. Do not publish a preview.
+4. After the file is written, reject it if any of these fail: the subject changes mid-clip, the
+   object count is wrong, objects pass through each other or float, liquid moves the wrong way,
+   wheels slip, a vehicle faces backwards. Do not ask the model to fix those with adjectives.
+   Re-roll or stop.
+
+Never combine `--token-reduction` with `--layers 40` and `--reuse 3`.
+
 ## The pin
 
 Engine: https://github.com/antirez/h3.c (MIT). Weights: a MiniMax-H3 Hugging Face snapshot in a

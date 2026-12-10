@@ -22,6 +22,24 @@ make -j8
 
 Do not pass `--show`. Do not raise frames or steps past what the assignment asks. The 22-frame command is the short documented run, not a claim that every job is 22 frames.
 
+That short run is a preview. A published take uses the reference schedule:
+
+```bash
+./h3 \
+  -d <model> \
+  -p "<subject, action, camera, object counts>" \
+  --width 512 --height 512 \
+  --frames 22 --steps 50 --layers 50 --reuse 1 \
+  --seed <n> \
+  -o <out>
+```
+
+Hold `--seed` fixed when comparing two runs.
+
+One identity mechanism per run: a first frame, a first and last frame, or ordered reference images.
+FL2VA and Ref2VA are separate checkpoints, a frame anchor cannot be mixed with reference images, and
+a new clip does not remember the previous one.
+
 A first frame:
 
 ```bash
@@ -62,7 +80,11 @@ checkpoint. Without it h3 stops with an error instead of generating.
   -o <out>
 ```
 
-Do not claim a cloud API.
+Do not claim a cloud API. Never combine `--token-reduction` with `--layers 40` and `--reuse 3`.
+
+Reject the take if the subject changes mid-clip, the object count is wrong, objects pass through each
+other or float, liquid moves the wrong way, wheels slip, or a vehicle faces backwards. Do not try to
+fix those with adjectives in the prompt. Re-roll or stop.
 
 After the file is written, its size must be under 50 * 1024 * 1024 bytes. If it is not, re-encode once. If it is still over, delete it and stop. An over-limit file must not remain.
 
