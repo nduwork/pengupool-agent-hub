@@ -371,6 +371,21 @@
         "ref": "main"
       },
       "strict": false
+    },
+    {
+      "name": "direct-video-agent",
+      "description": "Generates an mp4 with h3.c from a local MiniMax-H3 snapshot. It is not the HTML motion renderer. Put it on a team that needs an mp4 from a prompt.",
+      "category": "apps",
+      "keywords": [
+        "direct-video"
+      ],
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nduwork/pengupool-agent-hub.git",
+        "path": "agents/apps/direct-video-agent",
+        "ref": "main"
+      },
+      "strict": false
     }
   ]
 }
