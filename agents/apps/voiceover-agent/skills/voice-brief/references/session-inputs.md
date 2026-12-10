@@ -19,6 +19,7 @@ previous episode or the agent's own taste. If a field is missing, ask once and w
 | Pace band | The words-per-minute band the finished takes must land in |
 | Engine input cap | The longest passage the engine accepts, in words or characters |
 | Passage granularity | The longest passage, and any scene boundaries to respect |
+| Maximum internal gap | The longest silence a finished passage may contain |
 | Paths | Where takes, mix, timeline and report go |
 | Disclosure | The disclosure string to record with the finished mix |
 

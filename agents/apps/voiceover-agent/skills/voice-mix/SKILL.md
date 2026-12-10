@@ -11,7 +11,8 @@ triggers:
 # Voice mix
 
 Mix only from takes that PASS, or that were repaired and re-checked. Read the session inputs
-first: loudness target, true-peak ceiling, sample rate, channels, output format and paths.
+first: loudness target, true-peak ceiling, maximum internal gap, sample rate, channels, output
+format and paths.
 
 ## Join
 
