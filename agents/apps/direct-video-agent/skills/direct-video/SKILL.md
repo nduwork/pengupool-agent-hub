@@ -1,58 +1,31 @@
 ---
 name: direct-video
-description: Generates one mp4 from a text prompt with the pinned local model FastVideo/FastMetal-5B-QAD. Text-to-video only. Use when the assignment asks for a generated video file, not an HTML motion render. It checks the file is under 50 MiB before reporting it.
+description: Generates one mp4 with h3.c from a local MiniMax-H3 snapshot. Use when the assignment asks for a generated video file, not an HTML motion render. It checks the file is under 50 MiB before reporting it.
 triggers:
   - generate a video
   - text to video
   - local video model
-  - fastmetal
+  - h3.c
   - mp4 from a prompt
 ---
 
 # Direct video
 
 Generate one mp4 from a text prompt. This is not `motion-video-agent`. Do not write an HTML scene
-and do not render frames in a browser.
+and do not render frames in a browser. Do not claim a cloud API.
 
-Text-to-video only. Do not claim image-to-video. Do not pass an image.
+The same binary can take a first frame, a last frame, or ordered reference images.
 
 ## The pin
 
-Use `FastVideo/FastMetal-5B-QAD` (Apache-2.0, MLX). Do not substitute another checkpoint.
-Do not vendor the weights and do not commit a checkpoint.
-
-Height 704, width 1280, 81 frames. Pass those on the command line. Do not raise height, width,
-or frame count. The generator's own defaults are a different shape.
+Engine: https://github.com/antirez/h3.c (MIT). Weights: a MiniMax-H3 Hugging Face snapshot in a
+directory the assignment names, outside any git tree. Do not vendor the weights. Do not commit
+the clone. Do not use FastMetal.
 
 Run the commands in `references/run.md`.
 
-## Install
-
-Do this in a scratch directory the assignment names, outside any git tree. `<cache>` is that
-directory. Do not use a home path.
-
-```bash
-git clone https://github.com/FastVideo/FastVideo.git
-cd FastVideo
-uv pip install -e '.[mlx]'
-hf download FastVideo/FastMetal-5B-QAD --local-dir <cache>
-```
-
-## Generate
-
-From the FastVideo clone, with `<out>` an mp4 path outside any git tree:
-
-```bash
-python examples/inference/basic/mlx_wan22_generate.py \
-  --mlx-checkpoint <cache> \
-  --text-encoder-root <cache> \
-  --vae-root <cache>/vae \
-  --height 704 --width 1280 --num-frames 81 \
-  --output-path <out> \
-  --prompt "<the assignment prompt>"
-```
-
-Do not add a flag that raises height, width, or the frame count.
+Do not pass `--show`. Do not raise frames or steps past what the assignment asks. The 22-frame
+command in that file is the short documented run, not a claim that every job is 22 frames.
 
 ## Size
 
@@ -79,5 +52,5 @@ python3 -c 'import os,sys; n=os.path.getsize(sys.argv[1]); print(n); sys.exit(0 
 
 ## Report
 
-The mp4 path, its byte size, and the model id. One line that the run was text-to-video at
-704×1280, 81 frames. Do not add a chip, a memory size, or a host.
+The mp4 path and its byte size. One line that the run used h3.c and a local MiniMax-H3 snapshot.
+Do not add a chip, a memory size, or a host.

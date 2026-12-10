@@ -59,7 +59,7 @@ group, change its `group` and move its folder in the same PR.
 | | `motion-video-agent` | Makes motion videos as deterministic code: brief, stills review, frame-exact render, sound, QA |
 | | `logo-design-agent` | Designs logos and brand marks from brief to tested SVG and delivery kit |
 | | `story-agent` | Routes one story to a single engine and drafts only there: causal beats, perspective shift, promise and payoff, fortune curve, or a short attention video |
-| | `direct-video-agent` | Generates a video file from a pinned local model. It is not the HTML motion renderer |
+| | `direct-video-agent` | Generates an mp4 with h3.c from a local MiniMax-H3 snapshot. It is not the HTML motion renderer |
 | Research and data (`research`) | `research-agent` | Answers engineering research questions with sourced findings |
 | | `data-analysis-agent` | Explores data, writes SQL, validates quality, runs statistics; aggregates only |
 | | `bioinfo-agent` | Nextflow pipelines, single-cell QC and scvi-tools modelling, question scoping |
