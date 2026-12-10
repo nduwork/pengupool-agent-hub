@@ -274,6 +274,22 @@
       "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
       "path": "agents/operations/worktree-cleanup-agent",
       "ref": "main"
+    },
+    {
+      "name": "story-agent",
+      "description": "Routes one story request to a single engine and drafts only inside it: causal beats, a perspective shift, promise and payoff, a fortune curve, or a short attention video. It refuses a default engine, will not blend methods, and has no generic drafting skill. Put it on a team that is writing a story, an episode, a play, or a short brand video.",
+      "group": "apps",
+      "capabilities": [
+        "story-route",
+        "story-but-therefore",
+        "story-kishotenketsu",
+        "story-plant-payoff",
+        "story-fortune-shape",
+        "story-attention-video"
+      ],
+      "repo": "https://github.com/nduwork/pengupool-agent-hub.git",
+      "path": "agents/apps/story-agent",
+      "ref": "main"
     }
   ]
 }
