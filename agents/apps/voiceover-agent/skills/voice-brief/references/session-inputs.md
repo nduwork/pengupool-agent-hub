@@ -5,7 +5,7 @@ previous episode or the agent's own taste. If a field is missing, ask once and w
 
 | Field | What to ask for |
 | --- | --- |
-| Engine | Which engine, and how the session calls it: an API, a CLI, or a local server |
+| Engine | Which engine, and how the session calls it: an API, a CLI, or a local server. For an Ollama speech model also its host URL |
 | Model id | The model id, only if the engine requires one |
 | Voice id | The voice to use |
 | Brief text | The brief text, or the direction the brief must follow |
