@@ -21,7 +21,8 @@ for a novel, a play, a lyric, a comfort story, or any piece that must not withho
 If that is the contract, stop and return to `story-route`.
 
 The five steps below are the whole engine. Do not flatten them into the other skills, and do not
-import those skills to "complete" a step.
+import those skills to "complete" a step. The steps and the frame cut are in
+`references/post.md`.
 
 ## Five steps
 

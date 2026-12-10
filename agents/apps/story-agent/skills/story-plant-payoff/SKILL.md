@@ -16,6 +16,8 @@ Draft only if the route block names `story-plant-payoff` and lists the other fou
 Forbidden. If the block is missing or names another engine, stop and read
 `skills/story-route/SKILL.md`. Do not change the route. Do not read the other four skills.
 
+The promise rule is in `references/letter.md`.
+
 ## The rule
 
 Do not put a loaded rifle on the stage if no one means to fire it. Do not make promises.

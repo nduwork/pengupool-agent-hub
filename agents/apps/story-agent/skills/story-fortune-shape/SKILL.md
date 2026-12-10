@@ -17,6 +17,7 @@ Forbidden. If the block is missing or names another engine, stop and read
 `skills/story-route/SKILL.md`. Do not change the route. Do not read the other four skills.
 
 The curve is the fortune of the subject from beginning to end. It is not the plot.
+The shape names are in `references/shapes.md`.
 
 ## Name one shape, or refuse
 

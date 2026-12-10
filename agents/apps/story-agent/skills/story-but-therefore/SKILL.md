@@ -16,6 +16,8 @@ Draft only if the route block names `story-but-therefore` and lists the other fo
 Forbidden. If the block is missing or names another engine, stop and read
 `skills/story-route/SKILL.md`. Do not change the route. Do not read the other four skills.
 
+The test and the scene job are in `references/seminar.md`.
+
 ## The test
 
 Write the beats in order. Between each pair, put one word: **but**, **because**, or **therefore**.
