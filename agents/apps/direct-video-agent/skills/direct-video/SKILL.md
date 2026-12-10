@@ -1,6 +1,6 @@
 ---
 name: direct-video
-description: Generates one mp4 with h3.c from a local MiniMax-H3 snapshot. Use when the assignment asks for a generated video file, not an HTML motion render. It checks the file is under 50 MiB before reporting it.
+description: Generates one mp4 with h3.c from a local MiniMax-H3 snapshot. Use when the assignment asks for a generated video file, not an HTML motion render.
 triggers:
   - generate a video
   - text to video
@@ -48,25 +48,24 @@ command in that file is the short documented run, not a claim that every job is 
 
 ## Size
 
-The limit is 50 MiB (`50 * 1024 * 1024` bytes, 52428800). Check the file you will hand back. Do not
-rely on a downstream check.
+The limit is 50 MiB. Check `<out>` before reporting `<out>`. Do not rely on a downstream check.
 
 ```bash
 python3 -c 'import os,sys; n=os.path.getsize(sys.argv[1]); print(n); sys.exit(0 if n < 50*1024*1024 else 2)' <out>
 ```
 
-If that exits 0, `<out>` may stay.
+If the `<out>` check exits 0, `<out>` may stay.
 
-If that exits 2, re-encode `<out>` once to `<out>.fit.mp4`, then check the temp:
+If the `<out>` check exits 2, re-encode `<out>` once to `<out>.fit.mp4`, then check `<out>.fit.mp4`:
 
 ```bash
 ffmpeg -y -i <out> -c:v libx264 -crf 28 -preset veryfast -c:a copy <out>.fit.mp4
 python3 -c 'import os,sys; n=os.path.getsize(sys.argv[1]); print(n); sys.exit(0 if n < 50*1024*1024 else 2)' <out>.fit.mp4
 ```
 
-- Temp exits 0: move `<out>.fit.mp4` onto `<out>`.
-- Temp exits 2, or ffmpeg fails: delete `<out>` and delete `<out>.fit.mp4`. Stop. Report the
-  failure. An over-limit file must not remain where a later step can pick it up.
+- When the `<out>.fit.mp4` check exits 0, move `<out>.fit.mp4` onto `<out>`.
+- When the `<out>.fit.mp4` check exits 2, or ffmpeg fails, delete `<out>` and delete `<out>.fit.mp4`.
+  Stop. Report the failure. An over-limit file must not remain where a later step can pick that file up.
 
 ## Report
 
