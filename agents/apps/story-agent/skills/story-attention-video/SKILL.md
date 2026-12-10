@@ -21,7 +21,8 @@ for a novel, a play, a lyric, a comfort story, or any piece that must not withho
 If that is the contract, stop and return to `story-route`.
 
 The five steps below are the whole engine. Do not flatten them into the other skills, and do not
-import those skills to "complete" a step. Source notes are in `references/post.md`.
+import those skills to "complete" a step. The steps and the frame cut are in
+`references/post.md`.
 
 ## Five steps
 
@@ -37,16 +38,11 @@ import those skills to "complete" a step. Source notes are in `references/post.m
    product's features.
 4. **Finish.** A frame that gives no new information is cut. A detail that never pays off is cut.
    A beat that does not connect to the next is rewritten. This finish step stays inside this
-   skill. It is not the seminar beat test and not the 1889 letter. Do not open those skills to
-   perform it. Do not apply this frame cut outside this video.
+   skill. Do not open the other skills to perform it. Do not apply this frame cut outside this
+   video.
 5. **Send.** The piece can be retold in one sentence. The person who shares it has a reason they
    look good to a friend. You are not trying to impress the viewer. You are giving the viewer's
    friend something the sharer is glad to have said.
-
-## Do not promote the citations to laws
-
-The post names several studies. They were not re-opened. The post itself treats one of them as a
-tendency, not a law. Keep that limit on all of them. Do not cite a study as proof.
 
 ## Draft
 
@@ -60,5 +56,4 @@ tendency, not a law. Keep that limit on all of them. Do not cite a study as proo
 ## Report
 
 The route block, unchanged. The nine lines. The script. The frames the frame pass cut. One line
-that the named studies were not treated as laws. One line that this frame cut was not applied
-outside this video.
+that this frame cut was not applied outside this video.

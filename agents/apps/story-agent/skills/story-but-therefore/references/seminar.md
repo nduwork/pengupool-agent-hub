@@ -1,26 +1,13 @@
-# Seminar test
+# Beat test
 
-Source: Speakola, "Trey Parker and Matt Stone: 'This happened, and then this happened, and then
-this happens -- that's not a movie, that's not a story', NYU writing seminar - 2014",
-https://speakola.com/arts/matt-stone-trey-parker-nyu-writing-class-2014
-(page event date 6 March 2014, NYU). Opened 2026-12-09. The recording was not playable that day,
-so teach this transcript, not a summary of the video. Confidence is medium.
+Write the beats in order. Between each pair, put one word: but, because, or therefore.
 
-Trey Parker: "Each individual scene has to work as a funny sketch. You don't want one scene
-that's just like, what was the point of that scene?"
+- therefore or because: the next beat is caused by this one. Keep because.
+- but: the next beat contradicts or obstructs this one.
+- and then: inside this engine, the pair fails. The beats are only a sequence.
 
-Parker: "if the words 'and then' belong between those beats, you're fucked. Basically. You've got
-something pretty boring. What should happen between every beat that you've written down, is either
-the word 'therefore' or 'but'."
+The test in the writers' words: if "and then" belongs between the beats, the piece is only a sequence. What should sit between every beat is "therefore" or "but". Stone also names "because". Keep it.
 
-Parker: "this happens, and therefore this happens. But this happens, therefore this happens."
-"Literally we'll sometimes write it out to make sure we're doing it."
+A connective word is not enough. Every scene needs its own job. In a plot comedy, the scene would work as its own sketch. In a thriller, episode outline, or causal video, the scene turns, reveals, or forces a decision.
 
-Matt Stone: "this happened, and then this happened, and then this happens -- that's not a movie.
-That's not a story. Like Trey says it's those two, 'but' 'because', 'therefore' that gives you the
-causation between each beat, and that's a story."
-
-Parker names therefore and but. Stone also names because. Keep because.
-
-The seminar is about South Park scene-beats and about movies that are only a sequence. It does not
-say every story type fails without these words.
+And then is a failure here only. Do not invent a but to force a revelation, catalog, montage, lyric, or comfort piece through this test.
