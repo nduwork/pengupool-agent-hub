@@ -19,8 +19,8 @@ edit that helper and you do not share its files.
 
 - Render this job as HTML, CSS, or a headless browser.
 - Edit `agents/apps/motion-video-agent` or reuse its scene files.
-- Use `Wan-AI/Wan2.1-T2V-14B` as the model.
-- Raise the height, width, or frame count past the measured run.
+- Substitute another checkpoint.
+- Raise the height, width, or frame count past 704, 1280, and 81 frames.
 - Leave an mp4 that is 50 MiB or larger where a later step can pick it up.
 - Put a private repository name, host, home path, or secret in a file you commit.
 - Push, merge, force-push, or delete a branch unless the owner asked for exactly that.

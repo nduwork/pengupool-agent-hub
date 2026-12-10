@@ -14,25 +14,15 @@ triggers:
 Generate one mp4 from a text prompt. This is not `motion-video-agent`. Do not write an HTML scene
 and do not render frames in a browser.
 
-Text-to-video only. Do not claim image-to-video. The lab post says image-to-video is a later step.
-Do not pass an image.
+Text-to-video only. Do not claim image-to-video. Do not pass an image.
 
 ## The pin
 
-Use `FastVideo/FastMetal-5B-QAD` (Apache-2.0, MLX). Do not vendor the weights and do not commit a
-checkpoint.
+Use `FastVideo/FastMetal-5B-QAD` (Apache-2.0, MLX). Do not substitute another checkpoint.
+Do not vendor the weights and do not commit a checkpoint.
 
-Do not use `Wan-AI/Wan2.1-T2V-14B`. That model is about 64.31 GiB on disk and about 230 seconds
-per DiT step.
-
-The measured run for this pin is height 704, width 1280, 81 frames. Cite the lab post for the
-published peak and end-to-end time. Do not add a chip, a memory size, or a host.
-
-Do not raise height, width, or frame count past that measured run. The generator's own defaults
-are a different shape. Pass 704, 1280, and 81 on the command line. The model card also lists 121
-frames; that count was not the 9.34 GiB measurement, so do not use it.
-
-Numbers and links are in `references/sources.md`.
+Height 704, width 1280, 81 frames. Pass those on the command line. Do not raise height, width,
+or frame count. The generator's own defaults are a different shape.
 
 ## Install
 
