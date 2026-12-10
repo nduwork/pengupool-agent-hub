@@ -154,6 +154,8 @@ folder and lists its skills, and the agent reads them from there.
 
 ## Propose a helper or a change
 
+Read [AGENTS.md](AGENTS.md) first: it is the judgement this checker cannot make.
+
 Changes reach `main` through pull requests: propose, then a maintainer reviews
 and merges. Open a PR that changes `agents/<group>/<name>/` (for a new helper, add
 the folder and its entry in both catalog files, with no `sha`). Once it is
