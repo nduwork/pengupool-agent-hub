@@ -40,41 +40,44 @@ One identity mechanism per run: a first frame, a first and last frame, or ordere
 FL2VA and Ref2VA are separate checkpoints, a frame anchor cannot be mixed with reference images, and
 a new clip does not remember the previous one.
 
-A first frame:
+A published identity run uses the same `--steps 50 --layers 50 --reuse 1` schedule. Do not publish the `--steps 4` preview.
+
+Published, first frame:
 
 ```bash
 ./h3 \
   -d <model> \
   -p "<the assignment prompt>" \
   --width 512 --height 512 \
-  --frames 22 --steps 4 --layers 50 --reuse 1 \
+  --frames 22 --steps 50 --layers 50 --reuse 1 \
+  --seed <n> \
   --first-frame <first> \
   -o <out>
 ```
 
-A last frame:
+Published, first and last frame. Do not pass a last frame without a first frame, and do not combine either anchor with a reference image.
 
 ```bash
 ./h3 \
   -d <model> \
   -p "<the assignment prompt>" \
   --width 512 --height 512 \
-  --frames 22 --steps 4 --layers 50 --reuse 1 \
+  --frames 22 --steps 50 --layers 50 --reuse 1 \
+  --seed <n> \
+  --first-frame <first> \
   --last-frame <last> \
   -o <out>
 ```
 
-Both anchors may be passed together. Do not combine either anchor with a reference image.
-
-Ordered reference images run the Ref2VA path, so the snapshot must also contain the Ref2VA
-checkpoint. Without it h3 stops with an error instead of generating.
+Published, ordered reference images. They run the Ref2VA path, so the snapshot must also contain the Ref2VA checkpoint. Without it h3 stops with an error instead of generating.
 
 ```bash
 ./h3 \
   -d <model> \
   -p "<the assignment prompt>" \
   --width 512 --height 512 \
-  --frames 22 --steps 4 --layers 50 --reuse 1 \
+  --frames 22 --steps 50 --layers 50 --reuse 1 \
+  --seed <n> \
   --ref-image <image-1> \
   --ref-image <image-2> \
   -o <out>
