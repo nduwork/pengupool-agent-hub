@@ -24,7 +24,7 @@ Do not vendor the weights and do not commit a checkpoint.
 Height 704, width 1280, 81 frames. Pass those on the command line. Do not raise height, width,
 or frame count. The generator's own defaults are a different shape.
 
-The install, generate, and size commands are in `references/sources.md`.
+Run the commands in `references/run.md`.
 
 ## Install
 
