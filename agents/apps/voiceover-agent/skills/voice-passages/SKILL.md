@@ -40,6 +40,11 @@ Send one synthesis request for each passage, with the same brief, voice and outp
 time. Do not batch passages into one request, and do not shorten a passage to fit a cap by cutting
 words; ask the session how to split it instead.
 
+## Engine option
+
+When the session names an Ollama speech model, follow `references/ollama-phonon.md` for the check and the
+request. Any other engine the session names is used as the session says. The helper has no default engine.
+
 ## Must not
 
 - Splice an old take into a fresh read.
