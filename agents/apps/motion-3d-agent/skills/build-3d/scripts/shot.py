@@ -482,8 +482,8 @@ class Shot(Stage):
             named = [p for _, ps, _ in self.steps[n - 1:until - 1] for p in ps]  # what these steps point at must be in the picture too
             self.views.append((n, self.subjects if set(parts) >= set(self.subjects) else list(dict.fromkeys([*parts, *named])), self.step(n)[0], self.there(n)))
             for w in beside + over:
-                if w["step"] == n:
-                    w["f0"] = max(w["f0"], self.there(n) - 8)
+                if w["step"] == n:  # words over a thing go along with it: room for them is made only where the camera stops
+                    w["f0"] = max(w["f0"], self.there(n) - (0 if w["above"] else 8))
         ends = [v[2] for v in self.views[1:]] + [self.last + 1]
         looks = [[f for f in every if there <= f < end] + sorted(set(np.linspace(there, end - 1, 16 if len(ends) > 1 else 2).astype(int).tolist())) for (*_, there), end in zip(self.views, ends)]
 

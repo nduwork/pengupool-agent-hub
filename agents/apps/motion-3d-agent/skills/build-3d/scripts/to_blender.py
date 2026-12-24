@@ -155,8 +155,9 @@ def build(st):
             gone = gone > 0.995  # wholly clear parts still leave black marks, so take them out of the render
             for i in range(n):
                 if i == 0 or gone[i] != gone[i - 1]:
-                    o.hide_render = bool(gone[i])
-                    o.keyframe_insert("hide_render", frame=int(st.frames[i]))
+                    for own in [o, *(o.children_recursive if st.nodes[name].role == "eye" else ())]:  # an eye is made of several objects
+                        own.hide_render = bool(gone[i])
+                        own.keyframe_insert("hide_render", frame=int(st.frames[i]))
             for own in o.children:
                 if own.get("outline"):
                     raise RuntimeError(f"{name!r}: the ink outline cannot fade; use the round look, or line=0")
@@ -170,6 +171,8 @@ def prove(st, scene, objs):
         dg = bpy.context.evaluated_depsgraph_get()
         for name, o in objs.items():
             if st.nodes[name].role == "eye":
+                if any(x.hide_render != (st.value(name, "fade", i) > 0.995) for x in o.children_recursive):
+                    raise RuntimeError(f"{name!r} does not come and go with its owner at frame {st.frames[i]}")
                 continue
             gap = np.abs(np.array(o.evaluated_get(dg).matrix_world) - st.world(name, i)).max()
             for k in st.nodes[name].keys:
@@ -192,4 +195,5 @@ def main():
     print(f"to_blender: {len(objs)} parts, {len(st.frames)} frames, same as checked -> {a.out}")
 
 
-main()
+if __name__ == "__main__":
+    main()

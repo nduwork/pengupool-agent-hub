@@ -125,7 +125,7 @@ FAULTS = [
     (16, r"one or three faces", "The surface has a hole, or a face too many.",
      "scene.py: build {what} with S.skin, S.lathe, S.tube, S.block, S.ball, S.prism or S.strip: they are always closed. For S.lathe the radius is 0 at both ends. For S.skin the box lo..hi is larger than the shape."),
     (16, r"inside out|opposite ways", "Faces of the surface point the wrong way.",
-     "scene.py: list the outline of S.prism counter-clockwise and the profile of S.lathe from bottom to top. Do not write faces by hand."),
+     "scene.py: list the profile of S.lathe from bottom to top. Do not write faces by hand."),
     (16, r"crushed", "Some faces have no area.", "scene.py: remove repeated points from the outline or path of {what}."),
     (16, r"scale of zero", "A scale of 0 or below turns it inside out.",
      'scene.py: keep sx, sy, sz of {what} at 0.02 or more, and hide it with X.appear(st, "{what}", f0, f1).'),
@@ -240,6 +240,8 @@ BY_HAND = r"X\.label|X\.arrow|X\.zoom|st\.fit|st\.camera|checks\.json"  # what n
 ERRORS = [
     (r"skin: the shape sticks out", "The box lo..hi of S.skin is smaller than the shape.", "Make lo smaller and hi larger by 0.1 on every side."),
     (r"skin: nothing inside", "S.skin found no surface.", "Put the box lo..hi around the shape, or use a cell a tenth as large as its thinnest part."),
+    (r"^X\.wire", "A wire needs a path.", "scene.py: give X.wire(st, name, parent, points, radius) at least two points, such as [(0, 0, 0), (0, 0, 2)]."),
+    (r"^prism: the outline crosses", "The corners of a flat plate are not in order.", "scene.py: list the corners of S.prism once, in order round the edge, and do not go back over a line."),
     (r"tube: the arrow head", "The path is shorter than its arrow head.", "Use a longer path or a smaller radius."),
     (r"patch: shape", "The patch reaches past the edge of the body.", "Make its oval smaller, or move its centre away from the edge."),
     (r"patch: cannot clear", "The patch cannot lie on the surface without cutting into it.", "Make the patch smaller, or give a larger lift, such as lift=0.02."),

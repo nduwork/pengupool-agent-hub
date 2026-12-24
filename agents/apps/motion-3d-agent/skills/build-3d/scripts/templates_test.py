@@ -19,6 +19,7 @@ import audit  # noqa: E402
 import make_checks  # noqa: E402
 import shapes  # noqa: E402
 import sheet  # noqa: E402
+import to_blender  # noqa: E402
 import explain as X  # noqa: E402
 import parts  # noqa: E402
 import templates as T  # noqa: E402
@@ -112,6 +113,23 @@ def arrivals(folder, source, rows):
     found = run(path, make_checks.make(load(path)))[0]
     assert not any(x[0] == "FAIL" for x in found), found
     print("ok  sizes: each comes with its line, the small one first and large; parts without a parent go under their thing")
+    fan = lambda up: ('[("House", P.house), ("Tower", lambda st, n: [st.part("Mast", S.block((10, 10, 100)), "#F5F3EC", n, (0, 10, 50)), st.part("Hub", S.lathe([(0, -9), (9, -9), (9, 9), (0, 9)], axis="Y"), "#F2B233", n, (0, 0, 95)), '  # noqa: E731
+                      f'st.part("Blade", S.prism([(-6, 0), (6, 0), (5, 40), (-5, 40)], 2), "#E8483F", n, (0, -4, 95 + 9 + {up}))])]')
+    for up in (-3, 1):  # sunk in, or a gap that shrinks to nothing while the tower is still small
+        path = shot(folder, *two('[("", "House"), ("", "Tower")]', 7, fan(up)), 4)
+        assert (up > 0) == any(x[1] == "17 one piece" and "Blade" in str(x) for x in run(path, make_checks.make(load(path)))[0]), up
+    print("ok  sizes: a gap in a thing that comes up is found when it stands there full-grown")
+    text, _ = two('[("First the ordinary front door", "Door"), ("Then the reticulated giraffe", "Giraffe"), ("At last the elephant", "Elephant")]', 7,
+                  '[("Door", P.door), ("Giraffe", P.animal), ("Elephant", P.animal)]')
+    rows = [{**base, "claim": "test", "part": p, "number": n, "words": w} for p, n, w in (("Door", 2, "Ordinary front door"), ("Giraffe", 5.5, "Reticulated giraffe"), ("Elephant", 3.3, "African bush elephant"))]
+    rows += [{**base, "claim": "test", "words": w} for w in ("First the ordinary front door", "Then the reticulated giraffe", "At last the elephant")]
+    path = shot(folder, text, [{k: v for k, v in r.items() if "part" in r or k not in ("measure", "unit")} for r in rows], 3.5)
+    st = load(path)
+    found = run(path, make_checks.make(st))[0]
+    assert not any(x[0] == "FAIL" for x in found), found
+    print("ok  sizes: long words stay clear of the caption when the camera arrives")
+    to_blender.prove(st, *to_blender.build(st))
+    print("ok  sizes: no eyes in the air before their animal comes")
     refused("sizes: a small thing that comes last is a dot", folder, *two('[("", "Tower"), ("", "House")]', 7), "pixels", "before the larger things")
     refused("sizes: under 3% of the largest", folder, *two('[("", "House"), ("", "Tower")]', 4), "a second shot")
 
@@ -141,6 +159,7 @@ def helpers():
     off = max(np.linalg.norm(line - st.world(n, i)[:3, 3], axis=1).min() for n in beads for i in range(20, 96, 5))
     assert off < 0.05, f"a bead stands {off:.3f} beside its wire"
     assert sum(st.value(n, "sx", 95) > 0.9 for n in beads) > len(beads) / 2, "the beads run dry at the end"
+    assert np.allclose(shapes.bend([(0, 0, 0), (0, 0, 0), (0, 0, 2), (0, 0, 2)], 0.3), [(0, 0, 0), (0, 0, 2)])  # a point given twice
     print("ok  parts: beads stay on their wire, through its bends, to the end of the shot")
     X.wind(st, "Wind", None, (0, 0, 2), (0, 1, 0), 4, 4, 3)
     at = np.array([st.path(f"Wind.{k}") for k in range(1, 8)])

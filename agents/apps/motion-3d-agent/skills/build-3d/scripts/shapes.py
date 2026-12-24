@@ -496,6 +496,7 @@ def recolour(m, pattern):
 def bend(points, radius):
     """The same path with its corners rounded off: for a wire or a pipe that turns. radius: of the bends, less where a stretch is short."""
     p = np.array(points, float)
+    p = p[np.append(True, np.linalg.norm(np.diff(p, axis=0), axis=1) > 1e-9)]  # a point given twice is one corner
     out = [p[0]]
     for a, b, c in zip(p, p[1:], p[2:]):
         u, w = a - b, c - b
@@ -510,7 +511,7 @@ def bend(points, radius):
         s, e = b + u * cut - middle, b + w * cut - middle
         far, turn = np.linalg.norm(s), TAU / 2 - 2 * half
         out += [middle + (s * np.sin((1 - t) * turn) + e * np.sin(t * turn)) / np.sin(turn) for t in np.linspace(0, 1, max(4, int(turn / 0.15)))] if far > 1e-9 and np.sin(turn) > 1e-3 else [b]
-    return np.array([*out, p[-1]])
+    return np.array([*out, *p[1:][-1:]])
 
 
 def curve(points, count=16):

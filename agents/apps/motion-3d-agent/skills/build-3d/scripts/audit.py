@@ -226,8 +226,9 @@ def judge(st, checks):
         for f in sorted({frames[round(k * (len(frames) - 1) / 8)] for k in range(9)}):
             i = f - st.first
             root = np.linalg.inv(st.world(name, i))
-            now = np.array([[*(root @ st.world(k, i)).ravel(), st.value(k, "fade", i)] for k in st.family(name)])
-            if was is None or np.abs(now - was).max() > 1e-6:  # nothing moved within it: same answer as before
+            large = np.linalg.norm(st.world(name, i)[:3, 0])  # a gap in a thing that is still growing is too small to be seen
+            now = np.array([[*(root @ st.world(k, i)).ravel(), st.value(k, "fade", i), large] for k in st.family(name)])
+            if was is None or np.abs(now - was).max() > 1e-6:  # nothing moved or grew: same answer as before
                 found, was = loose_parts(name, i, e.get("free", ())), now
             for o, level in sorted(found.items()):
                 bad("17 one piece", f"{o} of {name}", i, "does not touch the rest", level)

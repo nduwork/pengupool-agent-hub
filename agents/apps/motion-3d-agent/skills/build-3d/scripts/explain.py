@@ -88,7 +88,7 @@ def flow(st, name, points, count, seconds, size, paint, f0=None, f1=None, parent
 def wire(st, name, parent, points, radius, seconds=2.0, f0=None, colour="#2B2B33", beads="#FFD21F", bend=6.0, f1=None):
     """A wire or a pipe with round bends and, from f0 on, beads that run along it: electricity, water, blood. Both follow one path.
     points: its corners. seconds: time for one bead to run all of it. bend: the radius of its corners, in radii of the wire. beads=None: the wire alone."""
-    if len(points) < 2:
+    if len({tuple(map(float, p)) for p in points}) < 2:
         raise ValueError(f"X.wire: {name!r} needs at least two points")
     p = shapes.bend(points, bend * radius)
     st.part(name, shapes.tube(p, radius, 12), colour, parent)
