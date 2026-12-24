@@ -41,6 +41,23 @@ face -Y; vehicles and animals travel along their own +X. Angles are radians, in 
 `keep_volume`, `drive` and `along` (a path), `roll` (wheels), `gait` (steps that cannot slide), `flap`,
 `mouth` (loudness of a voice file).
 
+## `characters.py`: a presenter
+
+`blob(st, name, at, turn, voice=, gaze=)` stands, blinks, sways and talks; `wave(st, name, side, curve)`
+raises an arm; `face(...)` puts the same talking face on any body. Speaking moves only the mouth.
+
+## `places.py`: where it happens
+
+`outdoors`, `indoors`, `space`, `underwater` set the floor, the background and its colours. Things to put in them:
+`cloud`, `tree` (`kind="round"` or `"pine"`), `bush`, `rock`, `table`, `stand`.
+
+## `voice_draft.py`: a placeholder voice
+
+Turns `lines.json` into `voice.wav` and `voice.json`: the shot's length, the frame of every *starred* word
+and the mouth curve. Read all three in `scene.py`, never type them. It uses the system voices of macOS, whose
+licence covers personal, non-commercial use only: a published video needs the real voice, put through
+the same `voice_draft.write`.
+
 ## `explain.py`: showing an idea
 
 `layers`, `explode`, `flow`, `arrow`, `appear`, `focus`, `to_scale`, `zoom`, `label`. Use them through the

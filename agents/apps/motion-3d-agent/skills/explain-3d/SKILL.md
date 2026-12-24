@@ -26,6 +26,7 @@ The thing being explained must be right. A presenter beside it may be as cartoon
    worked example and change it:
    - `examples/lock-cutaway/`: a mechanism, cut open, in three captioned steps
    - `examples/water-cycle/`: a process that ends where it began
+   - `examples/earth-presenter/`: a character talks beside the thing, and each label arrives with its word
 6. **Pace it.** Show the whole before the part. Move one thing at a time, hold still at each step,
    and give a label the time its words need. Pause the camera while something small and important moves.
 7. **Point.** Dim everything but the subject, or point with a label. Never leave the viewer to find it.

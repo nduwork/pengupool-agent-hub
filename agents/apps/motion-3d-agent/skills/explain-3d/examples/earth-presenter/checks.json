@@ -1,0 +1,33 @@
+{
+  "frames": [1, 563],
+  "tolerance": {"metres": 0.003, "degrees": 1.0},
+  "support": [{"object": "Pip", "on": "feet"}, {"object": "Earth", "on": 0.0}],
+  "wheels": [],
+  "vehicles": [],
+  "falling": [],
+  "liquid": [],
+  "talking": ["Pip.mouth#open"],
+  "attached": [{"part": "Pip.mouth", "carrier": "Pip.body"}, {"part": "Pip.cap", "carrier": "Pip.body"}, {"part": "Pip.pom", "carrier": "Pip.body"}, {"part": "Pip.brow.L", "carrier": "Pip.body"}],
+  "solids": ["Pip", "Earth"],
+  "may_touch": [],
+  "feet": [{"feet": ["Pip.foot.L", "Pip.foot.R"], "gait": "stand"}],
+  "joints": [],
+  "soft": [],
+  "whole": [{"object": "Pip"}, {"object": "Earth"}],
+  "in_frame": [{"object": "Pip", "tall": 1.55, "margin": 0.02}, {"object": "Earth", "tall": 1.65, "margin": 0.02}],
+  "facts": [
+    {"id": "order", "claim": "From the middle: inner core, outer core, mantle, crust", "source": [{"title": "Facts About Earth, NASA Science", "url": "https://science.nasa.gov/earth/facts/"}, {"title": "Inside the Earth, This Dynamic Earth, US Geological Survey", "url": "https://pubs.usgs.gov/gip/dynamic/inside.html"}], "shown": "true", "check": {"kind": "order", "names": ["InnerCore", "OuterCore", "Mantle", "Crust"], "size": "X"}, "labels": ["L.Mantle"]},
+    {"id": "inner core in outer core", "claim": "The inner core lies inside the outer core", "source": [{"title": "Inside the Earth, This Dynamic Earth, US Geological Survey", "url": "https://pubs.usgs.gov/gip/dynamic/inside.html"}], "shown": "true", "check": {"kind": "inside", "inner": "InnerCore", "outer": "OuterCore", "opening": true}},
+    {"id": "outer core in mantle", "claim": "The outer core lies inside the mantle", "source": [{"title": "Inside the Earth, This Dynamic Earth, US Geological Survey", "url": "https://pubs.usgs.gov/gip/dynamic/inside.html"}], "shown": "true", "check": {"kind": "inside", "inner": "OuterCore", "outer": "Mantle"}},
+    {"id": "inner size", "claim": "The inner core's radius is 1,221 km of the Earth's 6,371 km", "source": [{"title": "Facts About Earth, NASA Science", "url": "https://science.nasa.gov/earth/facts/"}, {"title": "Inside the Earth, This Dynamic Earth, US Geological Survey", "url": "https://pubs.usgs.gov/gip/dynamic/inside.html"}], "shown": "true", "check": {"kind": "ratio", "of": ["InnerCore", "Crust"], "equals": 0.1917, "size": "max", "tolerance": 0.03}},
+    {"id": "inner state", "claim": "The inner core is solid", "source": [{"title": "Facts About Earth, NASA Science", "url": "https://science.nasa.gov/earth/facts/"}, {"title": "Inside the Earth, This Dynamic Earth, US Geological Survey", "url": "https://pubs.usgs.gov/gip/dynamic/inside.html"}], "shown": "true", "check": "eye", "labels": ["L.InnerCore"]},
+    {"id": "outer size", "claim": "The outer core is about 2,300 km thick, so it ends about 3,500 km from the middle", "source": [{"title": "Facts About Earth, NASA Science", "url": "https://science.nasa.gov/earth/facts/"}, {"title": "Inside the Earth, This Dynamic Earth, US Geological Survey", "url": "https://pubs.usgs.gov/gip/dynamic/inside.html"}], "shown": "true", "check": {"kind": "ratio", "of": ["OuterCore", "Crust"], "equals": 0.5465, "size": "max", "tolerance": 0.03}},
+    {"id": "outer state", "claim": "The outer core is liquid", "source": [{"title": "Facts About Earth, NASA Science", "url": "https://science.nasa.gov/earth/facts/"}, {"title": "Inside the Earth, This Dynamic Earth, US Geological Survey", "url": "https://pubs.usgs.gov/gip/dynamic/inside.html"}], "shown": "true", "check": "eye", "labels": ["L.OuterCore"]},
+    {"id": "mantle", "claim": "The mantle is the thickest layer, about 2,900 km of hot rock with the consistency of caramel", "source": [{"title": "Facts About Earth, NASA Science", "url": "https://science.nasa.gov/earth/facts/"}], "shown": "simplified", "note": "Drawn about 200 km thinner, because the thicker crust takes that room", "check": "eye"},
+    {"id": "crust", "claim": "The crust is about 30 km thick under land and 5 km under the sea", "source": [{"title": "Facts About Earth, NASA Science", "url": "https://science.nasa.gov/earth/facts/"}, {"title": "Inside the Earth, This Dynamic Earth, US Geological Survey", "url": "https://pubs.usgs.gov/gip/dynamic/inside.html"}], "shown": "not to scale", "note": "Drawn about 190 km thick, or it could not be seen; the label says so", "check": "eye", "labels": ["L.Crust", "L.note"]},
+    {"id": "coasts", "claim": "Continents", "source": [{"title": "Facts About Earth, NASA Science", "url": "https://science.nasa.gov/earth/facts/"}], "shown": "simplified", "note": "Coastlines are drawn by hand and smoothed: recognisable, not a map. Islands are left out and the poles are not white", "check": "eye"},
+    {"id": "tilt", "claim": "The axis leans 23.4 degrees", "source": [{"title": "Facts About Earth, NASA Science", "url": "https://science.nasa.gov/earth/facts/"}], "shown": "true", "check": "eye"},
+    {"id": "colours", "claim": "Colours of the layers", "source": [{"title": "Inside the Earth, This Dynamic Earth, US Geological Survey", "url": "https://pubs.usgs.gov/gip/dynamic/inside.html"}], "shown": "simplified", "note": "Colours only tell the layers apart; they are not what the rock or metal looks like", "check": "eye"}
+  ],
+  "plain_labels": []
+}

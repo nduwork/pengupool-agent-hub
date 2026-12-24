@@ -270,7 +270,7 @@ def judge(st, checks):
             bad("21 labels", p.name, on[0], f"shown {len(on) / st.fps:.1f} s; its words need {need:.1f} s", "WARN")
         for i in {on[len(on) // 4], on[len(on) // 2], on[3 * len(on) // 4]}:
             for o in solid:
-                if (o.role != "set" or named(o)) and seen(o.name, i):
+                if (o.role not in ("set", "backdrop") or named(o)) and seen(o.name, i):
                     v = st.verts(o.name, i)
                     q, far = project(st, v, i)
                     if far.min() > 0 and ((q.max(axis=0) < lo) | (q.min(axis=0) > hi)).any():

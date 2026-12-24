@@ -25,6 +25,7 @@
 | Pupil or glint leaves the eye | Eye: look -1 and +1 | Use `Eye`; less travel |
 | Blink squashes the eye, or the lash leaves the lid | Eye: blink half shut and shut | Use `Eye`: lid and lash turn together |
 | Body moves with the voice | 6, exact | Drive only face patches, with `st.talk` |
+| Label comes before or after its word | Eye: play it with sound | Star the word in `lines.json` and take its frame from `voice.json` |
 | Mouth never opens, or is late | Eye: a still at the loudest frame; play it with sound | Raise `span`; move the curve one or two frames earlier |
 
 ## Motion and physics

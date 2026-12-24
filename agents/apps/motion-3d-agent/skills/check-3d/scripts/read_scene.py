@@ -8,6 +8,7 @@ import os
 import sys
 
 import bpy
+import numpy as np
 from mathutils.bvhtree import BVHTree
 
 sys.dont_write_bytecode = True  # the installed helper folder is read-only
@@ -23,7 +24,7 @@ def geometry(name, depsgraph):
     root = bpy.data.objects.get(name)
     if root is None:
         raise RuntimeError(f"read_scene: no object named {name!r}")
-    verts, tris = [], []
+    verts, tris, base = [], [], 0
     for obj in [root, *root.children_recursive]:
         if obj.type not in MESHY or obj.hide_render and not obj.get("fades"):
             continue
@@ -36,16 +37,23 @@ def geometry(name, depsgraph):
         if mesh is None:
             continue
         mesh.calc_loop_triangles()
-        base = len(verts)
-        verts += [list(ev.matrix_world @ v.co) for v in mesh.vertices]
-        tris += [tuple(base + i for i in t.vertices) for t in mesh.loop_triangles]
+        v, t = np.empty(len(mesh.vertices) * 3), np.empty(len(mesh.loop_triangles) * 3, int)
+        mesh.vertices.foreach_get("co", v)
+        mesh.loop_triangles.foreach_get("vertices", t)
+        m = np.array(ev.matrix_world)
+        verts.append(np.einsum("ij,nj->ni", m[:3, :3], v.reshape(-1, 3)) + m[:3, 3])
+        tris.append(t.reshape(-1, 3) + base)
+        base += len(mesh.vertices)
         ev.to_mesh_clear()
-    if not tris:
+    if not sum(map(len, tris)):
         raise RuntimeError(f"read_scene: {name!r} has no renderable surface")
-    return verts, tris
+    return np.concatenate(verts), np.concatenate(tris)
 
 
 def pair(a, b, ga, gb):
+    if (ga[0].max(axis=0) < gb[0].min(axis=0)).any() or (gb[0].max(axis=0) < ga[0].min(axis=0)).any():
+        return {"a": a, "b": b, "crossings": 0, "inside": None}  # their boxes do not meet
+    ga, gb = ([x.tolist() for x in g] for g in (ga, gb))
     crossings = len(BVHTree.FromPolygons(*ga).overlap(BVHTree.FromPolygons(*gb)))
     held = [] if crossings else [meshes.enclosed(ga, gb), meshes.enclosed(gb, ga)]
     return {"a": a, "b": b, "crossings": crossings,
@@ -83,8 +91,8 @@ def main():
         frames[str(f)] = {
             "pose": pose, "keys": keys,
             "show": {o.name: 0.0 if o.hide_render else o.color[3] for o in scene.objects},
-            "mesh": {n: {"low": min(v[2] for v in vs), "centre": [sum(v[k] for v in vs) / len(vs) for k in range(3)],
-                         "box": [[g(v[k] for v in vs) for k in range(3)] for g in (min, max)]}
+            "mesh": {n: {"low": float(vs[:, 2].min()), "centre": vs.mean(axis=0).tolist(),
+                         "box": [vs.min(axis=0).tolist(), vs.max(axis=0).tolist()]}
                      for n, (vs, _) in shapes.items()},
             "held": [{"inner": a, "outer": b, **measure((a, b), shapes[a][0], pose[b], *shapes[b])} for a, b in nests],
             "pairs": [pair(a, b, shapes[a], shapes[b]) for a, b in pairs]}
