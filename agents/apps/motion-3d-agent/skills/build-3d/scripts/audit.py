@@ -61,6 +61,10 @@ def raster(st, i, names, lo=(0, 0), hi=(1, 1), cols=96, rows=54):
     k = st.lens / 36 * np.array([1, st.size[0] / st.size[1]])
     for n, name in enumerate(names):
         q = np.einsum("ij,nj->ni", view[:3, :3], st.verts(name, i)) + view[:3, 3]
+        if q[:, 2].max() < -0.05:
+            at = 0.5 + q[:, :2] * k / -q[:, 2:]
+            if (at.max(axis=0) < lo).any() or (at.min(axis=0) > hi).any():  # all of it is outside this piece
+                continue
         t = q[np.array(tris(st.nodes[name].mesh))]
         done = []
         for _ in range(12):  # halve every triangle until it fits in one cell
@@ -191,7 +195,7 @@ def judge(st, checks):
     sized = {x for e in checks["facts"] if isinstance(e["check"], dict) and (e["check"]["kind"] == "ratio" and "from" not in e["check"]
              or e["check"]["kind"] == "order" and "size" in e["check"]) for x in e["check"].get("of", e["check"].get("names"))}
     for e in checks["in_frame"]:
-        if "tall" not in e and e["object"] not in sized:
+        if "tall" not in e and not e.get("turns") and e["object"] not in sized:
             bad("10 undeclared", e["object"], 0, "nothing says how big it is: give tall, or a ratio fact", "WARN")
 
     # 17 one piece: declared subjects have no part hanging loose, at up to nine moments of their frames
@@ -382,10 +386,10 @@ def judge(st, checks):
                            for x in np.linspace(0.05, 0.95, 9) for y in (0.1, 0.5, 0.9)):
                         bad("21 labels", p.name, i, f"covers part of {o.name}", "WARN")
         if hasattr(p, "points_at"):
-            part, point = p.points_at
+            part, points = p.points_at[0], np.broadcast_to(p.points_at[1], (n, 3))
             i = on[len(on) // 2]
             m = st.world(part, i)
-            t2 = project(st, (m[:3, :3] @ point + m[:3, 3])[None], i)[0][0]
+            t2 = project(st, (m[:3, :3] @ points[i] + m[:3, 3])[None], i)[0][0]
             other, share = crossed(st, np.clip(t2, lo, hi), t2, part, i)
             if share > 0.06:
                 bad("21 labels", p.name, i, f"its line runs across {other} on the way to {part}", "WARN")
@@ -395,7 +399,7 @@ def judge(st, checks):
                     bad("21 labels", p.name, on[len(on) // 2], f"its marker hides {part}, which is that small: move closer", "WARN")
             for i in {on[0], on[len(on) // 2], on[-1]}:
                 m = st.world(part, i)
-                tip = m[:3, :3] @ point + m[:3, 3]
+                tip = m[:3, :3] @ points[i] + m[:3, 3]
                 t2, _ = project(st, tip[None], i)
                 if not (0 <= t2).all() or not (t2 <= 1).all():
                     bad("21 labels", p.name, i, f"points at {part} outside the picture")
@@ -409,7 +413,7 @@ def judge(st, checks):
                     bad("21 labels", p.name, i, f"its dot lies beside {part}, not on it", "WARN")
                 eye = st.world("Camera", i)[:3, 3]
                 for o in solid:
-                    if (o.name != part or any(point)) and seen(o.name, i) and not any(st.paints[k]["shell"] for k in o.paint):
+                    if (o.name != part or points[i].any()) and seen(o.name, i) and not any(st.paints[k]["shell"] for k in o.paint):
                         t = first_hit(eye, tip, corners(Mesh(st.verts(o.name, i), o.mesh.f, o.mesh.m)))
                         if t is not None and t < 0.995 - 0.01 / np.linalg.norm(tip - eye):
                             bad("21 labels", p.name, i, f"points at {part}, but {o.name} hides that spot", "WARN")

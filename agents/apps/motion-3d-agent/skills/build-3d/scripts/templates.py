@@ -81,10 +81,7 @@ def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1
         if m < n and not any(w["part"] == p for w in st.wanted):
             st.label(p, step=m, until=n - 1)
     near = next(p for p in size if p in small)
-    _done(st, name, 1.65, close=(n, [near]), fill=0.6)
-    st.plan["in_frame"][-1]["frames"] = [st.first, st.step(n)[0]]
-    st.plan["in_frame"].append({"object": near, "margin": 0.02, "tall": round(float(np.ptp(st.family_verts(near, 0)[:, 2])), 3), "frames": [st.step(n)[0], st.last]})
-    return st
+    return _done(st, name, 1.65, close=(n, [near]), fill=0.6)
 
 
 def _stand(st, name):
@@ -116,16 +113,16 @@ def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None,
     if not moving:
         raise ValueError("mechanism: nothing moves. In build(), give a part a motion, such as st.move(\"Crank\", ry=6.28 * st.during(2))")
     st.join(joints, round(0.01 * tall, 4))
-    held = {p for j in joints for p in (j[0], j[2])}
+    held = {p for j in joints for p in (j[0], j[2])} | st.driven
     for n in moving:  # parts that move and are in no joint: the last stills sheet asks about them
         seen = next((k for k in st.family(n) if st.nodes[k].mesh is not None), None)
-        if seen and not held & set(st.family(n)):
+        if seen and not held & set(st.family(n)) and not any(n in st.family(k) for k in st.driven):
             st.loose.append(re.sub(r"\.\d+$", "", seen))
     st.loose = list(dict.fromkeys(st.loose))
     st.put(name, tall=tall)
     st.plan["whole"] = [{"object": name, "apart": "its parts slide and turn with small gaps"}]
     st.move(name, rz=np.radians(turn) * (1 - st.during(1, 0.3, 1.0)))
-    return _done(st, name, tall, close=close, dim=0)
+    return _done(st, name, tall, close=close, dim=0, stay=False)
 
 
 def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, place="studio", mute=False):
@@ -292,7 +289,7 @@ def presenter(file, name, make, steps, tall=1.65, who="Pip", dress=None, stand=T
         for n in talk:
             w = next(w for w in st.wanted if w["part"] in st.steps[n - 1][1])
             f0, f1 = st.step(n)
-            spot = (st.world(w["part"], (f0 + f1) // 2 - st.first) @ np.array([*w["point"], 1.0]))[:3] - shoulder
+            spot = st._tip(w["part"], w["spot_at"], (f0 + f1) // 2 - st.first) - shoulder
             angle = float(np.clip(np.arctan2(spot[0], -spot[2]), 0.9, 2.1))
             if n - 1 not in talk:
                 keys.append((f0, 0.25))
@@ -583,10 +580,26 @@ def _through(frames, knots, most):
     return (y[i] * (1 + 2 * t) * (1 - t) ** 2 + m[i] * h * t * (1 - t) ** 2 + y[i + 1] * t * t * (3 - 2 * t) - m[i + 1] * h * t * t * (1 - t))
 
 
-def _done(st, name, tall, close=None, dim=0.45, **layout):
+def _done(st, name, tall, close=None, dim=0.45, stay=True, **layout):
+    """close: (step, parts), or a list of them: from that step on those parts fill the picture. The name of the whole goes back out."""
     st.subject(name)
     st.plan["in_frame"].append({"object": name, "margin": 0.02, "tall": round(tall or float(np.ptp(st.family_verts(name, 0)[:, 2])), 3)})
-    st.point_out(dim=dim)
-    if close:
-        return st.finish(close=list(close[1]), step=close[0], **layout)
-    return st.finish(**layout)
+    st.point_out(stay, dim=dim)
+    views = [close] if isinstance(close, tuple) else list(close or [])
+    for n, v in enumerate(views):
+        if not (isinstance(v, tuple) and len(v) == 2 and isinstance(v[0], int) and v[1] and not isinstance(v[1], str)):
+            raise ValueError(f"CLOSE: write (3, [\"Crank\", \"Rod\"]), or a list of them, not {v!r}")
+        if not (views[n - 1][0] if n else 1) < v[0] <= len(st.steps):
+            raise ValueError(f"CLOSE: the steps must go up, from step 2 to step {len(st.steps)}: step {v[0]} does not fit")
+    st.finish(views=views, **layout)
+    if views:  # the whole stays in the picture until the camera moves in, then the parts of each view
+        whole, seen = st.plan["in_frame"].pop(), []
+        for (_, parts, _, there), end in zip(st.views, [v[2] for v in st.views[1:]] + [st.last]):
+            for p in parts:
+                high = [float(np.ptp(st.family_verts(p, f - st.first)[:, 2])) for f in (there, (there + end) // 2, end)]
+                seen.append({**whole, "object": p, "frames": [there, end], **({} if p == name else {"least": 0.0, "tall": round(high[0], 3)})})
+                if p != name and np.ptp(high) > 0.04 * max(high):  # it turns, so its height says nothing
+                    del seen[-1]["tall"]
+                    seen[-1]["turns"] = True
+        st.plan["in_frame"] += seen
+    return st

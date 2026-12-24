@@ -86,7 +86,7 @@ def build_thing(st, name):
 # END
 
 
-# CHANGE PLACE: outdoors, indoors, space, underwater or studio. TURN: degrees it is turned at the start. CLOSE: None, or (step, parts to move in on)
+# CHANGE PLACE: outdoors, indoors, space, underwater or studio. TURN: degrees it is turned at the start. CLOSE: None, or (step, parts that fill the picture from then on), or a list of these
 PLACE, TURN, CLOSE = "studio", 24, (3, ["Case", "Base", "Key"])
 # END
 

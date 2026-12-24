@@ -21,11 +21,15 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `LEAN`, `PLACES`, `HALVES`, `SEEN`, `ECLIPSE` | A leaning axis; a house or pin on a globe; "Day" and "Night" under its halves; how a moon looks from a planet; the shadow of the Earth on the Moon | turning |
 | `OUTSIDE`, `MARK` | Extra details, or only `outside = None`, `mark = None`. Keep the name | layers, presenter |
 | `TURN` | Degrees that the thing is turned at the start, such as 24 | mechanism, exploded |
-| `CLOSE` | `(step, ["Part", "Part"])`: during that step the camera moves in on these parts, and it stays there. Use it when a caption speaks of something small, such as teeth. Else `None` | mechanism |
+| `CLOSE` | `(step, ["Part", "Part"])`: from that step on these parts fill the picture, and the rest may leave it. Use it when a caption speaks of something small, such as teeth. Several moves: `[(3, ["Ring", "Chain"]), (5, ["Bike"])]`; the name of the whole goes back out. No move: `None` | mechanism |
 | `OPEN`, `CLOSE` | The steps in which it opens and closes; `CLOSE = None` is the last one | exploded |
 | `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio` | all but turning, which is in space |
 
 Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its value only.
+
+In `mechanism`, a label shows in the step that names its part, then it leaves. To keep it, name the part again in the next step. In the other templates
+the labels stay and add up. The dot finds a spot that the camera sees, and stands still when the part turns: add no part only to hold a dot.
+To choose the spot yourself, write `st.dot("Part", (x, y, z))` in `BUILD`, a point on the surface of its mesh.
 
 In `presenter`, the character points at each part you name in `STEPS`: the whole arm, one smooth move for each step, back
 to rest after the last. The voice never drives it: it moves the mouth only. `WING = False` keeps the arm down.
@@ -67,6 +71,9 @@ In `BUILD` and `SCENERY`: `P.house(st, "House", name, (1, 0, 0))`.
 | `P.mountain` | `top="#F7FBFF"` is snow. A volcano: `crater=0.2`, and `open_front=True` to look inside |
 | `P.globe`, `P.moon`, `P.sun` | The Earth with its continents, `radius=`, `axis=True`; the Moon; a Sun that glows |
 | `P.pin` | Marks a place |
+| `P.gear(st, "Ring", "Crank", (0, -0.1, 0), teeth=32, pitch=0.06)` | A toothed wheel that faces us. `pitch` is from tooth to tooth: the same for all wheels on one chain. Its radius is `teeth * pitch / 6.283` |
+| `P.pulley(st, "Pulley", name, (0, 0, 1), radius=0.3)` | A smooth wheel for a belt |
+| `P.chain(st, "Chain", name, "Ring", "Sprocket", turns)` | A chain round two gears, or a belt round two pulleys, with the same y. `turns` of the first one, such as `2 * st.during(3)`. It turns both wheels and what carries them on the same axle, such as a crank, at the right speeds: no `st.spin` for those |
 | `st.sunlight("Sun", "Earth")` | Lights everything under `Earth` from where `Sun` is, wherever that moves. Call it last |
 | `X.rays(st, "Light", (2, 0, 0), (0, 0, 0), 0.4, 0.6, parent=NAME)` | Light or heat: a soft beam with arrows, from one place to another, with its width at both ends. Beads (`X.flow`) are for things that flow |
 

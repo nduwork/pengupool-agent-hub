@@ -56,7 +56,7 @@ raises an arm; `face(...)` puts the same talking face on any body. Speaking move
 
 ## `parts.py`: ready things
 
-`animal`, `person`, `door`, `house`, `mountain`, with their details on: [templates.md](templates.md#ready-things). For your own:
+`animal`, `person`, `door`, `house`, `mountain`, `gear`, `pulley`, `chain`, with their details on: [templates.md](templates.md#ready-things). For your own:
 `rough` makes a surface uneven, `painted` lays a second colour on it (`stripes`, `patches`, `tiles`), `curve` smooths a path for `tube`.
 
 ## `voice_draft.py`: a placeholder voice

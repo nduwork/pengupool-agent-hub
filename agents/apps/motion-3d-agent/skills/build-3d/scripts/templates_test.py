@@ -195,6 +195,75 @@ def crank_and_piston(folder, source):
     refused("mechanism: JOINTS left out", folder, re.sub(r"(?m)^JOINTS = .*\n", "", source), rows, "JOINTS")
 
 
+DRIVE = '''NAME, FRONT = "Drive", []
+JOINTS = []
+BB, REAR = (0.7, 0, 0.75), (-0.7, 0, 0.85)  # the two axles
+
+
+def build_thing(st, name):
+    st.part("Foot", S.block((4.4, 0.7, 0.08), 0.03), "#7A5C46", name, (0, 0.3, 0.04))
+    st.part("Post.1", S.tube([(0.7, 0.2, 0.06), (0.7, 0.2, 0.75)], 0.05), "#8E9BB3", name)
+    st.part("Post.2", S.tube([(-0.7, 0.3, 0.06), (-0.7, 0.3, 0.85)], 0.05), "#8E9BB3", name)
+    bar = lambda y0, y1, r: S.lathe([(0, y0), (r, y0), (r, y1), (0, y1)], 32, axis="Y")
+    st.part("Crank", bar(-0.2, 0.24, 0.04), "#8E9BB3", name, BB)
+    st.part("Arm", S.block((0.4, 0.05, 0.08), 0.02), "#E4E9F2", "Crank", (0.17, -0.18, 0))
+    st.part("Pedal", S.block((0.2, 0.16, 0.05), 0.02), "#E8483F", "Crank", (0.34, -0.27, 0))
+    P.gear(st, "Ring", "Crank", (0, -0.06, 0), teeth=32, pitch=0.063)
+    ring = lambda p: np.hypot(np.hypot(p[..., 0], p[..., 2]) - 0.5, p[..., 1]) - 0.05
+    st.part("Wheel", S.skin(ring, (-0.6, -0.1, -0.6), (0.6, 0.1, 0.6), 0.02), "#2B2B33", name, REAR)
+    st.part("Spokes", S.join(*[(S.tube([(-0.49 * np.cos(a), 0, -0.49 * np.sin(a)), (0.49 * np.cos(a), 0, 0.49 * np.sin(a))], 0.012), (0, 0, 0), 0) for a in np.arange(4) * M.TAU / 8]), "#8E9BB3", "Wheel")
+    st.part("Axle", bar(-0.1, 0.34, 0.03), "#8E9BB3", "Wheel")
+    P.gear(st, "Sprocket", "Wheel", (0, -0.06, 0), teeth=16, pitch=0.063)
+    turns = st.during(2, 0.1, 1) + 2 * st.during(3, 0, 1) + 2 * st.during(4, 0, 1) + st.during(5, 0, 0.8)
+    P.chain(st, "Chain", name, "Ring", "Sprocket", turns)
+    st.move("Pedal", ry=-M.TAU * turns)
+'''
+
+
+def pedals_and_chain(folder, source):
+    """A drive made of ready parts: a close-up that leaves most of it out, labels that find their own place, and a chain that keeps pace."""
+    said = ["Line a", "Line b", "Line c", "Line d", "Line e"]
+    source = re.sub(r"(?ms)^STEPS = .*?(?=^# END)", lambda _: 'STEPS = [("Line a", None), ("Line b", "Ring"), ("Line c", "Chain"), ("Line d", "Sprocket"), ("Line e", None)]\n', source)
+    source = re.sub(r"(?ms)^NAME, FRONT = .*?(?=^# END)", lambda _: DRIVE, source)
+    source = re.sub(r"(?m)^PLACE, TURN, CLOSE = .*$", 'PLACE, TURN, CLOSE = "indoors", 20, [(3, ["Ring", "Sprocket"]), (5, ["Drive"])]', source)
+    proof = {"claim": "a test", "source": "https://example.org", "title": "Test", "quote": "a test, not a source", "shown": "true"}
+    rows = [{**proof, "words": w} for w in said] + [{"words": p, "check": "plain", "part": p} for p in ("Ring", "Chain", "Sprocket")]
+    rows[4]["check"] = {"kind": "rate", "of": ["Wheel", "Crank"], "about": [0, 1, 0], "equals": 2, "step": 5}
+    swap = lambda a, b: source.replace(a, b) if a in source else 1 / 0  # noqa: E731
+    path = shot(folder, source, rows, 4)
+    found, _, st = run(path, make_checks.make(load(path)))
+    assert not [x for x in found if "no exact check" not in str(x)], found
+    wide, near = (np.ptp(audit.project(st, st.verts("Ring", i), i)[0][:, 0]) for i in (st.step(2)[1] - 1, st.step(4)[1] - 1))
+    assert near > 1.3 * wide and near > 0.2, (wide, near)
+    print(f"ok  passes: mechanism: pedals and chain; the big ring grows from {wide:.0%} to {near:.0%} of the picture")
+    k, turned = 3, st.channels[("Crank", "ry")] / np.radians(360)
+    way = np.cumsum(np.linalg.norm(np.diff(st.path(f"Chain.{k}") - st.path("Drive"), axis=0), axis=1))[-1]
+    size = st.world("Ring", 0)[:3, 0] @ st.world("Ring", 0)[:3, 0]
+    assert abs(way / (np.ptp(turned) * 32 * 0.063 * size ** 0.5) - 1) < 0.03, "the chain does not keep pace with its wheels"
+    for w in st.wanted:  # the dot stands still while its wheel turns, and a label leaves with its step
+        i, j = (max(st.step(w["step"])[0] + 45, w["f0"] + 12) - st.first, st.step(w["step"])[1] - st.first)
+        assert np.linalg.norm(st._seen(w, i) - st._seen(w, j)) < 0.03 and w["f1"] <= st.step(w["step"])[1], w
+    print("ok  mechanism: the chain keeps pace, the dots stand still, each label leaves with its step")
+    for n, a, b in ((2, '("Line c", "Chain")', '("Line c", ["Ring", "Chain"])'), (3, '("Line c", "Chain")', '("Line c", None)')):
+        seen = load(shot(folder, swap(a, b), rows[:5] + [r for r in rows[5:] if f'"{r["part"]}"' in swap(a, b).split("# END")[0]], 4))
+        assert len([w for w in seen.wanted if w["part"] == "Ring"]) == 1 and (n == 3 or seen.wanted[0]["f1"] == seen.step(3)[1]), n
+    print("ok  mechanism: a part named twice in a row keeps its label")
+    checks = make_checks.make(load(path))
+    checks["in_frame"] = [{**checks["in_frame"][0], "frames": [st.first, st.last]}]
+    assert any(x[0] == "FAIL" and x[1] == "20 framing" for x in run(path, checks)[0])
+    print("ok  caught: mechanism: a part that must be whole and leaves the picture")
+    refused("mechanism: steps of CLOSE that go back", folder, swap('(5, ["Drive"])', '(2, ["Drive"])'), rows, "CLOSE", "must go up")
+    refused("mechanism: CLOSE without a list", folder, swap('(5, ["Drive"])', '(5, "Drive")'), rows, "CLOSE", "write")
+    refused("mechanism: a chain on two sizes of teeth", folder, swap("teeth=16, pitch=0.063", "teeth=16, pitch=0.05"), rows, "same pitch")
+    refused("mechanism: a chain and st.spin on one crank", folder, swap('    P.chain(', '    st.spin("Crank", turns)\n    P.chain('), rows, "take out your st.spin")
+    belt = swap("P.gear(st, \"Ring\", \"Crank\", (0, -0.06, 0), teeth=32, pitch=0.063)", "P.pulley(st, \"Ring\", \"Crank\", (0, -0.12, 0), radius=0.32)")
+    belt = belt.replace("P.gear(st, \"Sprocket\", \"Wheel\", (0, -0.06, 0), teeth=16, pitch=0.063)", "P.pulley(st, \"Sprocket\", \"Wheel\", (0, -0.12, 0), radius=0.16)")
+    path = shot(folder, belt, rows, 4)
+    found = [x for x in run(path, make_checks.make(load(path)))[0] if "no exact check" not in str(x)]
+    print("ok  passes: mechanism: a belt on two pulleys" + (f"; warns: {found[:3]}" if found else ""))
+    assert not any(x[0] == "FAIL" for x in found), found
+
+
 def main():
     names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     names = names or ["parts", *sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(TEMPLATES, "*.py")))]
@@ -237,6 +306,7 @@ def main():
                 refused("process: FREE of another scene", d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Kite"]'), rows, "FREE names")
             if name == "mechanism":
                 crank_and_piston(d, source)
+                pedals_and_chain(d, source)
             if name == "process":  # a part that is not named in FREE may not hang loose
                 path = shot(d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Sun"]'), rows, 4)
                 found = run(path, make_checks.make(load(path)))[0]
@@ -255,7 +325,7 @@ def main():
                 path = shot(d, source, [{**r, "number": {70: 28, 25: 12}.get(r["number"], r["number"])} if "number" in r else r for r in rows], 4)
                 checks = make_checks.make(load(path))
                 found = run(path, checks)[0]
-                assert len(checks["in_frame"]) == 2 and not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
+                assert len(checks["in_frame"]) > 1 and not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
                 print("ok  layers: moves in on small layers")
             refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^(PLACE|EVENTS)\b.*\n", "", source), rows, "not defined")
     print("templates selftest: every template builds at every length and size")

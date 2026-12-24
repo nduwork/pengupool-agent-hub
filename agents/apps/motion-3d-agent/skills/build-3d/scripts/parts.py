@@ -307,3 +307,109 @@ def pin(st, name, parent=None, at=(0, 0, 0), turn=0.0, colour="#E8483F"):
     st.part(name + ".pin", S.lathe([(0, 0), (0.03, 0.02), (0.16, 0.45), (0.27, 0.62), (0.3, 0.76), (0.24, 0.92), (0.12, 0.99), (0, 1)], 28), colour, root, rough=0.4)
     st.part(name + ".eye", S.ball(0.31, 0.31, 0.1), "#FFFFFF", root, (0, 0, 0.77))
     return name
+
+
+def gear(st, name, parent=None, at=(0, 0, 0), teeth=24, pitch=0.06, colour="#F2B632", dark="#2B2B33"):
+    """A toothed wheel that faces the camera, on its axle at `at`. pitch: from tooth to tooth, the same for all wheels on one chain;
+    so its radius is teeth * pitch / 6.283, and twice the teeth is twice as large."""
+    if not isinstance(teeth, int) or not 8 <= teeth <= 80:
+        raise ValueError(f"P.gear: {name!r} has {teeth} teeth; write a whole number from 8 to 80")
+    r = teeth * pitch / M.TAU
+    outline = [((r + out * pitch) * np.array([np.cos(a), np.sin(a)])) for k in range(teeth) for by, out in ((-0.36, -0.2), (-0.14, 0.55), (0.14, 0.55), (0.36, -0.2)) for a in [(k + by) * M.TAU / teeth]]
+    return _wheel(st, name, parent, at, S.prism([tuple(p) for p in outline], 0.18 * pitch), r, 0.18 * pitch, r - 0.75 * pitch, colour, dark, teeth)
+
+
+def pulley(st, name, parent=None, at=(0, 0, 0), radius=0.3, colour="#F2B632", dark="#2B2B33"):
+    """A smooth wheel for a belt, that faces the camera, with a rim on both sides."""
+    if not radius > 0:
+        raise ValueError(f"P.pulley: the radius of {name!r} must be more than 0, not {radius}")
+    h = 0.12 * radius
+    rim = [(0, -h), (1.12 * radius, -h), (1.12 * radius, -0.7 * h), (radius, -0.6 * h), (radius, 0.6 * h), (1.12 * radius, 0.7 * h), (1.12 * radius, h), (0, h)]
+    return _wheel(st, name, parent, at, S.lathe(rim, 64, axis="Y"), radius, h, 0.88 * radius, colour, dark, 0)
+
+
+def _wheel(st, name, parent, at, mesh, r, half, inner, colour, dark, teeth):
+    """A wheel with five spokes on a dark plate: so that everyone sees it turn."""
+    st.part(name, mesh, colour, parent, at)
+    plate, spoke = half + 0.02 * r, half + 0.05 * r
+    st.part(name + ".plate", S.lathe([(0, -plate), (inner, -plate), (inner, plate), (0, plate)], 48, axis="Y"), dark, name)
+    arm, arms = S.block((inner, 2 * spoke, 0.16 * inner), 0.02 * inner), []
+    for a in np.arange(5) * M.TAU / 5:
+        c, s = math.cos(a), math.sin(a)
+        arms.append((S.mesh((arm.v + (inner / 2, 0, 0)) @ np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]), arm.f), (0, 0, 0), 0))
+    st.part(name + ".arms", S.join(*arms), colour, name)
+    hub = spoke + 0.03 * r
+    st.part(name + ".hub", S.lathe([(0, -hub), (0.2 * r, -hub), (0.2 * r, hub), (0, hub)], 32, axis="Y"), colour, name)
+    st.nodes[name].rim = (r, teeth)
+    return name
+
+
+def _bearer(st, wheel, other):
+    """What turns with a wheel: the part that carries it on the same axle, such as a crank, or the wheel itself."""
+    while True:
+        up = st.nodes[wheel].parent
+        if not up or other in st.family(up) or np.hypot(*(st.world(up, 0) - st.world(wheel, 0))[[0, 2], 3]) > 1e-6 or any(abs(st.nodes[up].rest[c]) > 1e-6 for c in ("rx", "ry", "rz")):
+            return wheel
+        wheel = up
+
+
+def chain(st, name, parent, first, second, turns, light="#E4E9F2", dark="#2B2B33"):
+    """A chain round two P.gear, or a belt round two P.pulley. turns: how often the first one goes round, such as 2 * st.during(3).
+    It turns both wheels, with all that sits on their axles, at the right speeds, and moves along with them. `parent`: what holds the axles."""
+    st._known(first, second)
+    for w in (first, second):
+        if not hasattr(st.nodes[w], "rim"):
+            raise ValueError(f"P.chain: {w!r} is not a wheel from P.gear or P.pulley")
+    (r1, n1), (r2, n2) = st.nodes[first].rim, st.nodes[second].rim
+    if bool(n1) != bool(n2):
+        raise ValueError(f"P.chain: {first!r} and {second!r} must both have teeth, or both be smooth")
+    pitch = M.TAU * r1 / n1 if n1 else 0.35 * min(r1, r2)
+    if n1 and abs(M.TAU * r2 / n2 / pitch - 1) > 1e-6:
+        raise ValueError(f"P.chain: the teeth of {first!r} and {second!r} are not the same distance apart: give both the same pitch")
+    home = np.linalg.inv(st.world(parent, 0)) if parent else np.eye(4)
+    b, a = ((home @ st.world(w, 0))[:3, 3] for w in (first, second))
+    if abs(a[1] - b[1]) > 0.02 * r1:
+        raise ValueError(f"P.chain: {first!r} and {second!r} do not lie one beside the other: give both the same y")
+    y, a, b = b[1], a[[0, 2]], b[[0, 2]]
+    far = float(np.hypot(*(b - a)))
+    if far < 1.1 * (r1 + r2):
+        raise ValueError(f"P.chain: {first!r} and {second!r} are too close together: put their axles at least {1.1 * (r1 + r2):.2f} apart")
+    # round the second wheel and the first, clockwise: a straight run, an arc, a straight run, an arc
+    phi, lean = math.atan2(*(b - a)[::-1]), math.asin((r1 - r2) / far)
+    top, low = phi + math.tau / 4 + lean, phi - math.tau / 4 - lean
+    out = lambda q: np.stack([np.cos(q), np.sin(q)], axis=-1)  # noqa: E731
+    run, arc1, arc2 = math.sqrt(far ** 2 - (r1 - r2) ** 2), r1 * (math.tau / 2 + 2 * lean), r2 * (math.tau / 2 - 2 * lean)
+    ends = np.cumsum([0, run, arc1, run, arc2])
+
+    def at(s):
+        """(x, z, heading) at the distance s along the chain."""
+        s = np.mod(s, ends[-1])
+        k = np.clip(np.searchsorted(ends, s, side="right") - 1, 0, 3)
+        u = s - ends[k]
+        q1, q2 = top - u / r1, low - u / r2
+        up, down = b + r1 * out(top) - a - r2 * out(top), a + r2 * out(low) - b - r1 * out(low)
+        xz = np.select([(k == j)[..., None] for j in range(4)], [a + r2 * out(top) + up * (u / run)[..., None], b + r1 * out(q1), b + r1 * out(low) + down * (u / run)[..., None], a + r2 * out(q2)])
+        return xz[..., 0], xz[..., 1], np.select([k == j for j in range(4)], [math.atan2(*up[::-1]), q1 - math.tau / 4, math.atan2(*down[::-1]), q2 - math.tau / 4])
+    links = 2 * round(ends[-1] / pitch / 2)  # an even number, for they are light and dark in turn
+    gap = ends[-1] / links
+    turns = np.broadcast_to(np.asarray(turns, float), (len(st.frames),))
+    for w, r, mid, q in ((first, r1, ends[1] + arc1 / 2, phi), (second, r2, ends[3] + arc2 / 2, phi + math.tau / 2)):
+        if n1:  # a tooth stands between two links in the middle of the arc
+            q -= ((round(mid / gap - 0.5) + 0.5) * gap - mid) / r
+            st.nodes[w].rest["ry"] = -q
+        bearer = _bearer(st, w, second if w == first else first)
+        if (bearer, "ry") in st.channels:
+            raise ValueError(f"P.chain turns {bearer!r} by itself: take out your st.spin(\"{bearer}\", ...)")
+        st.spin(bearer, turns * (r1 / r if not n1 else n1 / (n1 if w == first else n2)))
+    s = np.linspace(0, ends[-1], 161)
+    x, z, _ = at(s)
+    thick = (0.13 if n1 else 0.12) * pitch
+    st.part(name, S.tube(np.stack([x, np.full(161, y), z], axis=1), thick, 8), dark, parent)
+    size = (1.14 * gap, 0.62 * pitch, 0.66 * pitch) if n1 else (0.5 * gap, 0.34 * pitch, 0.34 * pitch)
+    mesh = S.block(size, 0.2 * min(size))
+    for k in range(links):
+        x, z, way = at(k * gap + math.tau * r1 * turns)
+        st.part(f"{name}.{k + 1}", mesh, dark if k % 2 else light, name, (0, y, 0))
+        st.move(f"{name}.{k + 1}", x=x, z=z, ry=-np.unwrap(way))
+    st.driven |= {name, first, second}
+    return name

@@ -163,15 +163,19 @@ def to_scale(true_sizes, biggest, smallest=0.01):
 def zoom(st, start, end, f0, f1, lens=50):
     """Move the camera between two (at, aim) pairs, closing by the same ratio on every frame.
     A straight move would crawl at first and rush at the end."""
+    st.camera(*between(start, end, smooth((st.frames - f0) / (f1 - f0))), lens)
+
+
+def between(start, end, s):
+    """(at, aim) on every frame, for a camera that is the share s (0 .. 1, one per frame) of the way between two pairs."""
     (a0, b0), (a1, b1) = [[np.array(x, float) for x in pair] for pair in (start, end)]
     d0, d1 = np.linalg.norm(a0 - b0), np.linalg.norm(a1 - b1)
-    s = smooth((st.frames - f0) / (f1 - f0))
     d = d0 * (d1 / d0) ** s
     w = s if abs(d1 / d0 - 1) < 1e-3 else (d - d0) / (d1 - d0)
     way = (a0 - b0) / d0 * (1 - s)[:, None] + (a1 - b1) / d1 * s[:, None]
     way /= np.linalg.norm(way, axis=1)[:, None]
     aim = b0 + (b1 - b0) * w[:, None]
-    st.camera(aim + way * d[:, None], aim, lens)
+    return aim + way * d[:, None], aim
 
 
 def pill(w, h, radius, half):
@@ -189,7 +193,7 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
     part. Set the camera first. One short line; step puts a number in a coloured disc before it.
 
     place: (across, up) of the middle of the plate, 0..1 of the frame, each one number or one per frame, moved in from the edge if needed.
-    point: in the part's own axes. height: font size as a share of the frame height.
+    point: in the part's own axes, one for all or one per frame. height: font size as a share of the frame height.
     hide: 0 shown .. 1 hidden, one per frame, for a label whose thing goes out of sight."""
     w = DEPTH * 36 / st.lens
     h = w * st.size[1] / st.size[0]
@@ -233,9 +237,9 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
         put(".step", None, "plate", 0.975, side, text=str(step))
         st.nodes[name + ".step"].fit = (em * 0.85, em)
     if part:
-        tip = []
+        tip, points = [], np.broadcast_to(np.asarray(point, float), (len(st.frames), 3))
         for i in range(len(st.frames)):
-            q = np.linalg.inv(st.world("Camera", i)) @ st.world(part, i) @ np.array([*point, 1.0])
+            q = np.linalg.inv(st.world("Camera", i)) @ st.world(part, i) @ np.array([*points[i], 1.0])
             if q[2] >= -1e-6:
                 raise ValueError(f"label {name!r}: its point on {part!r} is behind the camera at frame {st.frames[i]}")
             tip.append(q[:2] * DEPTH / -q[2])
@@ -248,7 +252,7 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
         for suffix, paint, r, z in ((".ring", "plate", 0.21, 1.0), (".dot", "accent", 0.13, 0.995)):
             n = put(suffix, shapes.lathe([(0, -em * 0.004), (em * r, -em * 0.004), (em * r, em * 0.004), (0, em * 0.004)], 24), paint, z)
             st.move(n, x=tip[:, 0] * z, y=tip[:, 1] * z)
-        st.nodes[name].points_at = (part, tuple(point))
+        st.nodes[name].points_at = (part, points)
     return name
 
 
