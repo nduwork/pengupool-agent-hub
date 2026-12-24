@@ -186,7 +186,9 @@ def selftest():
                 assert k in keys and k in listed, f"calls: {k}"
 
             # facts that no number decides are one sheet of questions, not one warning each
-            assert not movie.read_findings("WARN 15 facts: row 2: frame 1 (1 frame(s)): no exact check: a reviewer compares it with the source", 0, "")
+            eye = "WARN 15 facts: row 2: frame 1 (1 frame(s)): no exact check: a reviewer compares it with the source\n  cause:  x\n"
+            assert not movie.read_findings(eye, 0, "")
+            assert [w["more"] for w in movie.read_findings(f"WARN {WARNING}\n  cause:  y\n" + eye, 0, "")] == [["  cause:  y"]]  # its lines go with it
             eye = {"id": "row 2", "claim": "It is hot", "quote": "the sun is hot", "check": "eye"}
             png(os.path.join(d, "00001.png"), lambda x, y: (9, 9, 9), 64, 36)
             one = movie.facts_sheet(movie.Movie(p), "01", [1], d, d, {"facts": [eye, {**eye, "id": "row 3", "check": "note"}, {"id": "row 4", "check": {"kind": "count"}}]})

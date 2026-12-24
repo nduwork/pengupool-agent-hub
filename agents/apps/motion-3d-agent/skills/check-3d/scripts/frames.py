@@ -86,7 +86,7 @@ def report(found):
     for level, rule, f, what in found:
         groups.setdefault((level, rule), []).append((f, what))
     return [line for (level, rule), hits in sorted(groups.items())
-            for line in (f"{level} {rule}: frame {hits[0][0]} ({len(hits)} frame(s)): {hits[0][1]}", *advice.lines(rule, None, *hits[0]))]
+            for line in (f"{level} {rule}: frame {hits[0][0]} ({len(hits)} frame(s)): {hits[0][1]}", *advice.lines(rule, None, *hits[0], level=level))]
 
 
 # --- selftest ---

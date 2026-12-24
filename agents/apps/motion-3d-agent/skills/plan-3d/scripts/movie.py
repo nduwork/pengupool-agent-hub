@@ -355,12 +355,14 @@ def script(m, name, *args, blend=None):
 
 def read_findings(text, code, log):
     """The faults a script printed, each with its cause and change. A crash becomes one fault in plain words."""
-    out = []
+    out, mine = [], False
     for line in text.splitlines():
-        m = re.match(r"(FAIL|WARN|BAD INPUT) (?!.*no exact check)(.*)", line)  # those facts are compared on one sheet of their own
+        m = re.match(r"(FAIL|WARN|BAD INPUT) (.*)", line)
         if m:
+            mine = "no exact check" not in line  # those facts are compared on one sheet of their own; their lines go too
+        if m and mine:
             out.append(finding("WARN" if m.group(1) == "WARN" else "FAIL", m.group(2), []))
-        elif out and re.match(r"  (cause|where|change|line|call): ", line):
+        elif mine and re.match(r"  (cause|where|change|line|call): ", line):
             out[-1]["more"].append(line)
     if code and not any(f["level"] == "FAIL" for f in out):
         said = [x.strip() for x in text.splitlines() if re.search(r"(Error|make_checks|blender_sandbox|export): ", x) and "script failed" not in x]
@@ -730,7 +732,9 @@ def stills_sheet(m, s, k, picks, folder, d, samples, subjects, asked):
          ask("Does an animal, a person or a vehicle show too few or too many legs, arms, wings or wheels?", "no", "scene.py: turn it, so that all of them can be seen, or correct their number"),
          ask("Is a picture almost black, washed out or a single colour?", "no", "scene.py: other colours, or another camera place"),
          ask("Does the line of a label run over another thing, so that it could mean that one?", "no", "scene.py: name that part in another step, or move the thing in the way"),
-         ask("Cover the labels in your mind: is there a thing that you could not name, or that is too small to make out?", "no", "scene.py: make it larger, give it its typical shape and colour, or leave it out")]
+         ask("Cover the labels in your mind: is there a thing that you could not name?", "no", "scene.py: give it its typical shape and colour, or leave it out"),
+         ask("Does a caption speak of something that is too small to see here, such as teeth, a joint or a gap?", "no",
+             "scene.py: move the camera in on that part, with CLOSE if the template has it, or make the part larger")]
     if any(re.search(r"\.(eye|mouth)\b", n) for n in everything):
         q += [ask("Is an eye, a brow or the mouth missing, doubled or off the face?", "no", "scene.py: use characters.face as the template does"),
               ask("Could an arm or hand pose be read as rude?", "no", "scene.py: replace the pose by a sign, a tick or an arrow")]
@@ -929,7 +933,7 @@ def work(m, stage, s):
     end = re.search(r"\nEXIT (\d+)\n$", said)
     if not end:
         tail = [x for x in said.splitlines() if x.strip()][-1:] or ["no message"]
-        raise Refused(f"the {stage} stopped before its end: {tail[0]}", f"give the same command once more. If it stops again, report this and the log {log}")
+        raise Refused(f"the {stage} stopped before its end: {tail[0]}", f"give the same command once more. If it stops again, stop and report this with the log {log}")
     if "Traceback (most recent" in said:  # the log keeps it
         said = said[said.rindex("\nthe ") + 1:]
         end = re.search(r"\nEXIT (\d+)\n$", said)
@@ -948,7 +952,7 @@ def background(m):
             code = 2
         except Exception as e:
             traceback.print_exc()
-            print(f"the {j['stage']} itself failed: {type(e).__name__}: {e}. Report this, with the file {m.scratch}/job.log")
+            print(f"the {j['stage']} itself failed: {type(e).__name__}: {e}. Stop and report this, with the file {m.scratch}/job.log")
             code = 2
         print(f"\nEXIT {code}", flush=True)
 

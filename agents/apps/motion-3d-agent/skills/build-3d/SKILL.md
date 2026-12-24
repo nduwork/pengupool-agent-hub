@@ -32,7 +32,7 @@ python3 <helper>/skills/plan-3d/scripts/movie.py check <movie> <shot>
 
 7. Exit 5 or `NOT FINISHED`: give the same command again. It goes on where it was.
 8. `FAIL` or `BAD INPUT`: read its `change:` line. Make that one change at the place in `where:`. Go to step 6.
-9. `passed`: go to `check-3d`.
+9. `passed`: go to `check-3d`. The warnings are settled there; correct one now if its `change:` line is easy.
 
 Repair one fault at a time, the first one printed first. One change often removes several.
 
@@ -44,7 +44,9 @@ After 3 failed repairs of the same fault, `check` refuses to go on. Then:
 2. Wait for the answer. Do not try a fourth change.
 3. Give the command it printed, with the answer you got.
 
-Also stop and report when a line says `made by the template itself` or `Report this`. Do not work around it.
+**Only a FAIL or BAD INPUT can end the work. A warning never does: correct it, or accept it with a reason.**
+
+Also stop when the `change:` line of a FAIL or of BAD INPUT, or a `NEXT:` line, says `stop and report`. Do not work around it.
 
 ## Never
 

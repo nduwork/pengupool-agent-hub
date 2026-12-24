@@ -38,10 +38,12 @@ python3 <helper>/skills/plan-3d/scripts/movie.py look <movie> <sheet> <code> no,
 
 ## Warnings
 
-Each warning needs one of two things before the video can be exported:
+**Only a FAIL or BAD INPUT can end the work. A warning never does: correct it, or accept it with a reason.** Do one of the two for each, before the video
+can be exported:
 
 - **Correct it**: make the change in its `change:` line and check again. It is gone from the next check.
-- **Accept it**, when it is right as it is. Say what you compared or why it is meant:
+- **Accept it**, when it is right as it is, or when you cannot change it and the picture is still clear. Say what you
+  compared or why it is meant:
 
 ```bash
 python3 <helper>/skills/plan-3d/scripts/movie.py answer <movie> <id> "<reason, one sentence>"

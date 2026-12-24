@@ -212,18 +212,26 @@ FAULTS = [
 
 # In a template the camera, the labels and checks.json are made by code, so another change is needed there: (rule, pattern, change)
 WORDS = "Shorten its words, the same way in STEPS and in \"words\" in facts.json"
+# A FAIL that no marked part can repair ends the work; a warning never does: {stop} below becomes one or the other
+STOP, ACCEPT = "If that does not help, stop and report this fault.", "If the picture is still clear, accept the warning and say why."
 IN_TEMPLATE = [
+    (14, r"", "scene.py: give the move of {what} more time, such as st.during(2, 0.1, 0.9), or a shorter way. {stop}"),
+    (15, r"squashed", 'facts.json: write "size": "X", "Y" or "Z" for the side that counts into the "check" of that row, or "all" if both have the same shape. {stop}'),
     (15, r"belongs to no fact", 'facts.json: add its words to "words" of the row that proves them. A title that claims nothing gets its own row: {{"words": "<the title>", "check": "plain"}}.'),
-    (17, r"", 'scene.py: move {a} towards the part beside it until they overlap. If it hangs in the air, flies or falls in life, add "{a}" to FREE. If the template has no FREE, stop and report.'),
-    (20, r"^spans", "scene.py: make the parts that reach out farthest smaller, or move them less. The camera follows by itself."),
-    (20, r"m tall, planned", "none if it is meant to grow, such as a lift: accept the warning and say so. If a part flies away from the rest, move it less in scene.py. If neither fits, stop and report."),
-    (20, r"^only", "scene.py: if a part moves far away from the rest, move it less. If none does, stop and report."),
+    (17, r"", 'scene.py: move {a} towards the part beside it until they overlap. If it hangs in the air, flies or falls in life, add "{a}" to FREE, if the template has it. {stop}'),
+    (20, r"^spans", "scene.py: if CLOSE = (step, parts) moves the camera in, the rest of the thing leaves the picture: name more parts there, up to all of them, or write CLOSE = None. "
+     "If not, make the parts that reach out farthest smaller, or move them less. {stop}"),
+    (20, r"m tall, planned", "none if it is meant to grow, such as a lift: accept the warning and say so. If a part flies away from the rest, move it less in scene.py."),
+    (20, r"^only", "scene.py: if a part moves far away from the rest, move it less. {stop}"),
     (20, r"^its .+ m from|drawn across|no start and end|never shown", "scene.py: in ARROWS, name two other parts, or another step."),
     (21, r"its words need", WORDS + ', or give that step more time in lines.json: more spoken words, or a larger "after". Then run voice again.'),
     (21, r"does not check", 'facts.json: write the name of the part that the label points at in "part" of that row, or name it in "check".'),
     (21, r"a number its fact", 'Correct the number in STEPS and in "words". If the source gives this number, add it to "claim" of that row.'),
     (21, r"outside the picture|hides that spot|never shown", "scene.py: in STEPS, name the part in a step in which it can be seen, or move what hides it."),
-    (21, r"contrast|letters are|safe area|covers|overlap or touch|its marker hides|its dot lies", WORDS + ", or name the part in another step."),
+    (21, r"its marker hides", 'scene.py: move the camera in on {o}, with CLOSE = (step, ["{o}"]) if the template has it, or make {o} larger. {stop}'),
+    (21, r"its dot lies", "scene.py: in STEPS, name a larger part that {o} belongs to, or make {o} wider on the side that faces the camera. {stop}"),
+    (21, r"its line runs across", "scene.py: in STEPS, name {p} in another step, or move {o} out of the way. {stop}"),
+    (21, r"contrast|letters are|safe area|covers|overlap or touch", WORDS + ", or name the part in another step. {stop}"),
     (23, r"", "scene.py: see whether everything is hidden on this frame: look at every fade in the marked parts."),
 ]
 BY_HAND = r"X\.label|X\.arrow|X\.zoom|st\.fit|st\.camera|checks\.json"  # what no marked part of a template holds
@@ -237,7 +245,7 @@ ERRORS = [
     (r"patch: cannot clear", "The patch cannot lie on the surface without cutting into it.", "Make the patch smaller, or give a larger lift, such as lift=0.02."),
     (r"no look named|look is 'ink'", "The look has a name that does not exist.", 'Write look="round" in Stage(...).'),
     (r"ink outline cannot fade", "The ink look cannot fade a part that has an outline.", "Add line=0 to the st.add of that part."),
-    (r"off the checked scene", "Blender placed a part elsewhere than the check saw it. This is a fault of the helper, not of your scene.", "Do not work around it. Report this message."),
+    (r"off the checked scene", "Blender placed a part elsewhere than the check saw it. This is a fault of the helper, not of your scene.", "Do not work around it. Stop and report this message."),
     (r"along: the path", "The move is longer than its path.", "Use a longer path, or a shorter distance in drive(...)."),
     (r"gait: needs frames", "The walk is not finished when the shot ends.", "Use a higher speed or a shorter distance in gait(...), or a longer shot."),
     (r"16-bit PCM", "The voice file has a format this script cannot read.", "Make the project with `movie.py new --voice <file>`: it converts the voice."),
@@ -291,7 +299,7 @@ ERRORS = [
     (r"pass --muted", "Someone talks, but there is no scene without the voice.", "Use `movie.py check`: it makes both."),
     (r"face control", '"talking" names something that is not in the scene.', 'Write "<part>#<key>" with the names used in st.talk.'),
     (r"names a pair not in solids", '"may_touch" names something that is not in "solids".', 'Add both names to "solids", or remove the pair.'),
-    (r"the sandbox does not hold", "The sandbox let something through that it must block.", "Stop. Do not run any scene. Report this message."),
+    (r"the sandbox does not hold", "The sandbox let something through that it must block.", "Do not run any scene. Stop and report this message."),
     (r"is off the edge of the body", "A part of the face lies outside the body.", "Give face(...) a height z where the body is wide enough, a smaller scale, or a smaller apart."),
     (r"came out silent", "The system voice made no sound.", "Give voice_draft.py --voice a voice that this machine has: `say -v '?'` lists them."),
     (r"starred twice", "The same word has *stars* in two places in lines.json, so its time is not clear.", "Star it once, or star a longer phrase in one of the two places."),
@@ -324,26 +332,28 @@ def origin(rule, what, checks):
     return next((x for x in facts + [parts.get(n) for n in names] if x), None)
 
 
-def lines(rule, what, frame, measured, checks=None):
-    """The lines under a fault: cause, where, change. rule: '1 support'."""
+def lines(rule, what, frame, measured, checks=None, level="FAIL"):
+    """The lines under a fault: cause, where, change. rule: '1 support'. Only a FAIL may say "stop and report"."""
+    warn = level == "WARN"
     row, m = pick(FAULTS, int(rule.split()[0]), measured)
     if row is None:
-        return ["  cause:  not known", "  change: report this message"]
+        return ["  cause:  not known", "  change: " + (ACCEPT if warn else "stop and report this message.")]
     a, _, b = re.sub(r" (on|of|and) ", "\0", what or "", count=1).partition("\0")
-    say = {**m.groupdict(), "what": what or "it", "a": a, "b": b or a, "frame": frame}
+    say = {**m.groupdict(), "what": what or "it", "a": a, "b": b or a, "frame": frame, "stop": ACCEPT if warn else STOP}
     cause, change, where = row[2].format(**say), row[3].format(**say), origin(rule, what, checks)
-    if where == "template":
+    if where == "template" and not warn:
         return [f"  cause:  {cause}", "  where:  made by the template itself, not by you", "  change: nothing. Stop and report this fault: it is a mistake in the helper."]
     if (checks or {}).get("parts"):
         own = next((c for r, p, c in IN_TEMPLATE if r == row[0] and re.search(p, measured)), None)
-        change = own.format(**say) if own else "the template sets this by itself. Stop and report this fault." if re.search(BY_HAND, change) else change.replace("st.add(", "st.part(")
+        change = own.format(**say) if own else "the template sets this by itself. " + (ACCEPT if warn else "Stop and report this fault.") if where == "template" or re.search(BY_HAND, change) else change.replace("st.add(", "st.part(")
+    where = "made by the template itself, not by you" if where == "template" else where
     return [f"  cause:  {cause}"] + [f"  where:  {where}"] * bool(where) + [f"  change: {change}"]
 
 
 def error(text, where=""):
     """Three lines for an error message."""
     row, _ = pick(ERRORS, text)
-    cause, change = row[1:] if row else ("Not a known mistake.", "Read the message and correct the line it names. If it names no line of yours, report it.")
+    cause, change = row[1:] if row else ("Not a known mistake.", "Read the message and correct the line it names. If it names no line of yours, stop and report it.")
     return [f"BAD INPUT {where}{text}", f"  cause:  {cause}", f"  change: {change}"]
 
 
@@ -461,6 +471,13 @@ def selftest():
         if re.search(BY_HAND, change):
             measured = re.sub(r"\(\?P<o>.+?\)|\|.*|[\^$]", "", pattern).replace(".+", "x").replace("\\", "")
             assert not re.search(BY_HAND, lines(f"{number} x", "it", 1, measured, made)[-1]), (number, pattern)
+    for number, pattern, *_ in FAULTS + IN_TEMPLATE:  # a warning never ends the work, whoever made the part and whatever it says
+        said = re.sub(r"\(\?P<\w>.+?\)|\\d|\\", "7", pattern.split("|")[0]).replace(".+", "x").strip("^$")
+        for checks in (None, made, {"parts": {"it": "template"}}):
+            text = lines(f"{number} x", "it", 1, said, checks, "WARN")[-1]
+            assert not re.search("report", text, re.I), (number, pattern, text)
+    for _, _, change in ERRORS:  # one wording for the one thing that ends the work: build-3d tells the author to look for it
+        assert not re.search("report", change, re.I) or re.search("stop and report", change, re.I), change
     assert faults > 80 and errors > 40, (faults, errors)
     assert "0.1200" in lines("1 support", "Cup", 3, "+0.1200 m from Table")[1]
     made = {"parts": {"Cup": "scene.py, PARTS", "Tray": "template"}, "facts": [{"id": "x", "from": "facts.json, row 3"}]}

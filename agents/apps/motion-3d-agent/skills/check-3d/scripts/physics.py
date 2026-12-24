@@ -231,7 +231,7 @@ def report(found, checks=None):
         groups.setdefault((level, rule, what), []).append((f, measured))
     return [line for (level, rule, what), hits in sorted(groups.items())
             for line in (f"{level} {rule}: {what}: frame {hits[0][0]} ({len({h[0] for h in hits})} frame(s)): {hits[0][1]}",
-                         *advice.lines(rule, what, *hits[0], checks))]
+                         *advice.lines(rule, what, *hits[0], checks, level))]
 
 
 # --- selftest ---

@@ -12,6 +12,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `PARTS` | `(name, mesh, colour, how far it sinks into the part below)` from the bottom up | exploded |
 | `THINGS` | `(name, mesh, colour)`, or `(name, make)` for a thing of several parts | sizes |
 | `BUILD` | A function that adds each part with `st.part` and moves it with `st.move` | mechanism, presenter |
+| `FRONT` | Names of the parts that fade away in step 1, so that the inside shows. Nothing hides the inside: `[]` | mechanism |
 | `JOINTS` | Points where two moving parts are held together, or `[]` | mechanism |
 | `SCENERY`, `ACTIONS`, `ARROWS` | The setting; one function for each step; `(step, from part, to part)` | process |
 | `FREE` | Names of the parts that hang in the air, fly or fall. Any other loose part is a fault | process |
@@ -19,6 +20,9 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `EVENTS` | `{step: (who, what)}`: what that step shows. The motion is timed to it, whatever the length of the voice | turning |
 | `LEAN`, `PLACES`, `HALVES`, `SEEN`, `ECLIPSE` | A leaning axis; a house or pin on a globe; "Day" and "Night" under its halves; how a moon looks from a planet; the shadow of the Earth on the Moon | turning |
 | `OUTSIDE`, `MARK` | Extra details, or only `outside = None`, `mark = None`. Keep the name | layers, presenter |
+| `TURN` | Degrees that the thing is turned at the start, such as 24 | mechanism, exploded |
+| `CLOSE` | `(step, ["Part", "Part"])`: during that step the camera moves in on these parts, and it stays there. Use it when a caption speaks of something small, such as teeth. Else `None` | mechanism |
+| `OPEN`, `CLOSE` | The steps in which it opens and closes; `CLOSE = None` is the last one | exploded |
 | `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio` | all but turning, which is in space |
 
 Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its value only.
@@ -61,7 +65,6 @@ In `BUILD` and `SCENERY`: `P.house(st, "House", name, (1, 0, 0))`.
 | `P.animal` | `Dog`, `Cat`, `Horse`, `Zebra`, `Cow`, `Giraffe`, `Elephant`: the name says which, or `kind="cow"`. Another coat: `coat=`, `pattern=` |
 | `P.person`, `P.door`, `P.house` | For a size comparison, or a setting |
 | `P.mountain` | `top="#F7FBFF"` is snow. A volcano: `crater=0.2`, and `open_front=True` to look inside |
-
 | `P.globe`, `P.moon`, `P.sun` | The Earth with its continents, `radius=`, `axis=True`; the Moon; a Sun that glows |
 | `P.pin` | Marks a place |
 | `st.sunlight("Sun", "Earth")` | Lights everything under `Earth` from where `Sun` is, wherever that moves. Call it last |
