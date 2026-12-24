@@ -18,7 +18,7 @@ def _cap(radius, angle, rings=16, n=48, inner=0.0):
     for k in range(rings + 1):
         a = math.radians(inner + (angle - inner) * k / rings)
         for i in range(n):
-            b = 2 * math.pi * i / n
+            b = math.tau * i / n
             verts.append((radius * math.sin(a) * math.cos(b), -radius * math.cos(a), radius * math.sin(a) * math.sin(b)))
     for k in range(rings):
         for i in range(n):
@@ -32,9 +32,9 @@ def _lash(radius, thick, spread=78, n=40, m=10):
     verts, faces = [], []
     for i in range(n + 1):
         a = math.radians(-90 - spread + 2 * spread * i / n)
-        r = thick * math.sin(math.pi * i / n) ** 0.6 + 1e-5
+        r = thick * math.sin(math.tau / 2 * i / n) ** 0.6 + 1e-5
         for j in range(m):
-            b = 2 * math.pi * j / m
+            b = math.tau * j / m
             d = radius + r * math.cos(b)
             verts.append((d * math.cos(a), r * math.sin(b), d * math.sin(a)))
     for i in range(n):

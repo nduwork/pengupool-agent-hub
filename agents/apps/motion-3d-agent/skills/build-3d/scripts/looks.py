@@ -211,7 +211,7 @@ class Look:
         the floor blends into on the curve."""
         row = [(front, self.floor), (back - bend, self.floor)]
         row += [(back - bend + bend * math.sin(a), self.floor + bend * (1 - math.cos(a)))
-                for a in (math.pi / 2 * k / 24 for k in range(1, 25))] + [(back, self.floor + height)]
+                for a in (math.tau / 4 * k / 24 for k in range(1, 25))] + [(back, self.floor + height)]
         verts = [(x, y, z) for y, z in row for x in (-half, half)]
         me = bpy.data.meshes.new("Backdrop")
         me.from_pydata(verts, [], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(row) - 1)])
