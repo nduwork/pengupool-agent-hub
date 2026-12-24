@@ -23,12 +23,13 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `TURN` | Degrees that the thing is turned at the start, such as 24. In `mechanism` it then turns to face us in step 1; `(24, -50)` turns it to -50 and it stays so: use that when one part hides another | mechanism, exploded |
 | `CLOSE` | `(step, ["Part", "Part"])`: from that step on these parts fill the picture, and the rest may leave it. Use it when a caption speaks of something small, such as teeth. Several moves: `[(3, ["Ring", "Chain"]), (5, ["Bike"])]`; the name of the whole goes back out. No move: `None` | mechanism |
 | `OPEN`, `CLOSE` | The steps in which it opens and closes; `CLOSE = None` is the last one | exploded |
+| `VIEWS` | The pictures that the film cuts between, each until the next: `[(1, "wide"), (2, "close", "Crust"), (4, "inside", "Core")]`. `wide`: the whole thing, with a label for every layer named so far. `close`: the cut face where that layer shows. `inside`: from above into the opening, as far as that layer. `None`: the helper makes the list, one picture for each step, so a `layers` shot has cuts unless you write `[(1, "wide")]`: one picture for the whole shot | layers |
 | `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio` | all but turning, which is in space |
 
 Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its value only.
 
 In `mechanism`, a label shows in the step that names its part, then it leaves. To keep it, name the part again in the next step. In the other templates
-the labels stay and add up. The dot finds a spot that the camera sees, and stands still when the part turns: add no part only to hold a dot.
+the labels stay and add up. The dot finds a spot that the camera sees, and stands still when the part turns: add no part only to hold a dot. In `layers` and `presenter` it sits on the cut wall.
 To choose the spot yourself, write `st.dot("Part", (x, y, z))`, a point on the surface of its mesh, after the part is made: in `BUILD`, or in `SCENERY` or `ACTIONS` of `process`.
 
 In `sizes`, each thing comes up out of the ground in the first step that names it, with its label. One that no step names is there from step 1. The camera
@@ -121,8 +122,8 @@ Never type a frame number: steps change length with the voice. A part name has l
 
 - A step lasts 1.2 s, and 0.4 s more for each part it names, up to 25 s. The check says which line is too short or long.
 - The picture is at least as wide as it is high, such as 1280x720 or 1080x1080.
-- `layers`: five labels at most. When the last steps name two or more small layers, under 0.3 of the whole, the camera
-  moves in on them and the outer labels leave. So name the layers from the outside in.
+- `layers`: five labels at most. Name the layers from the outside in, one in each step, and end with a step
+  that names none: it shows the whole again with every label.
 - A caption takes two lines at most; a label one to three words. `\n` breaks a label.
 - A layer thinner than 2% of the whole, or a thing smaller than 3% of the largest, cannot be seen: the check says what to do.
 - The camera comes as close as the words allow, by itself. Is a thing still small? Then the whole is too wide or too high for it: leave out empty ground, or use `CLOSE`.

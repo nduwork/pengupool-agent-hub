@@ -43,6 +43,7 @@ def make(shot):
     return {"frames": [shot.first, shot.last], "tolerance": {"metres": 0.004, "degrees": 1.0},
             **{k: shot.plan.get(k, []) for k in SECTIONS}, "facts": facts, "plain_labels": plain,
             "lively": [{"object": f"Step{n}", "frames": list(shot.step(n)), "from": f"scene.py, STEPS, step {n}"} for n in range(1, len(shot.steps) + 1)] if shot.lively else [],
+            "cuts": {"frames": [v[2] for v in shot.views[1:] if v[0] in shot.cuts], "objects": sorted(shot.family("Camera"))},
             "shows": shot.shows, "joined": shot.joined, "loose": shot.loose, "odd": shot.odd,
             "origins": origins, "parts": {n: source(n) for n in shot.nodes}}
 

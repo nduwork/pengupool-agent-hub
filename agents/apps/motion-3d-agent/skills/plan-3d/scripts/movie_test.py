@@ -36,6 +36,8 @@ def selftest():
     for rows in ([{"object": "Mill"}], [{"object": "Mill", "frames": [1, 9]}, {"object": "Mill", "frames": [60, 90]}]):  # one subject: always
         assert [q["ask"] for q in movie.cut_off(rows, [1, 40])] == ["Is a part of Mill cut off by the edge of a picture?"]
 
+    assert not movie.cut_off([{"object": "Mill", "frames": [1, 9]}], [40], True)  # a close view shows a piece of it
+
     def do(*argv):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):

@@ -122,6 +122,7 @@ def judge(checks, samples):
                 bad("13 soft", e["object"], f, f"volume changed by {change:+.0%}")
 
     # 14, a hint only: one frame moves far more than its neighbours, in any part of the scene
+    cuts = checks.get("cuts", {"frames": [], "objects": []})  # the camera, and the words that hang before it, may be elsewhere after a cut
     tracks = {n: [look(f, "pose", n) for f in range(first, last + 1)] for n in samples["frames"][str(first)]["pose"]}
     for name, ms in tracks.items():
         size = [math.sqrt(sum(m[i] ** 2 for i in (0, 4, 8))) for m in ms]
@@ -133,7 +134,7 @@ def judge(checks, samples):
         step = [d / (b - a) for d, (a, b) in zip(far, pairs)]
         for i, (a, b) in enumerate(pairs):  # a jump out and back is two big steps, so compare with those further off
             near = max([step[j] for j in (i - 3, i - 2, i + 2, i + 3) if 0 <= j < len(step)], default=0)
-            if not (tiny[a] or tiny[b]) and far[i] > 0.05 + 4 * near * (b - a) and name not in checks.get("may_jump", []):
+            if not (tiny[a] or tiny[b]) and far[i] > 0.05 + 4 * near * (b - a) and name not in checks.get("may_jump", []) and not (first + b in cuts["frames"] and name in cuts["objects"]):
                 bad("14 jump", name, first + b, f"{far[i]:.3f} m " + ("in one frame" if b - a == 1 else f"while it is hidden for {b - a - 1} frame(s)"), "WARN")
     return out
 
@@ -231,6 +232,12 @@ def selftest():
         for f in hidden:
             s["frames"][str(f)]["show"] = {"Bird": 0.0}
         assert ["14 jump"] * seen == [r for _, r, *_ in judge(c, s)], f"a jump while hidden on {list(hidden)}"
+    c, s = copy.deepcopy((checks, samples))
+    for f in range(12, 21):
+        s["frames"][str(f)]["pose"]["Bird"] = matrix(f / 10, 3, 9)
+    for at, seen in ((12, False), (13, True)):  # a camera cut excuses its own frame only
+        c["cuts"] = {"frames": [at], "objects": ["Bird"]}
+        assert ["14 jump"] * seen == [r for _, r, *_ in judge(c, s)], f"a jump at a cut on {at}"
     print("ok  14 jump: over a short gap too; after a long one, or before it comes, it may be anywhere")
     print(f"contacts selftest: clean scene passes, {len(cases)} planted faults caught")
 

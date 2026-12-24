@@ -116,9 +116,11 @@ def ready_parts(folder):
 
 
 def fills(st):
-    """The share of its room that the picture uses in the last view: what is shown, with the words that stand by it."""
-    q = np.concatenate([audit.project(st, st.family_verts(n, i), i)[0] for i in np.linspace(st.views[-1][3] - st.first, len(st.frames) - 1, 9).astype(int)
-                        for n in [*st.views[-1][1], *(k for k, p in st.nodes.items() if p.role == "label" and re.match(r"L\d+\.[^.]+$", k) and st.value(k, "fade", i) < 0.5)]])
+    """The share of its room that the picture uses in the last view of whole things: what is shown, with the words that stand by it."""
+    k = max(k for k, v in enumerate(st.views) if st.cuts.get(v[0], {}).get("points") is None)
+    end = st.views[k + 1][2] - st.first if k + 1 < len(st.views) else len(st.frames)
+    q = np.concatenate([audit.project(st, st.family_verts(n, i), i)[0] for i in np.linspace(st.views[k][3] - st.first, end - 1, 9).astype(int)
+                        for n in [*st.views[k][1], *(k for k, p in st.nodes.items() if p.role == "label" and re.match(r"L\d+\.[^.]+$", k) and st.value(k, "fade", i) < 0.5)]])
     return max(np.ptp(np.clip(q[:, 0], 0, 1)) / 0.88, np.ptp(np.clip(q[:, 1], 0, 1)) / (0.6 if "Note" in st.nodes else 0.7))
 
 
@@ -433,6 +435,26 @@ def gear_train(folder, source):
     refused("mechanism: P.gears without turns", folder, swap(line, '    P.gears(st, ["Big", "Small", "Last"])\n'), rows, "give turns")
 
 
+def dots_on_the_cut(name, folder, source, rows):
+    """layers and presenter: the dot of each cut layer sits on the wall of the cut, the labels stand in order from the outside in, and no two lines cross."""
+    for half in ("(1, 1, 1)", "(1, 1, 1.3)", "(1.2, 0.9, 0.8)"):
+        st = load(shot(folder, re.sub(r"(?m)^SHAPE, HALF = None, \([^)]*\)", f"SHAPE, HALF = None, {half}", source), rows, 4))
+        order, i = [p for p, _ in re.findall(r'\("(\w+)", "(#\w+)"\)', re.search(r"(?ms)^PARTS = .*?\]", source)[0])], len(st.frames) - 1
+        labels = {p.points_at[0]: p for p in st.nodes.values() if hasattr(p, "points_at") and p.points_at[0] in order}
+        assert set(labels) == set(order), set(labels)
+        lines = []
+        for part in order:
+            spot = np.broadcast_to(labels[part].points_at[1], (len(st.frames), 3))[i]
+            assert part == order[-1] or abs(spot[0] + spot[1]) < 0.01, f"{name} {half}: the dot of {part} is not on the cut wall: {spot.round(2)}"
+            m = st.world(part, i)
+            lines.append((audit.project(st, st.path(labels[part].name)[i][None], i)[0][0], audit.project(st, (m[:3, :3] @ spot + m[:3, 3])[None], i)[0][0]))
+        side = lambda a, b, c: np.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))  # noqa: E731
+        crossed = [(order[j], order[k]) for k, (a, b) in enumerate(lines) for j, (c, d) in enumerate(lines[:k]) if side(a, b, c) != side(a, b, d) and side(c, d, a) != side(c, d, b)]
+        sides = [[a[1] for a, b in lines if (a[0] > b[0]) == right] for right in (True, False)]
+        assert not crossed and all((np.diff(ys) < 0).all() for ys in sides), f"{name} {half}: lines cross: {crossed}, or the labels are out of order"
+    print(f"ok  {name}: each dot on the cut wall, labels from the outside in, no lines cross; a ball, a tall and a flat body")
+
+
 def pedals_and_chain(folder, source):
     """A drive made of ready parts: a close-up that leaves most of it out, labels that find their own place, and a chain that keeps pace."""
     said = ["Line a", "Line b", "Line c", "Line d", "Line e"]
@@ -549,12 +571,32 @@ def main():
                 for old, new, word in (("full\")}", "blue\")}", "no event"), ("1.4)", "0.5)", "would hit"), ('"moon", 0.3', '"cheese", 0.3', "the look of"), ('"sun", 0.5)', '"#FFFFFF", 0.5)', "0 suns")):
                     assert old in source, old
                     refused(f"turning: {word}", d, source.replace(old, new), rows, word)
-            if name == "layers":  # small layers at the end: the camera moves in, and nothing is wrong
+            if name in ("layers", "presenter"):
+                dots_on_the_cut(name, d, source.replace("VIEWS = None", "VIEWS = [(1, \"wide\")]"), rows)
+            if name == "layers":  # a picture for each step, cut hard, or the author's own list
+                path = shot(d, source, rows, 4)
+                st = load(path)
+                cuts = [st.step(n)[0] for n in (2, 3, 4)]
+                assert [v[2] for v in st.views] == [1, *cuts] and make_checks.make(st)["cuts"]["frames"] == cuts, st.views
+                way = np.linalg.norm(np.diff(st.path("Camera"), axis=0), axis=1)
+                assert [k + 2 for k in np.flatnonzero(way > 0.02)] == cuts and way[[f - 2 for f in cuts]].min() > 0.3, "the camera must cut, not move"
+                assert all(st.value(p, c, f - 1) < 1e-6 for f in cuts for p in ("Convection", "Radiative", "Core") for c in ("dim", "glow")), "light of the last step lingers after a cut"
+                own = lambda new: source.replace("VIEWS = None", "VIEWS = " + new)  # noqa: E731
+                st = load(shot(d, own('[(1, "wide"), (3, "wide")]'), rows, 4))
+                assert [v[2] for v in st.views] == [1, cuts[1]] and [(w["part"], w["step"]) for w in st.wanted] == [("Convection", 2), ("Radiative", 3), ("Core", 4), ("Convection", 3)], st.wanted
+                st = load(shot(d, own('(1, "wide")'), rows, 4))
+                assert len(st.views) == 1 and np.abs(np.diff(st.path("Camera"), axis=0)).max() < 0.1
+                refused("layers: a close view of another layer than its steps name", d, own('[(1, "wide"), (2, "close", "Convection")]'), [{**r, "number": 95} if r.get("number") == 70 else r for r in rows], "out of the picture", "VIEWS")
+                for new, say in (('[(1, "near", "Core")]', "write a list"), ('[(1, "close", "Kernel")]', "write a list"), ('"wide"', "write a list"), ('[(1, "wide"), (9, "close", "Core")]', "does not fit"),
+                                 ('[(2, "wide")]', "does not fit"), ('[(1, "close", "Core")]', "at least once")):
+                    refused(f"layers: VIEWS = {new}", d, own(new), rows, "VIEWS: ", say)
+                print("ok  layers: cuts to a picture for each step, or to VIEWS")
+            if name == "layers":  # small layers at the end, and nothing is wrong
                 path = shot(d, source, [{**r, "number": {70: 28, 25: 12}.get(r["number"], r["number"])} if "number" in r else r for r in rows], 4)
                 checks = make_checks.make(load(path))
                 found = run(path, checks)[0]
-                assert len(checks["in_frame"]) > 1 and not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
-                print("ok  layers: moves in on small layers")
+                assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
+                print("ok  layers: small layers")
             refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^(PLACE|EVENTS)\b.*\n", "", source), rows, "not defined")
     print("templates selftest: every template builds at every length and size")
     return 0

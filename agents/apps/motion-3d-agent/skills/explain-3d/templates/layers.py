@@ -23,10 +23,14 @@ TILT = 0  # degrees it leans to the side
 outside = None
 # END
 
+# CHANGE VIEWS: None: the helper makes the list. Or your own, each until the next: [(1, "wide"), (2, "close", "Convection"), (4, "inside", "Core")]
+VIEWS = None
+# END
+
 # CHANGE PLACE: outdoors, indoors, space, underwater or studio; in space nothing gets a stand
 PLACE = "space"
 # END
 
 
 def build(mute=False):
-    return T.layers(__file__, NAME, PARTS, STEPS, shape=SHAPE, half=HALF, surface=outside, tilt=np.radians(TILT), place=PLACE, mute=mute)
+    return T.layers(__file__, NAME, PARTS, STEPS, shape=SHAPE, half=HALF, surface=outside, tilt=np.radians(TILT), place=PLACE, views=VIEWS, mute=mute)
