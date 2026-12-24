@@ -1,0 +1,23 @@
+{
+  "host": "<engine address>",
+  "model": "<speech model>",
+  "voice": "",
+  "voices": ["<voice to audition>", "<voice to audition>"],
+  "whisper_model": "<installed Whisper model, smaller>",
+  "confirm_model": "<installed Whisper model, larger>",
+  "takes": "<takes per passage, 3 or more>",
+  "max_takes": "<most takes per passage>",
+  "loudness": "<LUFS>",
+  "true_peak": "<dBTP>",
+  "rate": "<Hz>",
+  "channels": "<1 or 2>",
+  "max_gap": "<seconds>",
+  "pace": ["<lowest words per minute>", "<highest>"],
+  "hard_words": [],
+  "out": "<folder>",
+  "sample_lines": "<lines to audition>",
+  "lines": [
+    {"say": "<first line of the script>", "after": "<seconds>"},
+    {"say": "<next line>", "after": "<seconds>", "new_passage": true}
+  ]
+}

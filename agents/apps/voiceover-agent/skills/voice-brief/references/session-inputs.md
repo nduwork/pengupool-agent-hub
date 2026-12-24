@@ -5,9 +5,9 @@ previous episode or the agent's own taste. If a field is missing, ask once and w
 
 | Field | What to ask for |
 | --- | --- |
-| Engine | Which engine, and how the session calls it: an API, a CLI, or a local server. For an Ollama speech model also its host URL |
+| Engine | Which engine, and how the session calls it: an API, a CLI, or a local server. When the session has none, recommend a local Ollama speech model (free, offline, no key) and ask. For Ollama also its host URL |
 | Model id | The model id, only if the engine requires one |
-| Voice id | The voice to use |
+| Voice id | The voice to use, or that the session wants an audition first |
 | Brief text | The brief text, or the direction the brief must follow |
 | Character and audience | Who speaks and who hears it |
 | Loudness target | Target integrated loudness for the finished mix |
@@ -20,7 +20,11 @@ previous episode or the agent's own taste. If a field is missing, ask once and w
 | Engine input cap | The longest passage the engine accepts, in words or characters |
 | Passage granularity | The longest passage, and any scene boundaries to respect |
 | Maximum internal gap | The longest silence a finished passage may contain |
+| Takes | How many takes per passage, and the limit before stopping to report |
+| Word check | Which installed Whisper models to use: a small one, and a larger one to confirm |
 | Paths | Where takes, mix, timeline and report go |
+| Hard words | Names and rare terms in the script, so that a misspelling by Whisper is not taken for a wrong word. None is an answer |
+| Word times | Whether the session needs a JSON file with the start and end of every word |
 | Lip-sync | Whether the mix needs per-frame mouth levels, and at what frame rate |
 | Disclosure | The disclosure string to record with the finished mix |
 
