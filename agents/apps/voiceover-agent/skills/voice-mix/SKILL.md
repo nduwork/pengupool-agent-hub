@@ -50,7 +50,8 @@ For an Ollama speech model, `voice_run.py` in `voice-passages` does this whole s
 python3 skills/voice-mix/scripts/word_times.py --script <script.txt> --whisper-model <larger model> <mix.wav> --out <words.json>
 ```
 
-  Exit 1 means the mix does not say the script: that is a FAIL, not a file to patch by hand.
+  Add `--hard-words "<name>, <term>"` when the session lists hard words. Exit 1 means the mix does not say the script: that
+  is a FAIL, not a file to patch by hand.
 - Per-frame mouth levels at the timeline path when the session's lip-sync input asks for them.
 - The session's disclosure string, recorded in the report at the session's report path.
 

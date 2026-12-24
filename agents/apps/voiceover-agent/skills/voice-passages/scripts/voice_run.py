@@ -56,26 +56,29 @@ def take_order(rows):
     return sorted((r for r in rows if r["verdict"] != "FAIL"), key=lambda r: (len(r["hits"]), odd(r)))
 
 
-def stuck(rows):
-    """The script word that keeps failing at the same place -> "FAIL in 8 of 10 takes at this word: crust", or nothing."""
+def stuck(rows, kinds=c.FAIL):
+    """The script word that keeps failing at the same place -> "FAIL in 8 of 10 takes at this word: crust, heard as cross. ...", or nothing."""
     seen = {}
     for n, r in enumerate(rows):
         for kind, start, _, why in r["hits"]:
-            word = re.match(r"script '(.+?)', heard", why) if kind in c.FAIL else None
+            word = re.match(r"script '(.+?)', heard '(.*?)'", why) if kind in kinds else None
             if word:
-                seen.setdefault(word[1], []).append((n, start / r["reading"]["seconds"]))
+                seen.setdefault(word[1], []).append((n, start / r["reading"]["seconds"], word[2]))
     for word, at in seen.items():
-        mid = float(np.median([a for _, a in at]))
-        count = len({n for n, a in at if abs(a - mid) < 0.1})
+        mid = float(np.median([a for _, a, _ in at]))
+        near = [(n, heard) for n, a, heard in at if abs(a - mid) < 0.1]
+        count = len({n for n, _ in near})
         if count >= 4 and count >= 0.75 * len(rows):
-            return f"FAIL in {count} of {len(rows)} takes at this word: {word}. Choose another voice, or another word"
+            other = " or ".join(dict.fromkeys(heard or "nothing" for _, heard in near))
+            return (f"FAIL in {count} of {len(rows)} takes at this word: {word}, heard as {other}. If the heard word sounds exactly like the script's word, "
+                    "the voice is right: list the script's word in hard_words and run status. Else choose another voice, or another word")
     return ""
 
 
 def best_take(text, name, speak, check, takes, limit):
-    """Voice the whole passage `takes` times, then again until one is clean, one word keeps failing, or the limit is reached."""
+    """Voice the whole passage `takes` times, then again until one is clean, one word keeps failing or stays unclear, or the limit is reached."""
     rows = []
-    while len(rows) < limit and (len(rows) < takes or not any(r["verdict"] == "PASS" for r in rows) and not stuck(rows)):
+    while len(rows) < limit and (len(rows) < takes or not any(r["verdict"] == "PASS" for r in rows) and not stuck(rows) and not stuck(rows, {"unclear-word"})):
         path = f"{name}_take{len(rows) + 1}.wav"
         speak(text, path)
         x, sr = c.read_wav(path)
@@ -98,13 +101,13 @@ def quiet_runs(x, sr, least):
     return [(a * hop, b * hop) for a, b in c.runs(c.db(e / np.percentile(e, 95)) < -40, int(least / c.HOP))]
 
 
-def widen(x, sr, passage, words):
+def widen(x, sr, passage, words, hard=()):
     """Make the pause after each line at least "after" long, by adding quiet inside the pause that is there."""
     count, cuts = 0, []
     for line in passage[:-1]:
         count += len(line["say"].split())
         cuts.append((count, line["after"]))
-    times, wrong = word_times.match(text_of(passage), words)
+    times, wrong = word_times.match(text_of(passage), words, hard)
     if wrong:
         raise ValueError(wrong)
     # script words here are split on blanks; match() drops lone dashes, so count only what it kept
@@ -221,7 +224,10 @@ def record(job, speak=None, check=None, confirm=None):
             return finish(report, out, 1, f"passage {n}: {again or f'all {len(rows)} takes failed; see report.json'}")
         x, sr = c.read_wav(best["path"])
         report["listen"] += [{"file": best["take"], "start": h[1], "why": f"{h[0]}: {h[3]}"} for h in best["hits"]]
-        made.append((widen(x, sr, p, best["words"]), p[-1]["after"]))
+        try:
+            made.append((widen(x, sr, p, best["words"], job.get("hard_words", [])), p[-1]["after"]))
+        except ValueError as wrong:
+            return finish(report, out, 1, f"passage {n}, word times: {wrong}")
     y = join(made, sr)
     joined = [h for h in c.sound_hits(y, sr) if h[0] in ("click", "dropout", "clipping", "cut-start", "cut-end")]
     final = os.path.join(out, "voice.wav")
@@ -232,7 +238,7 @@ def record(job, speak=None, check=None, confirm=None):
     fx, fsr = c.read_wav(final)
     report["listen"] += heard("voice.wav", fx, fsr)
     if confirm:
-        words, wrong = word_times.word_times(fx, fsr, " ".join(text_of(p) for p in parts), confirm())
+        words, wrong = word_times.word_times(fx, fsr, " ".join(text_of(p) for p in parts), confirm(), job.get("hard_words", []))
         if wrong:
             return finish(report, out, 1, f"word times: {wrong}")
         json.dump(words, open(os.path.join(out, "words.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
@@ -530,8 +536,11 @@ def selftest():
             return ([] if len(tries) == 2 else [("wrong-word", 0.5, 0.7, "script 'two', heard 'too'")]) + [("warble", 1, 1, "")], []
         plain = lambda text, path: save(np.r_[quiet[:6000], c.voice(sr, 2.0), quiet[:6000]], sr, path)  # noqa: E731
         best, rows = best_take("One two.", os.path.join(d, "same"), plain, cross, 3, 10)
-        assert len(rows) == 5 and stuck(rows).startswith("FAIL in 4 of 5 takes at this word: two. Choose another voice"), stuck(rows)
+        assert len(rows) == 5 and stuck(rows).startswith("FAIL in 4 of 5 takes at this word: two, heard as too. If") and "hard_words" in stuck(rows), stuck(rows)
         assert best["take"] == "same_take2.wav" and not stuck(rows[:4])
+        unsure = lambda x, sr_, t: ([("unclear-word", 0.5, 0.7, "script 'hare', heard 'hair'")], [])  # noqa: E731
+        best, rows = best_take("Hare.", os.path.join(d, "hare"), plain, unsure, 3, 10)
+        assert len(rows) == 4 and best and not stuck(rows)
         always = lambda x, sr_, t: ([("dropout", 0, 0, "")], [])  # noqa: E731
         assert record(job, speak, always) == 1 and json.load(open(os.path.join(d, "report.json")))["passages"][0]["tried"] == 3
     print("voice_run selftest: a broken take is voiced again, the limit stops the loop, bad keys are named, status gives each next step, pauses and loudness are right")

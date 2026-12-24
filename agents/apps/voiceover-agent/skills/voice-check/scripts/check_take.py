@@ -738,6 +738,8 @@ def selftest():
         if said_ != "molted" or word_list()[1]:
             assert heard(f"The {said_} are here.", f"The {meant} are here.") == ["wrong-word"], said_
     assert heard("Metachondria move salad rock.", "Mitochondria move solid rock.") == ["unclear-word", "wrong-word"]
+    alike_ = "A hair can run on the open plane.", "A hare can run on the open plain."  # the same sound: only the session can tell, with hard_words
+    assert heard(*alike_) == ["wrong-word"] * 2 and heard(*alike_, "hare", "plain") == ["unclear-word"] * 2
     assert heard("Salad ockeffer.", "Solid Okafor.", "Okafor") == ["wrong-word"]
     assert heard("Dr. Smith ran.", "Dr. Okafor ran.") == ["wrong-word"] and heard("Dr. Oker fall ran.", "Dr. Okafor ran.", "Okafor") == ["unclear-word"]
     assert heard("It went to sea.", "It went by sea.") == ["wrong-word"] and heard("Dr. ran.", "Dr. Okafor ran.", "Okafor") == ["missing-word"]

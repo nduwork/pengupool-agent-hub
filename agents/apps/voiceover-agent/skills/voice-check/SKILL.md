@@ -40,7 +40,8 @@ python3 skills/voice-check/scripts/check_take.py --script <passage.txt> --whispe
   only way it can see a level or pitch step, a robot-like word or a word said twice in another tone.
   Never mix voices or texts in one call; it prints a WARNING when two takes sound like two voices.
 - `--hard-words` lists the script's names and rare terms. Whisper misspells them; a wrong word there is LISTEN. Any other
-  real word in the place of the script's word ("plants" for "planets") is FAIL.
+  real word in the place of the script's word ("plants" for "planets") is FAIL. When the two sound exactly alike ("hair"
+  for "hare"), the voice is right: list the script's word.
 - Exit 0 is all PASS, 1 any FAIL, 2 bad file or setup, 3 LISTEN only. It prints the time of each hit;
   `references/artefacts.md` says what each kind means and what is not covered.
 - Run it with `--selftest` once per session. `--selftest <take.wav> ...` plants the faults in your own takes, to show

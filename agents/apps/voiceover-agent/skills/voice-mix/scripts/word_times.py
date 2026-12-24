@@ -8,7 +8,7 @@ A word with "estimated": true shares one heard word with its neighbours ("twenty
 Whisper finds the words; where a word starts or ends at a pause, the time is moved to the sound itself.
 Exit: 0 written, 1 the file does not say the script (nothing written), 2 bad input or setup.
 """
-import argparse, json, os, sys
+import argparse, json, os, re, sys
 
 sys.dont_write_bytecode = True  # this folder is read-only once installed
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "voice-check", "scripts"))
@@ -42,8 +42,19 @@ def snap(times, x, sr):
     return out
 
 
-def match(script, words):
-    """Give every script word its heard time. -> [{"word", "start", "end"}] or a list of what differs"""
+def respell(script, words, hard):
+    """Put the script's spelling where Whisper only misspelt what was said: "ockeffer" for "Okafor"."""
+    for kind, a, b, why in c.word_faults(words, script, hard):
+        inside = [n for n, w in enumerate(words) if w[1] > a - 0.002 and w[2] < b + 0.002]
+        if kind == "unclear-word" and inside:
+            words = [*words[:inside[0]], (re.match(r"script (['\"])(.*?)\1, heard", why)[2], a, b, words[inside[0]][3]), *words[inside[-1] + 1:]]
+    return words
+
+
+def match(script, words, hard=()):
+    """Give every script word its heard time. `hard`: names and terms that Whisper misspells.
+    -> [{"word", "start", "end"}] or a list of what differs"""
+    words = respell(script, words, hard)
     norm = lambda t: "".join(c.normal(t))  # noqa: E731
     said, i, j, out = [w for w in script.split() if norm(w) or any(ch.isalnum() for ch in w)], 0, 0, []
     while i < len(said):
@@ -62,8 +73,8 @@ def match(script, words):
     return (out, "") if j == len(words) else ([], f"extra words at the end: {' '.join(w[0] for w in words[j:])!r}")
 
 
-def word_times(x, sr, script, model):
-    out, wrong = match(script, c.transcribe(x, sr, model))
+def word_times(x, sr, script, model, hard=()):
+    out, wrong = match(script, c.transcribe(x, sr, model), hard)
     if out:
         for w, (a, b) in zip(out, snap([(w["start"], w["end"]) for w in out], x, sr)):
             w["start"], w["end"] = round(float(a), 3), round(float(max(b, a + 0.02)), 3)
@@ -97,6 +108,10 @@ def selftest():
     out, _ = match("About six thousand birds.", w("About", "6,000", "birds."))
     assert [o["start"] for o in out][::3] == [0, 2] and out[1]["estimated"] and 1 < out[2]["start"] < 2
     assert match("One two three.", w("One", "three."))[1] and match("One.", w("One", "two."))[1]
+    out, _ = match("Dr. Okafor saw a hare run.", w("Dr.", "Oker", "fall", "saw", "a", "hair", "run."), ["Okafor", "hare"])
+    assert [(o["word"], o["start"], o["end"]) for o in out][1:5:3] == [("Okafor", 1, 3), ("hare", 5, 6)] and len(out) == 6, out
+    assert not match("O'Hare's plane ran.", w("Ohairs", "plane", "ran."), ["O'Hare's"])[1]
+    assert match("A hare ran.", w("A", "hair", "ran."))[1]  # not listed: refused
     print("word_times selftest: edges snap to the sound, numbers match, a wrong word is refused")
     return 0
 
@@ -104,13 +119,14 @@ def selftest():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("wav", nargs="?"), ap.add_argument("--script"), ap.add_argument("--whisper-model"), ap.add_argument("--out")
+    ap.add_argument("--hard-words", default="", help='"<name>, <term>": words of the script that Whisper misspells')
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
     if not (a.wav and a.script and a.whisper_model and a.out):
         ap.error("give the wav, --script, --whisper-model and --out")
-    out, wrong = word_times(*c.read_wav(a.wav), open(a.script, encoding="utf-8").read(), c.load_whisper(a.whisper_model))
+    out, wrong = word_times(*c.read_wav(a.wav), open(a.script, encoding="utf-8").read(), c.load_whisper(a.whisper_model), [w for w in a.hard_words.split(",") if w.strip()])
     if wrong:
         print(f"word_times: the file does not say the script: {wrong}", file=sys.stderr)
         return 1
