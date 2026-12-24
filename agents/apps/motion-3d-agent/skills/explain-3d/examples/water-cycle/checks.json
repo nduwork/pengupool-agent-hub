@@ -13,8 +13,8 @@
   "feet": [],
   "joints": [],
   "soft": [],
-  "whole": [],
-  "in_frame": [{"object": "Model"}],
+  "whole": [{"object": "Model"}],
+  "in_frame": [{"object": "Model", "tall": 2.2}],
   "plain_labels": [],
   "facts": [
     {"id": "rises", "claim": "Vapour rises from the sea", "source": [{"title": "The water cycle, Met Office", "url": "https://weather.metoffice.gov.uk/learn-about/weather/how-weather-works/water-cycle"}, {"title": "The Water Cycle, NASA GPM", "url": "https://gpm.nasa.gov/education/water-cycle"}], "shown": "simplified", "check": {"kind": "moves", "object": "Vapour1.1", "way": [0, 0, 1], "frames": [20, 70]}, "labels": ["Step1"], "note": "Water vapour is an invisible gas. The pale beads are symbols that show where it goes"},

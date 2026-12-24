@@ -41,7 +41,7 @@ class Stage:
             raise ValueError("look is 'ink' or 'round'")
         self.first, self.last, self.fps, self.size, self.look, self.sky = first, last, fps, size, look, sky
         self.frames = np.arange(first, last + 1)
-        self.nodes, self.channels, self.paints, self.voiced = {}, {}, {}, set()
+        self.nodes, self.channels, self.paints, self.voiced, self.arrows = {}, {}, {}, set(), {}
         self.lens, self.key_from, self.focus, self.floor, self._cache = 50, (-4, -5, 6), None, None, {}
 
     # --- building ---
@@ -200,6 +200,15 @@ class Stage:
 
     def family_verts(self, name, i):
         return np.concatenate([self.verts(n, i) for n in self.family(name) if self.nodes[n].mesh is not None])
+
+    def family_tris(self, name):
+        """Triangles that index family_verts."""
+        out, base = [], 0
+        for n in self.family(name):
+            if self.nodes[n].mesh is not None:
+                out += [(a + base, b + base, c + base) for a, b, c in tris(self.nodes[n].mesh)]
+                base += len(self.nodes[n].mesh.v)
+        return out
 
     def path(self, name):
         """World position of a part on every frame, (frames, 3)."""

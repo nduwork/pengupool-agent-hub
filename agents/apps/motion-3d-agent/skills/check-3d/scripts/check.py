@@ -15,14 +15,14 @@ import physics
 
 
 def needed(checks):
-    """What a reader must sample: (names of objects whose surface is measured, pairs of solids)."""
+    """What a reader must sample: (names of objects whose surface is measured, pairs of solids, (inner, outer) pairs)."""
     missing = [k for k in physics.SECTIONS if k not in checks]
     if missing:
         raise physics.BadInput(f"checks: {missing} missing (an empty list is a decision; a missing key is not)")
     free = {frozenset(p) for p in checks["may_touch"]}
     pairs = [p for p in itertools.combinations(checks["solids"], 2) if frozenset(p) not in free]
     names = {e["object"] for k in ("falling", "liquid") for e in checks[k]} | {n for p in pairs for n in p}
-    return names | contacts.names(checks) | facts.names(checks), pairs
+    return names | contacts.names(checks) | facts.names(checks), pairs, facts.nests(checks)
 
 
 def judge(checks, samples, muted=None):

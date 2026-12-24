@@ -51,9 +51,11 @@ another engine, write the same shape from the scene:
   "keys":  {"<object>#<key>": 0.4},
   "mesh":  {"<object>": {"low": <lowest z>, "centre": [x, y, z], "box": [[lowest x, y, z], [highest x, y, z]]}},
   "show":  {"<object>": <1 visible .. 0 hidden>},
-  "pairs": [{"a": "Car", "b": "Crate", "crossings": 0, "inside": null}]
+  "pairs": [{"a": "Car", "b": "Crate", "crossings": 0, "inside": null}],
+  "held":  [{"inner": "Core", "outer": "Sun", "out": 0, "of": 400, "closed": true}]
 }}, "labels": {"<label object>": "<its text>"}}
 ```
 
 `crossings` counts crossing faces. `inside` is `null`, `"closed"`, or `"open"` when the outer mesh
-has holes. `physics.enclosed` computes it.
+has holes. `meshes.enclosed` computes it. `held` has one
+entry per `inside` fact, from `meshes.watcher`: how many of the inner points are `out`, `of` how many.

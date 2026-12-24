@@ -73,6 +73,8 @@
 | Wrong count, order, size, direction, rate or sequence | 15, exact | Fix the scene, not the fact |
 | Label's marker hides a tiny part | 21, hint | Move the camera closer, or point beside it |
 | Label points at the wrong part, or says another number than its fact | 21, hint | Fix the label; or name the part in the fact |
-| Object at the wrong size, with no fact about it | Eye: beside something of known size | A `ratio` fact |
+| Subject at the wrong size, or squashed | 15 with `ratio`, exact; 20 with `tall`, hint; 10 when neither is given | Fix the scale; for a round thing use `"size": "all"` |
+| Inner part pokes out of the outer one | 15 with `inside`, exact | Move or shrink it |
+| Label covers scenery that is itself the subject | 21, hint, when a fact or `in_frame` names it | Move the label |
 | Claim without a source, or a label no fact covers | 15, exact | Open a source, or drop the claim |
 | Simplified without saying so | 15, exact when marked; else eye | Add the note, and a label if not to scale |

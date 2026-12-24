@@ -11,7 +11,7 @@ Each entry may have `frames: [first, last]`; without it, it holds for the whole 
 "soft":    [{"object": "Ball"}],
 "attached":[{"part": "Cup", "carrier": "Hand.R", "frames": [40, 90]}],
 "whole":   [{"object": "Hero", "frames": [1, 60]}],
-"in_frame":[{"object": "Hero", "margin": 0.02, "least": 0.15}],
+"in_frame":[{"object": "Hero", "tall": 1.2, "margin": 0.02, "least": 0.15}],
 "may_jump":["Star"]
 ```
 
@@ -28,9 +28,11 @@ Each entry may have `frames: [first, last]`; without it, it holds for the whole 
 - `soft`: squash and stretch keep the volume within 5%.
 - `attached` with `frames`: something carried stays put in the hand from pick-up to release.
 - `whole`: a subject whose parts must all touch, with nothing hanging loose. List every character and
-  every object of several parts. For an exploded view, give the `frames` when it is together; leave out a
-  mechanism whose parts slide with a gap.
-- `in_frame`: stays in the picture by `margin` (share of the frame) and fills at least `least` of it.
+  every object of several parts. For an exploded view, give the `frames` when it is together. For a
+  mechanism whose parts slide with a gap, write why instead: `{"object": "Lock", "apart": "the key and pins slide"}`.
+- `in_frame`: stays in the picture by `margin` (share of the frame) and fills at least `least` of it. List every main
+  subject. `tall` is its planned height in metres, decided before you build; a subject with neither `tall`
+  nor a size fact warns.
 - `may_jump` (may be left out): parts that are meant to blink from place to place.
 
 Vehicles, wheels, falling and liquid keep their own lists in checks.md.

@@ -10,6 +10,7 @@ from collections import Counter
 
 import numpy as np
 
+from meshes import winding
 from physics import span
 from shapes import Mesh
 from stage import tris
@@ -18,18 +19,6 @@ from stage import tris
 def corners(m: Mesh):
     t = np.array(tris(m))
     return m.v[t[:, 0]], m.v[t[:, 1]], m.v[t[:, 2]]
-
-
-def winding(points, a, b, c):
-    """How many times the surface wraps each point: about 1 inside a closed solid, 0 outside."""
-    out = np.zeros(len(points))
-    for i, p in enumerate(points):
-        x, y, z = a - p, b - p, c - p
-        lx, ly, lz = (np.linalg.norm(q, axis=1) for q in (x, y, z))
-        det = (x * np.cross(y, z)).sum(axis=1)
-        den = lx * ly * lz + (x * y).sum(axis=1) * lz + (y * z).sum(axis=1) * lx + (z * x).sum(axis=1) * ly
-        out[i] = np.arctan2(det, den).sum() / (2 * np.arccos(-1.0))
-    return out
 
 
 def first_hit(eye, target, tri):
@@ -92,14 +81,18 @@ def judge(st, checks):
         a, b, c = corners(p.mesh)
         area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
         if not p.patch:
-            edges = Counter((min(e), max(e)) for q in p.mesh.f for e in zip(q, q[1:] + q[:1]))
-            loose, crowd = (sum(1 for k in edges.values() if w(k)) for w in (lambda k: k == 1, lambda k: k > 2))
+            ways = Counter(e for q in p.mesh.f for e in zip(q, q[1:] + q[:1]))
+            edges = Counter((min(e), max(e)) for e in ways.elements())
+            # an odd count is a hole or an extra face; four faces on one edge is a closed surface that touches itself
+            loose, crowd = (sum(1 for k in edges.values() if w(k)) for w in (lambda k: k % 2, lambda k: k > 2 and not k % 2))
             if crowd and not loose:
                 bad("16 mesh", p.name, 0, f"{crowd} pinched edges: round the sharp rim there (a wider k) or use smaller cells, then look at it", "WARN")
             if loose:
-                bad("16 mesh", p.name, 0, f"{loose} open and {crowd} pinched edges: a hole or a fold")
+                bad("16 mesh", p.name, 0, f"{loose} edges with one or three faces: a hole or a fold")
             elif (a * np.cross(b, c)).sum() <= 0 and p.role != "backdrop":
                 bad("16 mesh", p.name, 0, "inside out: its faces point inwards")
+            elif not crowd and max(ways.values()) > 1:  # two neighbours should run along their edge in opposite ways
+                bad("16 mesh", p.name, 0, f"{sum(k > 1 for k in ways.values())} edges between faces that point opposite ways: some are turned over")
             if (area < 1e-12).any():
                 bad("16 mesh", p.name, 0, f"{int((area < 1e-12).sum())} crushed faces", "WARN")
         if any(st.value(p.name, ch, i) <= 0 for ch in ("sx", "sy", "sz") for i in some):
@@ -112,6 +105,14 @@ def judge(st, checks):
         fam = set(st.family(p.name)) if p.parent is None else set()
         if not fam & held and any(q.name in fam and q.role == "" for q in solid):
             bad("10 undeclared", p.name, 0, "no rule says what holds it up: add it to support", "WARN")
+        several = [q for q in solid if q.name in fam and q.role == "" and not q.patch]
+        if len(several) > 1 and p.name not in {e["object"] for e in checks["whole"]}:
+            bad("10 undeclared", p.name, 0, f"{len(several)} parts, and whole does not name it: a loose one would pass", "WARN")
+    sized = {x for e in checks["facts"] if isinstance(e["check"], dict) and (e["check"]["kind"] == "ratio" and "from" not in e["check"]
+             or e["check"]["kind"] == "order" and "size" in e["check"]) for x in e["check"].get("of", e["check"].get("names"))}
+    for e in checks["in_frame"]:
+        if "tall" not in e and e["object"] not in sized:
+            bad("10 undeclared", e["object"], 0, "nothing says how big it is: give tall, or a ratio fact", "WARN")
 
     # 17 one piece: declared subjects have no part hanging loose, at up to nine moments of their frames
     def loose_parts(name, i):
@@ -131,6 +132,8 @@ def judge(st, checks):
             left -= set(reach)
         return {o: "FAIL" if all(apart(o, k) for k in reach) else "WARN" for o in left}
     for e in checks["whole"]:
+        if e.get("apart"):  # a stated reason why its parts do not all touch
+            continue
         name, frames, was = e["object"], span(e, checks), None
         for f in sorted({frames[round(k * (len(frames) - 1) / 8)] for k in range(9)}):
             i = f - st.first
@@ -184,7 +187,11 @@ def judge(st, checks):
         edge = e.get("margin", 0.02)
         for f in span(e, checks):
             i = f - st.first
-            uv, far = project(st, st.family_verts(e["object"], i), i)
+            v = st.family_verts(e["object"], i)
+            high = np.ptp(v[:, 2])
+            if "tall" in e and abs(high / e["tall"] - 1) > (0.05 if f == span(e, checks)[0] else 0.3):  # room for a squash
+                bad("20 framing", f"{e['object']} size", i, f"{high:.2f} m tall, planned {e['tall']:g}", "WARN")
+            uv, far = project(st, v, i)
             if far.min() < 0.1:
                 bad("20 framing", e["object"], i, "reaches the camera")
                 continue
@@ -204,7 +211,7 @@ def judge(st, checks):
             slant = np.degrees(np.arctan2((b[1] - a[1]) * st.size[1], (b[0] - a[0]) * st.size[0]))
             if turn > 25 or far.min() > 0 and abs(slant) > 1:
                 bad("20 framing", "Camera facing", i, f"looks {turn:.0f} degrees off the back wall: the horizon slants; turn the subject instead", "WARN")
-    for name, ends in getattr(st, "arrows", {}).items():
+    for name, ends in st.arrows.items():
         on = [i for i in range(n) if seen(name, i)]
         if not on or not ends[0]:
             bad("20 framing", name, 0, "never shown" if not on else "an arrow that names no start and end", "WARN")
@@ -231,6 +238,13 @@ def judge(st, checks):
                     if winding([eye], *corners(Mesh(v, p.mesh.f, p.mesh.m)))[0] > 0.5:
                         bad("20 framing", p.name, i, "the camera is inside it")
 
+    subjects = {e["object"] for e in checks["in_frame"]}.union(*[words({k: v for k, v in e["check"].items() if k != "kind"})
+                                                                 for e in checks["facts"] if isinstance(e["check"], dict)])
+
+    def named(o):
+        """Is this scenery, or what carries it, named in a fact or in in_frame? Then a label may not cover it."""
+        return any(fnmatch.fnmatchcase(k, w) for k in st.nodes if o.name in st.family(k) for w in subjects)
+
     # 21 labels: inside the safe area, apart, readable, long enough, pointing at something visible
     labels = [p for p in st.nodes.values() if p.role == "label" and p.name + ".text" in st.nodes]
     boxes = {}
@@ -256,7 +270,7 @@ def judge(st, checks):
             bad("21 labels", p.name, on[0], f"shown {len(on) / st.fps:.1f} s; its words need {need:.1f} s", "WARN")
         for i in {on[len(on) // 4], on[len(on) // 2], on[3 * len(on) // 4]}:
             for o in solid:
-                if o.role != "set" and seen(o.name, i):
+                if (o.role != "set" or named(o)) and seen(o.name, i):
                     v = st.verts(o.name, i)
                     q, far = project(st, v, i)
                     if far.min() > 0 and ((q.max(axis=0) < lo) | (q.min(axis=0) > hi)).any():

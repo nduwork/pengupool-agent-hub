@@ -108,8 +108,6 @@ def arrow(st, name, points, radius, paint, ends=None, f0=None, f1=None, near=0.3
     p = np.array(points, float)
     curve = along(p, np.linspace(0, path_length(p), 40))[0]
     st.add(name, shapes.tube(curve, radius, head=radius * 7), paint, line=0, shadow=False, role="sign")
-    if not hasattr(st, "arrows"):
-        st.arrows = {}
     st.arrows[name] = (ends, curve, near)
     appear(st, name, f0, f1)
     return name

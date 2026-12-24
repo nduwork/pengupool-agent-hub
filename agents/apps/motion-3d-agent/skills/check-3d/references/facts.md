@@ -19,8 +19,8 @@ listed in `plain_labels` (a title, a name).
 | --- | --- | --- |
 | `count` | `match` (a pattern such as `Planet.*`), `equals`, `frame` | That many matching parts are visible |
 | `order` | `names`, and `along: [x,y,z]` or `from: name` or `size: "Z"`; `frame` | Each comes after the one before: along a direction, by distance, or by size |
-| `ratio` | `of: [a, b]`, `equals`, `size: "X"/"Y"/"Z"/"max"` or `from: name`; `tolerance` (0.05), `frame` | a is that many times b, in size or in distance from `name` |
-| `inside` | `inner`, `outer`, `frame` | The inner box lies within the outer box |
+| `ratio` | `of: [a, b]`, `equals`, `size: "X"/"Y"/"Z"/"max"/"all"` or `from: name`; `tolerance` (0.05), `frame` | a is that many times b, in size or in distance from `name` |
+| `inside` | `inner`, `outer`, `opening`, `frame` | The inner mesh lies within the outer mesh, or in the hollow of a closed one, to twice the tolerance |
 | `crosses` | `names`, `at`, `along`, `equals` (true or false), `frame` | Each part reaches across the middle of `at`, or none does |
 | `moves` | `object`, `way: [x,y,z]` or `towards: name`, `frames` | It goes that way, within 45 degrees |
 | `turns` | `object`, `about: [x,y,z]`, `sense` 1 or -1, `frames` | It turns that way; 1 is counter-clockwise seen from the tip of `about` |
@@ -33,11 +33,12 @@ A fact holds on every frame of its `frames: [first, last]`, or of the whole shot
 shows it only for a while, such as before parts move apart, say which frames, or one with `frame`.
 `moves`, `turns`, `orbits` and `rate` compare the start of the frames with their end.
 
-Two limits to cover by eye: `inside` and `crosses` compare boxes, so a part in the corner of a round
-body's box counts as inside; and `ratio` without `size` compares only the longest sides, so name the
-axis, or give one fact per axis, when shape matters.
- Name parts in one pattern
-(`Planet.1`, `Planet.2`) and `count` will find an extra or a missing one.
+- `inside`: when the outer thing is an open container (water in a cup, a heart in an opened chest), add
+  `"opening": true`. Then only boxes are compared, so look at it too. Nested bodies from `X.layers` need
+  nothing: each is solid to its middle.
+- `ratio`: `"all"` checks width, depth and height one by one; use it for things of the same shape. Without
+  `size` the longest sides decide, and a side that disagrees warns.
+- `crosses` compares boxes: look at round parts.
 
 The checker cannot know which facts you left out. Read the script and each still, and ask of every
 part: how many, where, how big, which way, how fast, in what order?

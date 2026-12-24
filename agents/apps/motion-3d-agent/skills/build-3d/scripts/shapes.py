@@ -283,7 +283,7 @@ def strip(rows, half, axis="Y"):
     n, v = len(rows), []
     for side in (-half, half):
         v += [(a, side, lo) for a, lo, hi in rows] + [(a, side, hi) for a, lo, hi in rows]
-    f = [(0, 2 * n, 3 * n, n), (n - 1, 2 * n - 1, 4 * n - 1, 3 * n - 1)]
+    f = [(0, n, 3 * n, 2 * n), (n - 1, 3 * n - 1, 4 * n - 1, 2 * n - 1)]
     for i in range(n - 1):
         f += [(i, i + 1, n + i + 1, n + i), (2 * n + i, 3 * n + i, 3 * n + i + 1, 2 * n + i + 1),
               (n + i, n + i + 1, 3 * n + i + 1, 3 * n + i), (i, 2 * n + i, 2 * n + i + 1, i + 1)]

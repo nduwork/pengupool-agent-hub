@@ -107,7 +107,16 @@ def judge(checks, samples):
                     hub = look(f, "mesh", c["from"])["centre"]
                     a, b = (math.dist(look(f, "mesh", n)["centre"], hub) for n in c["of"])
                 else:
+                    each = {k: size(c["of"][0], f, k) / size(c["of"][1], f, k) for k in "XYZ"}
+                    if c.get("size") == "all":
+                        for k, v in each.items():
+                            if abs(v / c["equals"] - 1) > tol:
+                                bad(f"{c['of'][0]} is {v:.3g} times {c['of'][1]} along {k}, should be {c['equals']:.3g}", f)
+                        continue
                     a, b = (size(n, f, c.get("size", "max")) for n in c["of"])
+                    odd = [f"{v:.3g} along {k}" for k, v in each.items() if abs(v / c["equals"] - 1) > tol]
+                    if odd and "size" not in c:
+                        bad(f"its longest side is checked, but it is {' and '.join(odd)}: squashed? say which size counts", f, "WARN")
                 if abs(a / b / c["equals"] - 1) > tol:
                     bad(f"{c['of'][0]} is {a / b:.3g} times {c['of'][1]}, should be {c['equals']:.3g}", f)
         elif kind == "moves":
@@ -164,7 +173,14 @@ def judge(checks, samples):
         elif kind == "inside":
             for f in during:
                 a, b = (look(f, "mesh", c[k])["box"] for k in ("inner", "outer"))
-                if not all(a[0][k] >= b[0][k] - metres and a[1][k] <= b[1][k] + metres for k in range(3)):
+                if not c.get("opening"):
+                    held = [h for h in samples["frames"][str(f)].get("held", []) if (h["inner"], h["outer"]) == (c["inner"], c["outer"])]
+                    if not held:
+                        raise BadInput(f"samples: {c['inner']!r} in {c['outer']!r} was not measured at frame {f}")
+                    if held[0]["out"]:
+                        bad(f"{held[0]['out'] / held[0]['of']:.0%} of {c['inner']} is outside {c['outer']}", f,
+                            "FAIL" if held[0]["closed"] else "WARN")
+                elif not all(a[0][k] >= b[0][k] - metres and a[1][k] <= b[1][k] + metres for k in range(3)):
                     bad(f"{c['inner']} is not inside {c['outer']}", f)
         elif kind == "returns":
             for n in c["names"]:
@@ -192,6 +208,12 @@ def names(checks):
     return out
 
 
+def nests(checks):
+    """(inner, outer) pairs whose meshes are compared."""
+    return sorted({(e["check"]["inner"], e["check"]["outer"]) for e in checks.get("facts", [])
+                   if isinstance(e.get("check"), dict) and e["check"].get("kind") == "inside" and not e["check"].get("opening")})
+
+
 # --- selftest ---
 def good_scene():
     """A sun with two planets, a moon and a gear pair."""
@@ -217,7 +239,8 @@ def good_scene():
         pose = {n: matrix(*m["centre"]) for n, m in mesh.items()}
         pose.update(Small=matrix(0, 20, 0, 0.4 * f), Big=matrix(3, 20, 0, -0.2 * f), Lid=matrix(9, 9, max(0, f - 12) / 10),
                     Title=matrix(0, 0, 0), Note=matrix(0, 0, 0))
-        frames[str(f)] = {"pose": pose, "mesh": mesh, "keys": {}, "show": {"Planet.b": 1}}
+        frames[str(f)] = {"pose": pose, "mesh": mesh, "keys": {}, "show": {"Planet.b": 1},
+                          "held": [{"inner": "Core", "outer": "Sun", "out": 0, "of": 9, "closed": True}]}
     return checks, {"frames": frames, "labels": {"Title": "The sun", "Note": "Not to scale"}}
 
 
@@ -247,7 +270,9 @@ def selftest():
              ("a gear at the wrong speed", each(lambda x: x["pose"].update(Small=x["pose"]["Big"])), "should be -2"),
              ("steps out of order", late, "not after"),
              ("a ball that rises", lambda c, s: s["frames"]["25"]["mesh"]["Ball"].update(solid(0, 9, 8)), "wrong way"),
-             ("a core outside", each(lambda x: x["mesh"]["Core"].update(solid(5, 0, 1, 1))), "not inside"),
+             ("a core that pokes out", each(lambda x: x["held"][0].update(out=3)), "outside Sun"),
+             ("a core beside an open bowl", lambda c, s: (c["facts"][7]["check"].update(opening=True), each(lambda x: x["mesh"]["Core"].update(solid(5, 0, 1, 1)))(c, s)), "not inside"),
+             ("a sun squashed flat, all sides checked", lambda c, s: (c["facts"][2]["check"].update(size="all"), each(lambda x: x["mesh"]["Sun"].update(box=[[-1.5, -1.5, 0.9], [1.5, 1.5, 2.1]]))(c, s)), "along Z"),
              ("a part that should cross a line", each(lambda x: x["mesh"]["Sun"].update(solid(0, 0, 1.6, 3))), "o"),
              ("a cycle that does not close", lambda c, s: s["frames"]["25"]["pose"].update({"Planet.a": matrix(3, 0, 1.5)}), "end where it began"),
              ("a simplification with no note", lambda c, s: c["facts"][-1].pop("note"), "note does not say"),
@@ -262,6 +287,11 @@ def selftest():
         hit = [m for g, _, _, _, m in judge(c, s) if g == "FAIL"]
         assert hit and all(words in m for m in hit), f"{name}: got {hit}"
         print(f"ok  15 facts: caught {name}")
+    c, s = copy.deepcopy((checks, samples))
+    for x in fr(s):
+        x["mesh"]["Sun"]["box"] = [[-1.5, -1.5, 0.9], [1.5, 1.5, 2.1]]
+    assert [g for g, *_, m in judge(c, s) if "squashed" in m] == ["WARN"] * 25
+    print("ok  15 facts: warned of a sun squashed flat, longest side checked")
     c = copy.deepcopy(checks)
     c["facts"][0]["source"] = ""
     try:
@@ -269,7 +299,7 @@ def selftest():
         raise AssertionError("a fact without a source was accepted")
     except BadInput:
         print("ok  15 facts: refused a fact with no source")
-    print(f"facts selftest: clean scene passes, {len(cases) + 1} planted faults caught")
+    print(f"facts selftest: clean scene passes, {len(cases) + 2} planted faults caught")
 
 
 if __name__ == "__main__":

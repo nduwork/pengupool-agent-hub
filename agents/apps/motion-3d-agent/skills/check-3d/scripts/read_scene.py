@@ -13,7 +13,7 @@ from mathutils.bvhtree import BVHTree
 sys.dont_write_bytecode = True  # the installed helper folder is read-only
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402
-import physics  # noqa: E402
+import meshes  # noqa: E402
 
 MESHY = {"MESH", "CURVE", "SURFACE", "FONT", "META"}
 
@@ -47,7 +47,7 @@ def geometry(name, depsgraph):
 
 def pair(a, b, ga, gb):
     crossings = len(BVHTree.FromPolygons(*ga).overlap(BVHTree.FromPolygons(*gb)))
-    held = [] if crossings else [physics.enclosed(ga, gb), physics.enclosed(gb, ga)]
+    held = [] if crossings else [meshes.enclosed(ga, gb), meshes.enclosed(gb, ga)]
     return {"a": a, "b": b, "crossings": crossings,
             "inside": "closed" if "closed" in held else "open" if "open" in held else None}
 
@@ -72,7 +72,8 @@ def main():
         os.remove(out_path)  # a failed read must not leave old samples to be judged
     with open(checks_path, encoding="utf-8") as f:
         checks = json.load(f)
-    names, pairs = check.needed(checks)
+    names, pairs, nests = check.needed(checks)
+    measure = meshes.watcher(2 * checks["tolerance"]["metres"])
     scene, frames = bpy.context.scene, {}
     for f in range(checks["frames"][0], checks["frames"][1] + 1):
         scene.frame_set(f)
@@ -85,6 +86,7 @@ def main():
             "mesh": {n: {"low": min(v[2] for v in vs), "centre": [sum(v[k] for v in vs) / len(vs) for k in range(3)],
                          "box": [[g(v[k] for v in vs) for k in range(3)] for g in (min, max)]}
                      for n, (vs, _) in shapes.items()},
+            "held": [{"inner": a, "outer": b, **measure((a, b), shapes[a][0], pose[b], *shapes[b])} for a, b in nests],
             "pairs": [pair(a, b, shapes[a], shapes[b]) for a, b in pairs]}
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump({"frames": frames, "labels": {o.name: o["label"] for o in scene.objects if "label" in o}}, f)

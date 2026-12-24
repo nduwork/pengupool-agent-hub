@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "check-3d", "scripts")]
 import audit  # noqa: E402
 import check  # noqa: E402
+import meshes  # noqa: E402
 from physics import SECTIONS, BadInput, report  # noqa: E402
 
 
@@ -32,7 +33,8 @@ def load(path, mute=False):
 
 def sample(st, checks):
     """The Stage in the format of read_scene.py, and the pairs whose boxes overlap."""
-    names, pairs = check.needed(checks)
+    names, pairs, nests = check.needed(checks)
+    measure = meshes.watcher(2 * checks["tolerance"]["metres"])
     for n in names:
         if n not in st.nodes:
             raise BadInput(f"checks: {n!r} is not in the scene")
@@ -50,6 +52,7 @@ def sample(st, checks):
             "pose": {n: st.world(n, i).ravel().tolist() for n in st.nodes},
             "keys": {f"{n.name}#{k}": float(st.value(n.name, "#" + k, i)) for n in st.nodes.values() for k in n.keys},
             "show": {n: 1 - float(st.value(n, "fade", i)) for n in st.nodes}, "mesh": mesh,
+            "held": [{"inner": a, "outer": b, **measure((a, b), st.family_verts(a, i), st.world(b, i), st.family_verts(b, i), st.family_tris(b))} for a, b in nests],
             "pairs": [{"a": a, "b": b, "crossings": 0, "inside": None} for a, b in pairs]}
     words = {n: st.nodes[n + ".text"].text for n, p in st.nodes.items() if p.role == "label" and n + ".text" in st.nodes}
     return {"frames": frames, "labels": words}, close
@@ -142,6 +145,10 @@ def moving():
     assert np.allclose(shut, st.fit(["Walker"])), "a talking mouth moves the camera"
     found = check.judge(checks, sample(st, checks)[0])
     assert not found, report(found)
+    for name, m in {"strip": S.strip([(0, 0, 1), (1, 0, 2), (2, 0, 1)], 0.3), "prism": S.prism([(-1, -1), (1, -1), (0, 1)], 0.1), "tube": S.tube([(0, 0, 0), (1, 0, 0), (1, 1, 0)], 0.05, head=0.2),
+                    "capsule": S.capsule_mesh(0.5, 0.1, 0.08), "limb": S.limb(0.5, 0.1, 0.08), "block": S.block((1, 1, 1)), "ball": S.ball(0.5, flat=0.4)}.items():
+        way = [e for q in m.f for e in zip(q, q[1:] + q[:1])]
+        assert len(way) == len(set(way)) and {(b, a) for a, b in way} == set(way), f"{name}: open, or a face is turned over"
     print("ok  the motion library passes: walk, joint, car on a curve, fall, squash, carry")
 
 
@@ -161,6 +168,10 @@ def selftest():
             body = S.mesh(body.v, body.f[5:])
         if plant == "inside out":
             body = S.mesh(body.v, [q[::-1] for q in body.f])
+        if plant == "faces turned over":
+            body = S.mesh(body.v, [q[::-1] if i % 3 == 0 else q for i, q in enumerate(body.f)])
+        if plant == "extra face":
+            body = S.mesh(body.v, body.f + [body.f[99]])
         st.add("Hero", body, "Red", at=(0, 0, 0.4))
         for s, side in ((1, "L"), (-1, "R")):
             y = s * (0.42 if plant != "lopsided" or s > 0 else 0.36)
@@ -197,6 +208,10 @@ def selftest():
             st.floor["wall"] = "Cream"
         if plant == "over a plain block":
             st.add("Box", S.block((0.1, 3, 3), 0.01, 1), "Red", at=(-1, 0, 1.5), role="sign")
+        if plant in ("scenery nobody means", "over named scenery"):
+            st.add("Map", S.block((0.1, 3, 3), 0.01, 1), "Red", at=(-1, 0, 1.5), role="set")
+        if plant == "three times too big":
+            st.move("Hero", sx=3, sy=3, sz=3, z=1.2)
         if plant == "tiny target":
             st.add("Speck", S.ball(0.02), "Red", "Hero", at=(0.4, 0, 0))
             st.nodes["Name"].points_at = ("Speck", (0.02, 0, 0))
@@ -207,21 +222,34 @@ def selftest():
         if plant == "crowded":
             label(st, "Other", "Also here", (0.22, 0.82))
         return st
-    checks = {"frames": [1, 72], **EMPTY, "whole": [{"object": "Hero"}], "in_frame": [{"object": "Hero"}], "plain_labels": ["Name", "Other"]}
+    checks = {"frames": [1, 72], **EMPTY, "whole": [{"object": "Hero"}], "in_frame": [{"object": "Hero", "tall": 0.85}], "plain_labels": ["Name", "Other"]}
     checks["support"] = [{"object": "Hero", "on": 0.0}]
+    assert not audit.judge(scene("scenery nobody means"), checks), "a label may cover scenery that no fact names"
     clean = audit.judge(scene(), checks) + check.judge(checks, sample(scene(), checks)[0])
     assert not clean, report(clean)
     cases = {"hole": "16 mesh", "inside out": "16 mesh", "loose": "17 one piece", "lopsided": "18 left and right",
              "flicker": "19 flicker", "close": "20 framing", "edge": "21 labels", "tiny": "21 labels", "pale": "21 labels",
              "wordy": "21 labels", "crowded": "21 labels", "behind": "21 labels", "comes loose": "17 one piece",
              "nobody holds it": "10 undeclared", "leaning": "20 framing", "turned away": "20 framing",
-             "over a plain block": "21 labels", "wrong part": "21 labels", "tiny target": "21 labels", "wrong number": "21 labels",
+             "over a plain block": "21 labels", "wrong part": "21 labels", "tiny target": "21 labels", "over named scenery": "21 labels", "three times too big": "20 framing",
+             "whole left empty": "10 undeclared", "faces turned over": "16 mesh", "extra face": "16 mesh", "no size given": "10 undeclared", "wrong number": "21 labels",
              "lamp shadow": "19 flicker", "slant": "20 framing", "adrift": "20 framing", "across": "20 framing"}
     for plant, rule in cases.items():
         about = {"wrong part": "Hero.hat", "wrong number": "Hero.arm.*"}.get(plant)
         facts = [{"id": "x", "claim": "2 arms", "labels": ["Fact"], "check": {"kind": "count", "match": about}}] if about else []
-        hit = {r for _, r, *_ in audit.judge(scene(plant), {**checks, "facts": facts})}
-        assert rule in hit and (hit == {rule} or plant in ("hole", "inside out", "close", "leaning", "comes loose", "across")), f"{plant}: wanted {rule}, got {hit}"
+        c = {**checks, "facts": facts}
+        if plant == "over named scenery":
+            c["in_frame"] = checks["in_frame"] + [{"object": "Map", "tall": 3.0, "margin": -9}]
+        if plant == "whole left empty":
+            c["whole"] = []
+        if plant == "no size given":
+            c["in_frame"] = [{"object": "Hero"}]
+        found = audit.judge(scene(plant), c)
+        hit = {r for _, r, *_ in found}
+        want = {"three times too big": "planned", "over named scenery": "covers part of Map", "whole left empty": "whole does not name",
+                "no size given": "how big"}.get(plant, "")
+        assert any(want in m for *_, m in found), f"{plant}: {report(found)}"
+        assert rule in hit and (hit == {rule} or plant in ("hole", "faces turned over", "extra face", "inside out", "close", "leaning", "comes loose", "across", "three times too big", "loose")), f"{plant}: wanted {rule}, got {hit}"
         print(f"ok  {rule}: caught {plant!r}")
     sizes = to_scale({"Earth": 12742, "Mars": 6779, "Moon": 3475}, 1.0)
     assert abs(sizes["Earth"] - 1) < 1e-9 and abs(sizes["Moon"] / sizes["Mars"] - 3475 / 6779) < 1e-9

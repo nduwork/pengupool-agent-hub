@@ -68,60 +68,6 @@ def wrap(a):
     return (a + math.tau / 2) % math.tau - math.tau / 2
 
 
-# --- geometry used by the scene reader ---
-def parts(count, tris):
-    """[(one vertex index, faces, closed)] per loose part; closed when every edge has two faces."""
-    parent = list(range(count))
-
-    def find(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-    for a, b, c in tris:
-        parent[find(a)] = find(b)
-        parent[find(b)] = find(c)
-    groups = {}
-    for t in tris:
-        groups.setdefault(find(t[0]), []).append(t)
-    out = []
-    for faces in groups.values():
-        edges = {}
-        for t in faces:
-            for i, j in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-                key = (min(i, j), max(i, j))
-                edges[key] = edges.get(key, 0) + 1
-        out.append((faces[0][0], faces, set(edges.values()) == {2}))
-    return out
-
-
-def inside(p, verts, tris):
-    """Is p enclosed by the mesh? Winding number: the solid angle of every face seen from p."""
-    total = 0.0
-    for t in tris:
-        a, b, c = (sub(verts[i], p) for i in t)
-        la, lb, lc = (math.sqrt(dot(v, v)) for v in (a, b, c))
-        total += 2 * math.atan2(dot(a, cross(b, c)),
-                                la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb)
-    return abs(total) > math.tau
-
-
-def enclosed(a, b):
-    """a, b: (verts, tris) whose surfaces do not cross. None, 'closed' when a part of a is inside a
-    closed part of b, or 'open' when that part of b has holes, so inside is only an estimate.
-    Each part of b is judged alone: open decals on a closed body must not hide or soften a fault."""
-    (va, ta), (vb, tb) = a, b
-    probes, best = [va[i] for i, _, _ in parts(len(va), ta)], None
-    for _, faces, closed in parts(len(vb), tb):
-        used = {i for t in faces for i in t}
-        lo, hi = [min(vb[i][k] for i in used) for k in range(3)], [max(vb[i][k] for i in used) for k in range(3)]
-        if any(all(lo[k] <= p[k] <= hi[k] for k in range(3)) and inside(p, vb, faces) for p in probes):
-            if closed:
-                return "closed"
-            best = "open"
-    return best
-
-
 # --- reading declarations and samples ---
 def reader(samples):
     def look(f, kind, name):
@@ -292,13 +238,6 @@ def matrix(x, y, z, spin=0.0, yaw=0.0):
     return [cy * c, -sy, cy * s, x, sy * c, cy, sy * s, y, -s, 0, c, z, 0, 0, 0, 1]
 
 
-def box(size, shift=(0, 0, 0)):
-    v = [[size * (i >> k & 1) - size / 2 + shift[k] for k in range(3)] for i in range(8)]
-    t = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4),
-         (2, 6, 3), (3, 6, 7), (0, 4, 2), (2, 4, 6), (1, 3, 5), (3, 7, 5)]
-    return v, t
-
-
 def good_scene():
     """A car drives a curve at more than half a wheel turn per frame, a ball falls and lands, water
     pours, a character sways with a hat on, and nothing touches."""
@@ -388,17 +327,6 @@ def selftest():
     leaky = copy.deepcopy(samples)
     leaky["frames"]["4"]["pairs"][1]["inside"] = "open"
     assert [r[:2] for r in judge(checks, leaky, muted)] == [("WARN", "9 inside")]
-
-    small, big, far = box(1), box(4), box(1, (9, 0, 0))
-    lid_off = (big[0], big[1][2:])
-    two = (far[0] + small[0], far[1] + [tuple(i + 8 for i in t) for t in small[1]])  # one part in, one out
-    assert parts(8, big[1])[0][2] and not parts(8, lid_off[1])[0][2] and len(parts(16, two[1])) == 2
-    decal = (big[0] + [(9, 9, 9), (9, 9, 8), (9, 8, 9)], big[1] + [(8, 9, 10)])  # an open patch beside a closed body
-    shell = (big[0] + box(4.1)[0], big[1] + [(a + 8, c + 8, b + 8) for a, b, c in box(4.1)[1]])  # flipped copy around it
-    assert enclosed(small, decal) == "closed" and enclosed(small, shell) == "closed"
-    assert enclosed(small, big) == "closed" and enclosed(two, big) == "closed"
-    assert enclosed(big, small) is None and enclosed(far, big) is None and enclosed(small, lid_off) == "open"
-    print("caught: a mesh wholly inside another, by geometry")
 
     def refused(c, s, m):
         try:
