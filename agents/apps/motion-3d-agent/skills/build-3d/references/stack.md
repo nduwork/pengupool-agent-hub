@@ -1,7 +1,7 @@
 # Stack
 
-Commands marked UNTESTED have not been run by this helper yet. Check the first result by eye, and
-do not report one as working before it has run.
+A part marked UNTESTED has not been run by this helper yet. Check its first result by eye, and do
+not report it as working before it has run.
 
 ## Pick one
 
@@ -28,22 +28,23 @@ If neither fits, stop and say what is missing. Do not mix them in one video.
 | Frames | PNG, five-digit absolute frame numbers |
 
 `<blender>` is the path to the Blender program. Keep the options in this order: Blender applies them
-left to right. `-Y` stops scripts stored inside the file from running.
+left to right. Give `-o` an absolute path. `-Y` stops scripts stored inside the file from running.
 
 ```bash
-# UNTESTED: build the scene; the second run leaves the voice out, for check-3d rule 6
+# build the scene; the second run leaves the voice out, for check-3d rule 6
 <blender> -b --factory-startup --python-exit-code 3 -P build_scene.py -- --out <scene>.blend
 <blender> -b --factory-startup --python-exit-code 3 -P build_scene.py -- --out <scene-muted>.blend --mute
-# UNTESTED: still of one frame
+# still of one frame; a list such as 1,90,150 also works
 <blender> -b -Y <scene>.blend -o <scratch>/stills/##### -F PNG -x 1 -f <frame>
-# UNTESTED: PNG frames for one block
+# PNG frames for one block
 <blender> -b -Y <scene>.blend -o <scratch>/frames/##### -F PNG -x 1 -s <first> -e <last> -a
 ```
 
 `build_scene.py` is yours to write per video; it must accept `--out` and `--mute`.
 
 **Workers.** Start with 3 processes. Time the same block with 1, 2, 3, 4 and 6, and keep the fastest
-that leaves memory free. Several processes share one GPU, so more is not always faster.
+that leaves memory free. Several processes share one GPU, so more is not always faster. To compare two renders of a
+frame, compare the decoded pixels: the PNG files differ in their stored time.
 
 ## Mouth from loudness
 
@@ -53,7 +54,7 @@ that leaves memory free. Several processes share one GPU, so more is not always 
 3. Smooth it lightly: open fast, close slower, so the mouth does not flicker.
 4. Key the mouth-open shape key with that value on each frame. Nothing else reads the curve.
 
-## three.js fallback
+## three.js fallback (UNTESTED)
 
 Follow the render contract in `motion-video-agent`'s `motion-video` skill, with three.js pinned to an
 exact version, a toon material and `--gpu`. Morph targets take the place of shape keys. Its scene

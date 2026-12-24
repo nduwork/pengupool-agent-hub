@@ -29,8 +29,8 @@ Use the one stack the plan named. Its commands and limits are in
 8. **Vehicles.** Travel along the forward axis. Set wheel rotation from distance divided by radius,
    never by hand.
 9. **Signals.** Use a tick, star, light or sign, not a hand gesture.
-10. Render one still per shot at its main pose, plus the first frame and every contact. Look at each
-   one and fix what is wrong before any preview.
+10. Render one still per shot at its main pose, plus the first frame, every contact, the mouth
+   fully open, and a blink both half shut and shut. Look at each one and fix what is wrong before any preview.
 
 ## Verdict
 
