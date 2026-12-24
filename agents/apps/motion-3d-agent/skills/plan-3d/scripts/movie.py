@@ -15,7 +15,7 @@
   movie.py calls [<name>]                      every call for the marked parts of scene.py, with its values
   movie.py --selftest
 
-Exit 0: done. 1: a fault was found. 2: refused, with the reason and the next command. 5: still running, give the same command again.
+Exit 0: done. 1: a fault was found. 2: refused, with the reason and the next command. 5: still working, the same command waits for its result.
 A movie folder holds plan.md, lines.json, voice.wav, words.json and shots/01, shots/02..., each with scene.py and facts.json.
 """
 import argparse
@@ -65,7 +65,7 @@ PLAN = """# Plan
 
 Write your answers over the capital words below. The checks do not start before.
 - Goal: one sentence, what the viewer knows afterwards. Viewer: who it is for, and what they know already.
-- Stills approved by: the name of the person who must say yes to the stills, or the word team.
+- Stills approved by: the name of the person who must say yes to the stills, or only the word team: then nobody is asked.
 - Scene code may run on this machine, says: who gave that approval.
 
 Goal: FILL IN
@@ -276,7 +276,7 @@ def todo(m, stop_at=None):
     for w in open_warnings(m, m.shots, ("sources", "check", "stills")):
         yield "answer", w["shot"], f"shot {w['shot']}: warning {w['id']} has no answer: {w['text']}", \
             f"correct it and check again, or accept it: {me()} answer {m.dir} {w['id']} \"<why it is right as it is>\""
-    if not (who and re.match(r"team\b", who.group(1).strip(), re.I)):
+    if not (who and who.group(1).strip().lower() == "team"):
         for s in m.shots:
             if m.shot(s).get("approved") != m.hash(s):
                 yield "approve", s, f"shot {s}: the stills are not approved by {who.group(1).strip() if who else 'the person named in plan.md'}", \
@@ -542,7 +542,7 @@ def do_stills(m, s, h):
     picks = moments(samples, checks)
     folder, log = os.path.join(d, "stills"), os.path.join(d, "stills.log")
     shutil.rmtree(folder, ignore_errors=True)
-    subjects = [e["object"] for e in checks["in_frame"]]
+    subjects = list(dict.fromkeys(e["object"] for e in checks["in_frame"]))
     front = {e["object"]: e["forward"] for e in checks["vehicles"]}
     blend = os.path.join(d, "scene.blend")
 
@@ -565,7 +565,7 @@ def do_stills(m, s, h):
     sheets = [views_sheet(m, s, k, name, os.path.join(folder, f"views-{k}", "views.png"), d) for k, name in enumerate(subjects)]
     asked = set()
     for k in range(0, len(picks), 6):
-        sheets.append(stills_sheet(m, s, k // 6 + 1, picks[k:k + 6], folder, d, samples, subjects, asked))
+        sheets.append(stills_sheet(m, s, k // 6 + 1, picks[k:k + 6], folder, d, samples, checks["in_frame"], asked))
     sheets[-1]["questions"] += loose_parts(checks.get("loose"))
     sheets += [x for x in [facts_sheet(m, s, picks, folder, d, checks)] if x]
     return {"stills": {"hash": h, "sheets": sheets}}
@@ -721,20 +721,33 @@ def loose_parts(names):
                 'scene.py: name that point in JOINTS, once in the mesh of each part: ("Rod", (x, y, z), "Pin", (x, y, z))')] if names else []
 
 
-def stills_sheet(m, s, k, picks, folder, d, samples, subjects, asked):
+def cut_off(rows, picks):
+    """Ask about the edge of the picture. After CLOSE moves the camera in, only the parts that it names must be whole."""
+    several, seen = len({e["object"] for e in rows}) > 1, {}
+    for name in dict.fromkeys(e["object"] for e in rows):
+        when = [e.get("frames") for e in rows if e["object"] == name]
+        on = tuple(f for f in picks if not several or None in when or any(a <= f <= b for a, b in when))
+        seen.setdefault(on, []).append(name)
+    return [ask(f"Is a part of {' or '.join(names)} cut off by the edge of " + ("a picture?" if on == tuple(picks) else f"picture {', '.join(map(str, on))}?"),
+                "no", "scene.py: a larger margin, or the frames in which it may leave") for on, names in seen.items() if on]
+
+
+def stills_sheet(m, s, k, picks, folder, d, samples, in_frame, asked):
     file = os.path.join(d, f"stills-{k}.png")
     w, h = 768, round(768 * m.state["size"][1] / m.state["size"][0])
     code = sheet(file, [(os.path.join(folder, f"{f:05d}.png"), f) for f in picks], 2, w, h)
     everything = samples["frames"]["1"]["pose"]
-    q = [ask(f"Is a part of {' or '.join(subjects) or 'the subject'} cut off by the edge of a picture?", "no", "scene.py: a larger margin, or the frames in which it may leave"),
+    q = [*cut_off(in_frame, picks),
          ask("Does a thing float above what should hold it, or sink into it?", "no", "scene.py: correct its height"),
          ask("Do two things pass through each other that should not?", "no", "scene.py: move them apart"),
          ask("Does an animal, a person or a vehicle show too few or too many legs, arms, wings or wheels?", "no", "scene.py: turn it, so that all of them can be seen, or correct their number"),
          ask("Is a picture almost black, washed out or a single colour?", "no", "scene.py: other colours, or another camera place"),
          ask("Does the line of a label run over another thing, so that it could mean that one?", "no", "scene.py: name that part in another step, or move the thing in the way"),
-         ask("Cover the labels in your mind: is there a thing that you could not name?", "no", "scene.py: give it its typical shape and colour, or leave it out"),
+         ask("Cover the labels in your mind: is there a thing, or a wire, bar or other part, that a viewer could not name?", "no", "scene.py: give it its typical shape and colour, or leave it out"),
          ask("Does a caption speak of something that is too small to see here, such as teeth, a joint or a gap?", "no",
              "scene.py: move the camera in on that part, with CLOSE if the template has it, or make the part larger")]
+    if re.search(rb"\bX\.(flow|rays|arrow)\(", data(os.path.join(d, "scene.py"))):
+        q.append(ask("Does a bead or an arrow lie beside its wire, pipe or path?", "no", "scene.py: give the wire and its beads the same points and the same parent"))
     if any(re.search(r"\.(eye|mouth)\b", n) for n in everything):
         q += [ask("Is an eye, a brow or the mouth missing, doubled or off the face?", "no", "scene.py: use characters.face as the template does"),
               ask("Could an arm or hand pose be read as rude?", "no", "scene.py: replace the pose by a sign, a tick or an arrow")]
@@ -777,8 +790,9 @@ def motion_sheet(m, s, k, picks, folder, d, last):
          ask("Do two things pass through each other that should not?", "no", "scene.py: move one path away"),
          ask("Is the face broken or the body torn in a picture?", "no", "scene.py: a smaller motion of that part")]
     if last:
-        goal = re.search(r"^Goal:\s*(.+)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
-        q.append(ask(f"Do all pictures of this shot fit this goal: \"{goal.group(1).strip() if goal else ''}\"?", "yes", "change the shot, not the goal"))
+        plan = data(m.path("plan.md")).decode("utf-8", "replace")
+        shows = re.search(rf"^\|\s*{s}\s*\|\s*(.+?)\s*\|?\s*$", plan, re.M) or re.search(r"^Goal:\s*(.+)$", plan, re.M)
+        q.append(ask(f"Do all pictures of this shot fit what plan.md says of it: \"{shows.group(1).strip() if shows else ''}\"?", "yes", "change the shot, not the plan"))
     return {"id": f"{s}-motion-{k}", "file": file, "code": code, "about": f"frames {picks[0]} to {picks[-1]}, every 6th", "answers": None, "questions": q}
 
 
@@ -840,8 +854,8 @@ def do_look(m, a):
         return 0
     print(f"SHEET {x['id']}: {x['about']}\nOpen this picture: {x['file']}\nAnswer each question from the picture alone, with yes or no:")
     for i, q in enumerate(x["questions"], 1):
-        print(f"  {i}. {q['ask']}")
-    print("When you see a fault, add the frame, such as yes@120. The code is the four digits in the yellow bar.")
+        print(f"  {i}. {q['ask']}   ({'no' if q['good'] == 'yes' else 'yes'} means a fault)")
+    print("When you see a fault, add the frame, such as yes@120, or no@120 where no means a fault. The code is the four digits in the yellow bar.")
     print(f"NEXT: {me()} look {m.dir} {x['id']} <code> <{len(x['questions'])} answers, such as no,no,yes>")
     return None  # its own next line stands
 
@@ -925,7 +939,7 @@ def work(m, stage, s):
             done = ""
             if stage == "render":
                 done = f": {len(glob.glob(os.path.join(m.work(s, now['hash']), 'frames', '*.png')))} of {m.voice()[s]['frames']} frames"
-            print(f"NOT FINISHED{done}. It goes on by itself.\nNEXT: give the same command again: {me()} {stage} {m.dir} {s or ''}")
+            print(f"NOT FINISHED{done}. It is still working, and nothing is wrong.\nNEXT: wait for its result with the same command: {me()} {stage} {m.dir} {s or ''}")
             return 5
         time.sleep(0.5)
     os.remove(job)
@@ -1040,7 +1054,7 @@ def do_answer(m, a):
 def do_approve(m, a):
     who = re.search(r"^Stills approved by:\s*(.+)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
     name = (a.words or "").split(":")[0].strip().lower()
-    if not re.match(r"[^:]{2,}: *\S+", a.words or "") or "<" in a.words or not who or name not in who.group(1).lower():
+    if not re.match(r"[^:]{2,}: *\S+", a.words or "") or "<" in a.words or not who or not re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", who.group(1).lower()):
         raise Refused("write the name from plan.md, a colon, and the words that this person really said; never write an approval you did not get",
                       f"ask {who.group(1).strip() if who else 'the person named in plan.md'}, then: {me()} approve {m.dir} \"<name>: <their words>\"")
     for what, _, why, do in todo(m):

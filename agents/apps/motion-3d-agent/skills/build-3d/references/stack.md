@@ -36,7 +36,8 @@ If neither fits, stop and say what is missing. Do not mix them in one video.
 - Never run a downloaded scene, add-on or script directly, sandbox or not.
 - Never loosen `scripts/blender.sb` to make a scene work. Report the error instead.
 
-Run the probe once per session, before the first scene. Continue only on `PROBE PASSED`:
+`movie.py` runs the probe itself before the first check of a movie, and stops if it fails. Only for an engine that
+`movie.py` does not cover, run it yourself once per session, and continue only on `PROBE PASSED`:
 
 ```bash
 <skill folder>/scripts/blender_sandbox.sh <scratch> --probe

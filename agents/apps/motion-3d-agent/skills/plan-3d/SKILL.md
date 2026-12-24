@@ -20,7 +20,7 @@ Every command prints `NEXT:` with the command that follows. Give that command. D
 | Viewer | Children of ten |
 | Size and fps | 1280x720, 24 |
 | Voice: a finished file with word times, a draft, or silent | a draft |
-| Who says yes to the stills: a name, or `team` | the owner |
+| Who says yes to the stills: a name, or only the word `team`: then nobody is asked | the owner |
 | Who allowed scene code to run on this machine | the owner |
 
 2. Divide the story into shots. One shot answers one question in one setting. Two settings or two questions are two

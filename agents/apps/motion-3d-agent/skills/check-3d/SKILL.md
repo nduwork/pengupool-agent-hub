@@ -25,8 +25,9 @@ python3 <helper>/skills/plan-3d/scripts/movie.py look <movie>
 ```
 
 3. Open the picture it names. Read the four digits in the yellow bar.
-4. Answer each question from the picture, one by one, with `yes` or `no`. When you see a fault, add the frame number
-   above that picture: `yes@120`. Not sure is a fault: answer as if you saw it.
+4. Answer each question from the picture, one by one, with `yes` or `no`. Behind each question stands which answer
+   means a fault: `yes` for "Is a part cut off?", `no` for "Can you read the label?". When you see a fault, add the
+   frame number above that picture: `yes@120` or `no@120`. Not sure is a fault: answer as if you saw it.
 5. Give your answers in the order of the questions, with commas and no spaces:
 
 ```bash

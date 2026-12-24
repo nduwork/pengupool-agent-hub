@@ -29,6 +29,11 @@ WARNING = "20 framing: Ball size: frame 1 (1 frame(s)): 2.00 m tall, planned 1"
 def selftest():
     asked = []
     assert movie.loose_parts([]) == [] and "Rod, Piston" in movie.loose_parts(["Rod", "Piston"])[0]["ask"]
+    near = [{"object": "Mill", "frames": [1, 50]}, {"object": "Gear", "frames": [80, 120]}, {"object": "Axle", "frames": [80, 120]}]  # CLOSE from frame 50
+    assert [q["ask"][13:] for q in movie.cut_off(near, [1, 40, 60, 90, 120])] == ["Mill cut off by the edge of picture 1, 40?", "Gear or Axle cut off by the edge of picture 90, 120?"]
+    assert not movie.cut_off(near, [60, 70])
+    for rows in ([{"object": "Mill"}], [{"object": "Mill", "frames": [1, 9]}, {"object": "Mill", "frames": [60, 90]}]):  # one subject: always
+        assert [q["ask"] for q in movie.cut_off(rows, [1, 40])] == ["Is a part of Mill cut off by the edge of a picture?"]
 
     def do(*argv):
         out = io.StringIO()
@@ -151,6 +156,14 @@ def selftest():
                 ok("look", p, f"{s}-stills-1", "4821", "no,yes" if s == "02" else "yes@3,yes")
             refused("an approval that is only the placeholder", "approve", p, "<name>: <their words>", why="really said")
             refused("an approval by somebody else", "approve", p, "Sam: fine", why="really said")
+            for who, words in (("team-lead-x", "team: yes"), ("Team Rocket", "rock: yes"), ("teams", "team: yes")):  # only the exact word team skips it
+                write(os.path.join(p, "plan.md"), f"Goal: See both\nStills approved by: {who}\n")
+                refused(f"render without the approval of {who}", "render", p, "01", why=f"not approved by {who}")
+                refused(f"half the name of {who}", "approve", p, words, why="really said")
+            for who in ("team", " Team "):
+                write(os.path.join(p, "plan.md"), f"Goal: See both\nStills approved by: {who}\n")
+                assert not [w for w, *_ in movie.todo(movie.Movie(p)) if w == "approve"], who
+            write(os.path.join(p, "plan.md"), "Goal: See both\nStills approved by: Alex\n| 01 | A hot ball |\n| 02 | A cold ball |\n")
             ok("approve", p, "Alex: looks good")
             for s in ("01", "02"):
                 ok("render", p, s)
@@ -194,6 +207,9 @@ def selftest():
             one = movie.facts_sheet(movie.Movie(p), "01", [1], d, d, {"facts": [eye, {**eye, "id": "row 3", "check": "note"}, {"id": "row 4", "check": {"kind": "count"}}]})
             assert [q["ask"][:5] for q in one["questions"]] == ["Row 2", "Row 3"]
             assert movie.facts_sheet(movie.Movie(p), "01", [1], d, d, {"facts": []}) is None
+
+            last = movie.motion_sheet(movie.Movie(p), "02", 1, [1], d, d, True)["questions"][-1]["ask"]
+            assert "A cold ball" in last and "See both" not in last and "hot ball" not in last, last  # the shot's own row, not the goal of the film
 
             # changing one shot leaves the other one's work in place
             two = os.path.join(p, "shots", "02", "scene.py")

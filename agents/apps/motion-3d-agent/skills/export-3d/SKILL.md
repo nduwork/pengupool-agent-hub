@@ -21,7 +21,7 @@ python3 <helper>/skills/plan-3d/scripts/movie.py status <movie>
 python3 <helper>/skills/plan-3d/scripts/movie.py approve <movie> "<name>: <their words>"
 ```
 
-3. Render each shot. `NOT FINISHED` means: give the same command again. It goes on where it was.
+3. Render each shot. `NOT FINISHED` means that it is still working: the same command waits for its result.
 
 ```bash
 python3 <helper>/skills/plan-3d/scripts/movie.py render <movie> <shot>
