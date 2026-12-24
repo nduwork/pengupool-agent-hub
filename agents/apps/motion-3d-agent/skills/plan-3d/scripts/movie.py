@@ -564,6 +564,7 @@ def do_stills(m, s, h):
     asked = set()
     for k in range(0, len(picks), 6):
         sheets.append(stills_sheet(m, s, k // 6 + 1, picks[k:k + 6], folder, d, samples, subjects, asked))
+    sheets[-1]["questions"] += loose_parts(checks.get("loose"))
     sheets += [x for x in [facts_sheet(m, s, picks, folder, d, checks)] if x]
     return {"stills": {"hash": h, "sheets": sheets}}
 
@@ -710,6 +711,12 @@ def views_sheet(m, s, k, name, path, d):
         ask(f"Is {name} open or hollow on one of its four sides where it should be closed?", "no", f"scene.py: finish that side of {name}"),
         ask(f"Does a part of {name} hang in the air that should be attached to it?", "no", "scene.py: move the part until it overlaps its neighbour by 0.02 m"),
         ask("Is there a dark hole or a torn edge in a surface?", "no", "scene.py: use a smaller cell in S.skin, or a wider k in S.union")]}
+
+
+def loose_parts(names):
+    """The question about moving parts that JOINTS does not name; pushing and sliding are right without a joint."""
+    return [ask(f"Does one of these hang on a pin, a hinge or a crank that it shares with another moving part: {', '.join(names)}? Parts that only push, slide or turn beside each other do not count.", "no",
+                'scene.py: name that point in JOINTS, once in the mesh of each part: ("Rod", (x, y, z), "Pin", (x, y, z))')] if names else []
 
 
 def stills_sheet(m, s, k, picks, folder, d, samples, subjects, asked):

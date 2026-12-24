@@ -28,6 +28,7 @@ WARNING = "20 framing: Ball size: frame 1 (1 frame(s)): 2.00 m tall, planned 1"
 
 def selftest():
     asked = []
+    assert movie.loose_parts([]) == [] and "Rod, Piston" in movie.loose_parts(["Rod", "Piston"])[0]["ask"]
 
     def do(*argv):
         out = io.StringIO()

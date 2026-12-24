@@ -182,9 +182,14 @@ def crank_and_piston(folder, source):
                                    ("a rod off its pin", swap("x=px / 2, y", "x=px / 3, y"), "FAIL", "the joint opens"), ("a wrong point in JOINTS", swap("(0, 0, -L / 2)", "(0, 0, -L / 3)"), "FAIL", "at its best it is 0.1")):
         path = shot(folder, text, rows, 4)
         found = run(path, make_checks.make(load(path)))[0]
+        assert load(path).loose == [], load(path).loose
         got = [x for x in found if x[0] == level and (say or "") in str(x)]
         assert bool(got) == bool(say), (what, found)
         print(f"ok  {'caught' if say else 'passes'}: mechanism: {what}" + (f": {got[0][1:]}" if say else ""))
+    none = load(shot(folder, re.sub(r"(?m)^JOINTS = .*$", "JOINTS = []", source), rows, 4)).loose  # then the motion sheet asks about them
+    one = load(shot(folder, re.sub(r"(?m)^JOINTS = .*$", 'JOINTS = [("Rod", (0, 0, -L / 2), "Pin", (0, -0.22, 0))]', source), rows, 4)).loose
+    assert sorted(none) == ["Crank", "Piston", "Rod"] and one == ["Piston"], (none, one)
+    print("ok  asked: mechanism: the moving parts that are in no joint")
     refused("mechanism: st.spin on a wheel that is laid down with a turn", folder, laid, rows, "does not lie along Y")
     refused("mechanism: st.spin on a wheel whose mesh lies another way", folder, laid.replace(", (M.TAU / 4, 0, 0))", ")"), rows, "does not lie along Y")
     refused("mechanism: JOINTS left out", folder, re.sub(r"(?m)^JOINTS = .*\n", "", source), rows, "JOINTS")

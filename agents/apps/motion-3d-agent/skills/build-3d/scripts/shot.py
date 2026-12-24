@@ -92,7 +92,7 @@ class Shot(Stage):
         self.quiet = mute or self.voice is None
         self.place_name, self.done = place, False
         self.plan = {k: [] for k in ("support", "wheels", "vehicles", "talking", "attached", "solids", "may_touch", "feet", "joints", "whole", "in_frame")}
-        self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd = {}, {}, [], [], [], {}, [], False, [], [], []
+        self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd, self.loose = {}, {}, [], [], [], {}, [], False, [], [], [], []
         if place == "studio":
             self.paint("Studio", colours.get("floor", "#F2D9A6"), rough=0.95)
             self.paint("StudioWall", colours.get("wall", "#8CCDEA"))

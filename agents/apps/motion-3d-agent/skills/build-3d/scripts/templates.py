@@ -116,6 +116,12 @@ def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None,
     if not moving:
         raise ValueError("mechanism: nothing moves. In build(), give a part a motion, such as st.move(\"Crank\", ry=6.28 * st.during(2))")
     st.join(joints, round(0.01 * tall, 4))
+    held = {p for j in joints for p in (j[0], j[2])}
+    for n in moving:  # parts that move and are in no joint: the motion sheet asks about them
+        seen = next((k for k in st.family(n) if st.nodes[k].mesh is not None), None)
+        if seen and not held & set(st.family(n)):
+            st.loose.append(re.sub(r"\.\d+$", "", seen))
+    st.loose = list(dict.fromkeys(st.loose))
     st.put(name, tall=tall)
     st.plan["whole"] = [{"object": name, "apart": "its parts slide and turn with small gaps"}]
     st.move(name, rz=np.radians(turn) * (1 - st.during(1, 0.3, 1.0)))
