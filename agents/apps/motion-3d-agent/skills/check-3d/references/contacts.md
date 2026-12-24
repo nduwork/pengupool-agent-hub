@@ -15,10 +15,11 @@ Each entry may have `frames: [first, last]`; without it, it holds for the whole 
 "may_jump":["Star"]
 ```
 
-- `support`: what holds the object up on every frame. `on` is a height, the name of what is under it,
-  or a reason why nothing is: `flies`, `swims`, `floats`, `space`, `hangs`, `jumps`, `thrown`, or `feet`
-  for a body whose feet rule 11 checks. A frame without an entry fails. `thrown` must follow a falling curve; where and when it lands is `falling`, in
-  checks.md. Everything that stands free gets an entry: preflight names what has none.
+- `support`: what holds the object up on every frame. `on` is a height, the name of what is under it, or
+  a reason why nothing is: `flies`, `swims`, `floats`, `space`, `hangs`, `jumps`, `thrown`, or `feet` for
+  a body whose feet rule 11 checks. A frame without an entry fails. `thrown` must follow a falling curve;
+  where and when it lands is `falling`, in checks.md. Everything that stands free gets an entry:
+  preflight names what has none.
 - `feet`: `gait` is `walk` (one foot always down), `run` (all may be up) or `stand` (all down). A foot
   at `height` counts as down, and a foot that is down may not slide.
 - `joints`: bend in degrees about the joint's own axis, relative to `on`. Rest is 0. Set the range so
