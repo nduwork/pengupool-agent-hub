@@ -1,15 +1,61 @@
 # Stack
 
-OPEN: this file is a placeholder until the stack research is in. Until then, use only a stack
-the assignment names.
+Commands marked UNTESTED have not been run by this helper yet. Check the first result by eye, and
+do not report one as working before it has run.
+
+## Pick one
+
+| Stack | Use when |
+| --- | --- |
+| Blender 5.2 LTS, scripted | The default for this helper |
+| three.js in `motion-video-agent`'s `render.mjs` | Simple rigid characters only, and Blender is not installed or may not run here |
+
+If neither fits, stop and say what is missing. Do not mix them in one video.
+
+## Blender
 
 | Part | Choice |
 | --- | --- |
-| 3D engine and pinned version | OPEN |
-| How the agent drives it (script, live connection) | OPEN |
-| Isolation for generated scene code | OPEN |
-| Character models and rigs, with licence | OPEN |
-| Lip-sync from a voice file | OPEN |
-| Cartoon look: shading, outline, lighting | OPEN |
-| Command: still of one frame | OPEN |
-| Command: PNG frames for one frame range | OPEN |
+| Version | 5.2 LTS. Another version means re-checking every command here |
+| Driving it | A script run with `blender -b`. No live connection to an open Blender |
+| Isolation for generated scene code | OPEN: the owner decides. Until then, run it only in a VM or container; if there is none, stop and say so |
+| Renderer | EEVEE. It needs a GPU |
+| Cartoon look | Toon materials: Shader to RGB into a colour ramp with constant steps. This node works in EEVEE only. Standard view transform, so colours match the palette |
+| Characters | Built from code: few smooth parts on one root |
+| Rig | One root empty, or a small armature. A full rig only for a character that walks |
+| Face | Shape keys: mouth open, blink, brows, smile |
+| Mouth | The loudness curve below |
+| Frames | PNG, five-digit absolute frame numbers |
+
+`<blender>` is the path to the Blender program. Keep the options in this order: Blender applies them
+left to right. `-Y` stops scripts stored inside the file from running.
+
+```bash
+# UNTESTED: build the scene; the second run leaves the voice out, for check-3d rule 6
+<blender> -b --factory-startup --python-exit-code 3 -P build_scene.py -- --out <scene>.blend
+<blender> -b --factory-startup --python-exit-code 3 -P build_scene.py -- --out <scene-muted>.blend --mute
+# UNTESTED: still of one frame
+<blender> -b -Y <scene>.blend -o <scratch>/stills/##### -F PNG -x 1 -f <frame>
+# UNTESTED: PNG frames for one block
+<blender> -b -Y <scene>.blend -o <scratch>/frames/##### -F PNG -x 1 -s <first> -e <last> -a
+```
+
+`build_scene.py` is yours to write per video; it must accept `--out` and `--mute`.
+
+**Workers.** Start with 3 processes. Time the same block with 1, 2, 3, 4 and 6, and keep the fastest
+that leaves memory free. Several processes share one GPU, so more is not always faster.
+
+## Mouth from loudness
+
+1. Measure the voice's loudness (RMS) once per video frame.
+2. Scale it to 0..1 between the voice's quiet floor and its loud level. Below the floor the mouth
+   is shut.
+3. Smooth it lightly: open fast, close slower, so the mouth does not flicker.
+4. Key the mouth-open shape key with that value on each frame. Nothing else reads the curve.
+
+## three.js fallback
+
+Follow the render contract in `motion-video-agent`'s `motion-video` skill, with three.js pinned to an
+exact version, a toon material and `--gpu`. Morph targets take the place of shape keys. Its scene
+must also write the samples `check-3d` judges, in the format of `check-3d`'s `references/checks.md`.
+Without them the exact rules are not checked and the video is not ready.

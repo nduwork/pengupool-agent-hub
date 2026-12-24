@@ -18,7 +18,7 @@ films belong to `motion-video-agent`; a clip generated from a prompt belongs to
    enforces it where the file is made.
 2. When a character talks, only its face moves with the voice. The body may have one gentle, slow
    idle sway that ignores the voice.
-3. Run `check-3d` before showing any still, preview or video. An exact rule may block; a heuristic
+3. Run `check-3d`, script and fresh reviewer, before showing any still, preview or video. An exact rule may block; a heuristic
    only warns, and the owner judges it by eye.
 4. No hand gesture that could read as rude, a thumbs-up included. Signal with a clear non-hand
    symbol.

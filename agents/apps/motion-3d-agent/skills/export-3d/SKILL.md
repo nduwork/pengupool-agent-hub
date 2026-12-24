@@ -10,11 +10,10 @@ triggers:
 # Render and export
 
 1. **Split.** Divide the frame range into consecutive blocks, one per worker, with no gap and no
-   overlap. Time one frame alone and then with two workers; add workers only while total time
-   falls and memory holds. Each worker is its own process and writes PNG frames named by absolute
-   frame number into one scratch folder.
-2. **Render** each block with the frame-range command in `build-3d`'s `references/stack.md`.
-   Re-run only a block that failed.
+   overlap. The number of workers is in `build-3d`'s `references/stack.md`. Each worker is its own
+   process and writes PNG frames named by absolute frame number into one scratch folder.
+2. **Render** each block with the frame-range command in the same file. Re-run only a block that
+   failed.
 3. **Export** with this helper's script. It needs `ffmpeg` and `ffprobe`:
 
 ```bash
