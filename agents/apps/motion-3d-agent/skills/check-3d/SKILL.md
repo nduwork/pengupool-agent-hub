@@ -9,41 +9,68 @@ triggers:
 
 # Check before showing
 
-Measure in the scene, on every frame of the shot, against the declarations in `shots.md`. Then look
-at the frames. Write one line per rule and shot in the check report: rule, frame, measured value,
-result.
+First the exact rules by script, then a fresh reviewer on the frames. Reading the scene runs the
+engine, so the Isolation row of `build-3d`'s `references/stack.md` applies.
 
-## Exact rules: may block
+## 1. Exact rules: may block
 
-Apply a rule only where the plan declared its values. A missing declaration goes back to `plan-3d`;
-it is not a pass.
+Each shot has a `checks.json` from `plan-3d`; the format is in
+[references/checks.md](references/checks.md). Sample the scene, then judge it. When anyone talks,
+sample a second scene built without the voice.
 
-1. **Resting objects.** The lowest point of an object declared at rest is at the ground height.
-2. **Wheels.** Distance travelled equals wheel rotation in radians times radius, on every declared
-   no-slip frame.
-3. **Facing.** A moving vehicle's velocity points along its forward axis, unless the shot declares
-   reversing.
-4. **Liquid.** Declared liquid moves in its declared direction.
-5. **Talking.** Evaluate the shot with the voice drive on and off. Every control and object outside
-   the declared face controls has the same transform in both.
-6. **Attached parts.** Each attached part keeps its offset from the bone or object that carries it.
-7. **Passing through.** Meshes of a pair not declared to touch do not intersect, measured on the
-   mesh surface, not on bounding boxes.
+```bash
+<blender> -b -Y <scene>.blend --python-exit-code 3 -P <skill folder>/scripts/read_scene.py -- <checks.json> <scratch>/samples.json
+<blender> -b -Y <scene-muted>.blend --python-exit-code 3 -P <skill folder>/scripts/read_scene.py -- <checks.json> <scratch>/muted.json
+python3 <skill folder>/scripts/physics.py <checks.json> <scratch>/samples.json --muted <scratch>/muted.json
+```
 
-## Heuristics: only warn
+1. **Resting.** The lowest point of a resting object is at the height of its support.
+2. **Wheels.** Wheel rotation times radius equals distance travelled, summed over the shot.
+3. **Facing.** A vehicle moves along its forward axis, or backwards where reversing is declared.
+4. **Falling.** A falling object keeps falling on every frame until contact, and lands at the
+   declared height on the declared frame.
+5. **Liquid.** Declared liquid moves in its declared direction.
+6. **Talking.** Nothing but the declared face controls differs between the voiced and muted scenes.
+7. **Attached.** Each attached part keeps its offset from what carries it.
+8. **Passing through.** The surfaces of two solids do not cross unless the pair may touch.
+9. **Inside.** No solid is wholly inside another: rule 8 cannot see that. When the outer mesh has
+   holes this is an estimate and only warns.
 
-8. Bounding boxes overlap, or an object with no declared support looks unsupported.
-9. Weight, speed or a bounce looks wrong; the sway looks fast or large.
-10. A hand pose could read as rude from the camera, at full size or as a thumbnail. Show the
-    frame. Replace the gesture with a non-hand symbol instead of arguing the case.
-11. A pose or face reads as broken in a still.
+Exit 0: no rule broke. Exit 1: a rule broke. Exit 2: a declaration or sample is missing. Exit 2 is
+not a pass: fix the declaration in `plan-3d` or the object name in `build-3d`.
+
+Rule 6 compares transforms, bones and shape keys. It cannot see a modifier or material that follows
+the voice; look for those by eye.
+
+## 2. Fresh reviewer: only warns
+
+When no exact rule broke, render the shot's frames with the frame-range command in `stack.md` (a small
+frame size is enough) and make strips: every sixth frame, 24 to a sheet.
+
+```bash
+ffmpeg -start_number <first> -i <scratch>/frames/%05d.png \
+  -vf "select='not(mod(n,6))',scale=320:-1,tile=6x4" -fps_mode vfr <scratch>/strip-%02d.png
+```
+
+Give them to a reviewer who did not build the scene: a sub-agent if your agent can, otherwise ask
+your parent for a member. The reviewer gets the strips, `shots.md` and this list, not the builder's
+notes, and names the frame for each finding:
+
+10. An object looks unsupported, or its weight, speed or bounce looks wrong.
+11. The sway looks fast or large, or the face looks detached from the head.
+12. A hand pose could read as rude from the camera, at full size or as a thumbnail. Replace it with
+    a non-hand symbol instead of arguing the case.
+13. A pose, joint or face reads as broken, or a side looks flat or unfinished.
+
+Fix what you agree with. After two rounds without progress, stop and report what is still weak.
 
 ## Verdict
 
-- **FAIL**: an exact rule broke. Go to `build-3d` with the rule number, shot and frame. Do not
-  show the work.
-- **WARN**: only heuristics fired. The work may be shown, with each warning and its frame beside it.
+- **FAIL**: exit 1 or 2. Go to `build-3d` with the rule, shot and frame, or to `plan-3d` for a
+  missing declaration. Do not show the work.
+- **WARN**: no exact rule broke, but the script or the reviewer warned. The work may be shown, with
+  each warning and its frame beside it. The owner judges by eye.
 - **PASS**: nothing fired.
 
 After PASS or WARN: stills go to the approver the plan names; approved stills go to `export-3d`;
-the exported video comes back here once for a look at its frames, then is delivered.
+the exported video comes back here once for section 2, then is delivered.

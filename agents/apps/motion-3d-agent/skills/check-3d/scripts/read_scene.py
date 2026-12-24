@@ -1,0 +1,90 @@
+"""Sample a Blender scene for physics.py. Reads only: it saves nothing back to the scene.
+
+Usage: <blender> -b -Y scene.blend --python-exit-code 3 -P read_scene.py -- checks.json samples.json
+All rules live in physics.py; this file only measures. Untested until a real scene is read.
+"""
+import json
+import os
+import sys
+
+import bpy
+from mathutils.bvhtree import BVHTree
+
+sys.dont_write_bytecode = True  # the installed helper folder is read-only
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import physics  # noqa: E402
+
+MESHY = {"MESH", "CURVE", "SURFACE", "FONT", "META"}
+
+
+def geometry(name, depsgraph):
+    """World-space (verts, tris) of an object and everything parented under it."""
+    root = bpy.data.objects.get(name)
+    if root is None:
+        raise RuntimeError(f"read_scene: no object named {name!r}")
+    verts, tris = [], []
+    for obj in [root, *root.children_recursive]:
+        if obj.type not in MESHY or obj.hide_render:
+            continue
+        ev = obj.evaluated_get(depsgraph)
+        mesh = ev.to_mesh()
+        if mesh is None:
+            continue
+        mesh.calc_loop_triangles()
+        base = len(verts)
+        verts += [list(ev.matrix_world @ v.co) for v in mesh.vertices]
+        tris += [tuple(base + i for i in t.vertices) for t in mesh.loop_triangles]
+        ev.to_mesh_clear()
+    if not tris:
+        raise RuntimeError(f"read_scene: {name!r} has no renderable surface")
+    return verts, tris
+
+
+def pair(a, b, ga, gb):
+    crossings = len(BVHTree.FromPolygons(*ga).overlap(BVHTree.FromPolygons(*gb)))
+    held = [] if crossings else [physics.enclosed(ga, gb), physics.enclosed(gb, ga)]
+    return {"a": a, "b": b, "crossings": crossings,
+            "inside": "closed" if "closed" in held else "open" if "open" in held else None}
+
+
+def poses(depsgraph):
+    """World matrix of every object and bone, and every shape key value."""
+    pose, keys = {}, {}
+    for obj in bpy.context.scene.objects:
+        ev = obj.evaluated_get(depsgraph)
+        pose[obj.name] = [x for row in ev.matrix_world for x in row]
+        for bone in ev.pose.bones if ev.pose else ():
+            pose[f"{obj.name}/{bone.name}"] = [x for row in ev.matrix_world @ bone.matrix for x in row]
+        shape = getattr(ev.data, "shape_keys", None)
+        for key in shape.key_blocks if shape else ():
+            keys[f"{obj.name}#{key.name}"] = key.value
+    return pose, keys
+
+
+def main():
+    checks_path, out_path = sys.argv[sys.argv.index("--") + 1:]
+    if os.path.exists(out_path):
+        os.remove(out_path)  # a failed read must not leave old samples to be judged
+    with open(checks_path, encoding="utf-8") as f:
+        checks = json.load(f)
+    solids = checks["solids"]
+    allowed = {frozenset(p) for p in checks["may_touch"]}
+    pairs = [(a, b) for i, a in enumerate(solids) for b in solids[i + 1:] if frozenset((a, b)) not in allowed]
+    names = {e["object"] for k in ("resting", "falling", "liquid") for e in checks[k]} | {n for p in pairs for n in p}
+    scene, frames = bpy.context.scene, {}
+    for f in range(checks["frames"][0], checks["frames"][1] + 1):
+        scene.frame_set(f)
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        shapes = {n: geometry(n, depsgraph) for n in sorted(names)}
+        pose, keys = poses(depsgraph)
+        frames[str(f)] = {
+            "pose": pose, "keys": keys,
+            "mesh": {n: {"low": min(v[2] for v in vs), "centre": [sum(v[k] for v in vs) / len(vs) for k in range(3)]}
+                     for n, (vs, _) in shapes.items()},
+            "pairs": [pair(a, b, shapes[a], shapes[b]) for a, b in pairs]}
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump({"frames": frames}, f)
+    print(f"read_scene: {len(frames)} frame(s) -> {out_path}")
+
+
+main()

@@ -23,15 +23,15 @@ triggers:
 | Approval | Who approves stills: the owner, or the team against written rules |
 | Paths | Project folder, scratch folder, finished video |
 
-2. Name one stack. If none fits or it is not installed, stop and say what is missing.
+2. Name one stack, by the table in that file. If none fits or it is not installed, stop and say
+   what is missing.
 3. Write `shots.md`: per shot, the frame range, one main action, the camera and the transition.
    With a voice, time the shots to the finished voice file.
-4. Declare what `check-3d` will measure, per shot: the ground height, objects that rest on it,
-   pairs that may touch, each vehicle's forward axis and wheel radius, which way each liquid
-   flows, each talking character's face controls, and the tolerance for each measure.
+4. Write one `checks.json` per shot, in the format of `check-3d`'s `references/checks.md`: what
+   rests, rolls, falls, pours, talks, is attached, is solid and may touch, and the tolerances.
 
 ## Verdict
 
-- **PASS**: every input is filled, one stack is named, and every shot has its declarations. Go to
-  `build-3d` with the brief and `shots.md`.
+- **PASS**: every input is filled, one stack is named, and every shot has its `checks.json`. Go to
+  `build-3d` with the brief, `shots.md` and those files.
 - **FAIL**: name what is missing and stop.
