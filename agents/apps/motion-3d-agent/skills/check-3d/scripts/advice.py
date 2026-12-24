@@ -247,7 +247,7 @@ ERRORS = [
     (r"patch: cannot clear", "The patch cannot lie on the surface without cutting into it.", "Make the patch smaller, or give a larger lift, such as lift=0.02."),
     (r"no look named|look is 'ink'", "The look has a name that does not exist.", 'Write look="round" in Stage(...).'),
     (r"ink outline cannot fade", "The ink look cannot fade a part that has an outline.", "Add line=0 to the st.add of that part."),
-    (r"off the checked scene", "Blender placed a part elsewhere than the check saw it. This is a fault of the helper, not of your scene.", "Do not work around it. Stop and report this message."),
+    (r"off the checked scene|does not come and go with its owner", "Blender placed a part elsewhere than the check saw it. This is a fault of the helper, not of your scene.", "Do not work around it. Stop and report this message."),
     (r"along: the path", "The move is longer than its path.", "Use a longer path, or a shorter distance in drive(...)."),
     (r"gait: needs frames", "The walk is not finished when the shot ends.", "Use a higher speed or a shorter distance in gait(...), or a longer shot."),
     (r"16-bit PCM", "The voice file has a format this script cannot read.", "Make the project with `movie.py new --voice <file>`: it converts the voice."),

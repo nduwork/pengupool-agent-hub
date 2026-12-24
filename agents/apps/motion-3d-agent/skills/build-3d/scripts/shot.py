@@ -24,6 +24,7 @@ from stage import Stage
 PLACES = ("outdoors", "indoors", "space", "underwater", "studio")
 NOTE, WORDS = 0.045, 0.05  # font sizes as shares of the height of a wide picture
 
+WIND = 0.018  # thickness of the arrows of X.wind as a share of the height of the picture: 13 pixels of 720
 SHORTEST, LONGEST = 1.2, 25.0  # seconds a step may last
 LEAD = 0.12  # seconds a label shows before its word: measured word times can be about 0.1 s late
 
@@ -499,6 +500,14 @@ class Shot(Stage):
                 new = X.between(was, now, smooth((self.frames - f0) / (there - f0)))
                 at[on], aim[on] = new[0][on], new[1][on]
             self.camera(at, aim, self.lens)
+            for _, lay, parent, ends_at, blows in self.winds:  # as thick in the picture as a viewer needs, also the farthest one; settle() steps back by up to 11% more
+                need = 0.0
+                for i in blows[::max(1, len(blows) // 8)]:
+                    m = self.world(parent, i) if parent else np.eye(4)
+                    far = 1.12 * project(self, ends_at @ m[:3, :3].T + m[:3, 3], i)[1].max()
+                    need = max(need, WIND / 2 * far * 36 / self.lens * self.size[1] / self.size[0] / np.linalg.norm(m[:3, 0]))
+                if need:
+                    lay(need)
             return stops
 
         def make_room(rooms):

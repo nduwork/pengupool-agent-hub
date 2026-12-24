@@ -79,7 +79,7 @@ def flow(st, name, points, count, seconds, size, paint, f0=None, f1=None, parent
         t = ((st.frames - st.first) / st.fps / seconds + i / count) % 1
         at = along(p, t * length)[0]
         n = st.add(f"{name}.{i + 1}", shapes.ball(size, seg=16), paint, parent, line=0, shadow=False, role="sign")
-        grow = np.maximum(1e-3, np.minimum(1, np.minimum(t, 1 - t) * 8) * on)
+        grow = np.maximum(1e-3, np.minimum(1, np.minimum(t, 1 - t) * 5) * on)
         st.move(n, x=at[:, 0], y=at[:, 1], z=at[:, 2], sx=grow, sy=grow, sz=grow, fade=on <= 0)
         names.append(n)
     return names
@@ -101,27 +101,35 @@ def wire(st, name, parent, points, radius, seconds=2.0, f0=None, colour="#2B2B33
     return name
 
 
-def wind(st, name, parent, middle, way, wide, tall, long, seconds=2.4, colour="#2F86D6", f0=None, f1=None):
+def wind(st, name, parent, middle, way, wide, tall, long, seconds=2.4, colour="#174EA6", f0=None, f1=None):
     """Wind, or anything that blows or pushes over a whole width: rows of large arrows that glide along, one after the other.
     middle: the point they blow towards; they end there. way: their direction, such as (0, 1, 0). wide, tall: what they cover, such as a whole rotor.
-    long: how far each one goes."""
+    long: how far each one goes. The camera of a template makes them thick enough to see in the picture."""
     way = np.array(way, float) / np.linalg.norm(way)
     side = np.cross(way, (0, 0, 1) if abs(way[2]) < 0.9 else (0, 1, 0))
     side /= np.linalg.norm(side)
-    up, size = np.cross(side, way), 0.55 * long
-    thick = min(0.012 * max(wide, tall), 0.05 * size)
-    mesh = shapes.tube([(0, 0, 0), tuple(way * size)], thick, 12, head=max(0.22 * size, 7 * thick))
+    up = np.cross(side, way)
     on = smooth((st.frames - f0) / 8) if f0 is not None else np.ones(len(st.frames))
     if f1 is not None and f1 < st.last:
         on = np.minimum(on, smooth((f1 - st.frames) / 8))
-    names, paint = [], st.colour(colour, flat=True)
-    for i, (a, b) in enumerate(((-0.42, 0.3), (0.0, 0.46), (0.42, 0.3), (-0.42, -0.3), (0.0, -0.1), (0.42, -0.3), (0.0, -0.46))):
-        t = ((st.frames - st.first) / st.fps / seconds + i * 0.382) % 1
-        grow = np.maximum(1e-2, np.minimum(1, np.minimum(t, 1 - t) * 5) * on)
-        at = np.array(middle, float) + side * a * wide + up * b * tall + way * ((t - 1) * (long - size) - size)[:, None]
-        n = st.add(f"{name}.{i + 1}", mesh, paint, parent, line=0, shadow=False, role="sign")
-        st.move(n, x=at[:, 0], y=at[:, 1], z=at[:, 2], sx=grow, sy=grow, sz=grow, fade=on <= 0)
-        names.append(n)
+    paint, spots = st.colour(colour, flat=True), ((-0.42, 0.25), (0.42, 0.25), (0.0, 0.46), (-0.34, -0.36), (0.34, -0.36))
+    names = [f"{name}.{i + 1}" for i in range(len(spots))]
+
+    def lay(thick):
+        """Give the arrows this radius, but never so much that no shaft is left."""
+        thick = min(thick, 0.08 * long)
+        size = max(0.55 * long, 11 * thick)
+        mesh = shapes.tube([(0, 0, 0), tuple(way * size)], thick, 12, head=5.5 * thick)
+        for i, (n, (a, b)) in enumerate(zip(names, spots)):
+            t = ((st.frames - st.first) / st.fps / seconds + i * 0.382) % 1
+            grow = np.clip(np.minimum(t, 1 - t) * 5, 1e-2, 1)
+            at = np.array(middle, float) + side * a * wide + up * b * tall + way * ((t - 1) * (long - size) - size)[:, None]
+            if n not in st.nodes:
+                st.add(n, mesh, paint, parent, line=0, shadow=False, role="sign")
+            st.nodes[n].mesh = mesh
+            st.move(n, x=at[:, 0], y=at[:, 1], z=at[:, 2], sx=grow, sy=grow, sz=grow, fade=1 - on)
+    lay(0.012 * max(wide, tall))
+    st.winds.append((names, lay, parent, np.array([np.array(middle, float) + side * a * wide + up * b * tall for a, b in spots]), np.flatnonzero(on >= 1)))
     return names
 
 

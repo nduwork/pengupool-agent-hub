@@ -127,9 +127,10 @@ def judge(checks, samples):
         size = [math.sqrt(sum(m[i] ** 2 for i in (0, 4, 8))) for m in ms]
         tiny = [s < max(size) / 2 for s in size]  # shrunk away, as at the end of a flow
         step = [math.sqrt(dot(d, d)) for d in (sub(pos(b), pos(a)) for a, b in zip(ms, ms[1:]))]
+        clear = [samples["frames"][str(f)].get("show", {}).get(name, 1) < 0.05 for f in range(first, last + 1)]
         for i in range(len(step)):  # a jump out and back is two big steps, so compare with those further off
             near = max([step[j] for j in (i - 3, i - 2, i + 2, i + 3) if 0 <= j < len(step)], default=0)
-            if not (tiny[i] or tiny[i + 1]) and step[i] > 0.05 + 4 * near and name not in checks.get("may_jump", []):
+            if not (tiny[i] or tiny[i + 1] or clear[i] or clear[i + 1]) and step[i] > 0.05 + 4 * near and name not in checks.get("may_jump", []):
                 bad("14 jump", name, first + i + 1, f"{step[i]:.3f} m in one frame", "WARN")
     return out
 
@@ -220,6 +221,10 @@ def selftest():
         hit = {r for _, r, *_ in judge(c, s)}
         assert rule in hit and (hit == {rule} or "tolerance" in name), f"{name}: wanted {rule}, got {hit}"
         print(f"ok  {rule}: caught {name}")
+    leap(samples["frames"], checks)
+    for f in ("11", "12"):
+        samples["frames"][f]["show"] = {"Bird": 0.0}
+    assert not judge(checks, samples), "a jump that nobody sees"
     print(f"contacts selftest: clean scene passes, {len(cases)} planted faults caught")
 
 

@@ -56,6 +56,21 @@ def refused(what, folder, source, rows, *say, **more):
     raise AssertionError(f"accepted: {what}")
 
 
+STRAY = """
+
+whole = build
+
+
+def build(mute=False):
+    st = whole(mute)
+    i = len(st.frames) // 2
+    eye, (lo, hi) = st.path("Camera")[i], st.box("Cow", i)
+    edge = np.array([lo[0] + 0.12 * (hi[0] - lo[0]), (lo[1] + hi[1]) / 2, lo[2] + 0.6 * (hi[2] - lo[2])])
+    st.add("Tuft", S.ball(0.12 * (hi[2] - lo[2]), seg=16), st.colour("#3E7D3A"), at=eye + 1.4 * (edge - eye), line=0, role="backdrop")
+    return st
+"""
+
+
 def ready_parts(folder):
     """Every ready thing of parts.py passes every rule beside a person, and wrong comparisons in captions are found."""
     with open(os.path.join(TEMPLATES, "sizes.py"), encoding="utf-8") as f:
@@ -63,6 +78,7 @@ def ready_parts(folder):
     things = {**{k.capitalize(): "P.animal" for k in parts.KINDS}, "Door": "P.door", "House": "P.house",
               "Mountain": "P.mountain", "Volcano": "lambda st, n: P.mountain(st, n, crater=0.2, top=\"#FF8A2A\")"}
     base = {"source": "https://example.org/test", "quote": "a test row, no real source", "shown": "true", "measure": "height", "unit": "m"}
+    bad = []
     for name, maker in things.items():
         new = f'THINGS = [("{name}", {maker}), ("Person", P.person)]'
         here = re.sub(r"(?m)^THINGS = .*$", lambda _: new, re.sub(r"(?m)^STEPS = .*$", f'STEPS = [("", "{name}"), ("", "Person")]', source))
@@ -70,7 +86,13 @@ def ready_parts(folder):
         path = shot(folder, here, rows, 4)
         found = run(path, make_checks.make(load(path)))[0]
         print(f"{'BAD' if found else 'ok '} parts: {name}" + (f": {[x[1:] for x in found][:4]}" if found else ""), flush=True)
-        assert not any(x[0] == "FAIL" for x in found), name
+        bad += [name] if found else []
+        if name == "Cow":  # planted: the end of something that hides behind the cow
+            path = shot(folder, here + STRAY, rows, 4)
+            assert any("stray part" in str(x) and "Tuft" in str(x) for x in run(path, make_checks.make(load(path)))[0]), "a stray piece beside a cow is not found"
+            print("ok  caught: parts: a stray piece beside a cow")
+    if bad:
+        sys.exit(f"BAD: {', '.join(bad)}")  # exit code 1, however this is called
     rows = [{**base, "claim": "test", "part": p, "number": n} for p, n in (("Giraffe", 5.5), ("Door", 2.0))]
     with open(os.path.join(folder, "facts.json"), "w", encoding="utf-8") as f:
         json.dump(rows, f)
@@ -162,8 +184,8 @@ def helpers():
     assert np.allclose(shapes.bend([(0, 0, 0), (0, 0, 0), (0, 0, 2), (0, 0, 2)], 0.3), [(0, 0, 0), (0, 0, 2)])  # a point given twice
     print("ok  parts: beads stay on their wire, through its bends, to the end of the shot")
     X.wind(st, "Wind", None, (0, 0, 2), (0, 1, 0), 4, 4, 3)
-    at = np.array([st.path(f"Wind.{k}") for k in range(1, 8)])
-    size = np.array([st.channels[f"Wind.{k}", "sx"] for k in range(1, 8)])
+    at = np.array([st.path(f"Wind.{k}") for k in range(1, 6)])
+    size = np.array([st.channels[f"Wind.{k}", "sx"] for k in range(1, 6)])
     assert np.ptp(at[:, :, 0]) > 3 and np.ptp(at[:, :, 2]) > 3 and np.abs(np.diff(size, axis=1)).max() < 0.2 and size[:, :-1][np.linalg.norm(np.diff(at, axis=1), axis=2) > 0.2].max() < 0.1
     print("ok  parts: wind covers the whole width, and no arrow pops")
     for size, windows in (((2.4, 2.0, 1.3), 2), ((6.0, 5.0, 5.6), 5)):
@@ -375,6 +397,10 @@ def gear_train(folder, source):
     print("ok  passes: mechanism: three gears; opposite ways, 32:16:24, no tooth inside a tooth")
     swap = lambda a, b: source.replace(a, b) if a in source else 1 / 0  # noqa: E731
     line = re.search(r"    P\.gears\(.*\n", source)[0]
+    st = load(shot(folder, swap(line, line + '    X.wind(st, "Wind", "Train", (0, 0, 0.5), (1, 0, 0), 2, 2, 2)\n'), rows, 4))
+    thick = [np.ptp(audit.project(st, st.verts(n, i)[1:13], i)[0][:, 1]) * 720 for n in st.winds[0][0] for i in range(0, len(st.frames), 12) if st.value(n, "sx", i) == 1]
+    assert len(thick) > 20 and min(thick) > 11, f"arrows of X.wind only {min(thick):.1f} pixels thick"
+    print("ok  passes: mechanism: the arrows of X.wind are thick enough to see")
     refused("mechanism: gears that meet, each with its own st.spin", folder, swap(line, '    st.spin("Big", st.during(2))\n    st.spin("Small", -2 * st.during(2))\n'), rows, "P.gears(st")
     refused("mechanism: the same gears turned twice", folder, swap(line, line + line), rows, "take out your other P.gears")
     refused("mechanism: st.spin after P.gears", folder, swap(line, line + '    st.spin("Small", st.during(2))\n'), rows, "by itself", "'Small'")
