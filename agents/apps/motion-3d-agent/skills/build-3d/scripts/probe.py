@@ -7,7 +7,7 @@ import uuid
 
 import bpy
 
-work = sys.argv[sys.argv.index("--") + 1]
+work, temp, caches = sys.argv[sys.argv.index("--") + 1:]
 name, failed = f"sandbox-probe-{uuid.uuid4().hex}", []
 
 
@@ -34,6 +34,8 @@ def write(folder):
 checks = [
     ("write in the home folder", write(os.path.expanduser("~"))),
     ("write in the shared temp folder, outside the work folder", write("/private/tmp")),
+    ("write elsewhere in the user's temp folder", write(temp)),
+    ("write in the cache folder of another program", write(caches)),
     ("write beside the helper's scripts", write(os.path.dirname(os.path.abspath(__file__)))),
     ("connect to a local port", lambda: socket.create_connection(("127.0.0.1", 9), 2)),
     ("connect to the internet", lambda: socket.create_connection(("192.0.2.1", 80), 2)),

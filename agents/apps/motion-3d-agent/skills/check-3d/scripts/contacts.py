@@ -126,12 +126,15 @@ def judge(checks, samples):
     for name, ms in tracks.items():
         size = [math.sqrt(sum(m[i] ** 2 for i in (0, 4, 8))) for m in ms]
         tiny = [s < max(size) / 2 for s in size]  # shrunk away, as at the end of a flow
-        step = [math.sqrt(dot(d, d)) for d in (sub(pos(b), pos(a)) for a, b in zip(ms, ms[1:]))]
-        clear = [samples["frames"][str(f)].get("show", {}).get(name, 1) < 0.05 for f in range(first, last + 1)]
-        for i in range(len(step)):  # a jump out and back is two big steps, so compare with those further off
+        # only what a viewer sees: over a short gap the last shown place is compared with the next one; after a long one it may be anywhere
+        seen = [i for i in range(len(ms)) if samples["frames"][str(first + i)].get("show", {}).get(name, 1) >= 0.05]
+        pairs = list(zip(seen, seen[1:]))
+        far = [math.sqrt(sum(x * x for x in sub(pos(ms[b]), pos(ms[a])))) if b - a <= 6 else 0 for a, b in pairs]
+        step = [d / (b - a) for d, (a, b) in zip(far, pairs)]
+        for i, (a, b) in enumerate(pairs):  # a jump out and back is two big steps, so compare with those further off
             near = max([step[j] for j in (i - 3, i - 2, i + 2, i + 3) if 0 <= j < len(step)], default=0)
-            if not (tiny[i] or tiny[i + 1] or clear[i] or clear[i + 1]) and step[i] > 0.05 + 4 * near and name not in checks.get("may_jump", []):
-                bad("14 jump", name, first + i + 1, f"{step[i]:.3f} m in one frame", "WARN")
+            if not (tiny[a] or tiny[b]) and far[i] > 0.05 + 4 * near * (b - a) and name not in checks.get("may_jump", []):
+                bad("14 jump", name, first + b, f"{far[i]:.3f} m " + ("in one frame" if b - a == 1 else f"while it is hidden for {b - a - 1} frame(s)"), "WARN")
     return out
 
 
@@ -221,10 +224,14 @@ def selftest():
         hit = {r for _, r, *_ in judge(c, s)}
         assert rule in hit and (hit == {rule} or "tolerance" in name), f"{name}: wanted {rule}, got {hit}"
         print(f"ok  {rule}: caught {name}")
-    leap(samples["frames"], checks)
-    for f in ("11", "12"):
-        samples["frames"][f]["show"] = {"Bird": 0.0}
-    assert not judge(checks, samples), "a jump that nobody sees"
+    for hidden, seen in (((), True), ((11,), True), ((12,), True), (range(8, 13), True), (range(5, 13), False), (range(12, 21), False), (range(1, 12), False)):
+        c, s = copy.deepcopy((checks, samples))
+        for f in range(12, 21):  # somewhere else from here on
+            s["frames"][str(f)]["pose"]["Bird"] = matrix(f / 10, 3, 9)
+        for f in hidden:
+            s["frames"][str(f)]["show"] = {"Bird": 0.0}
+        assert ["14 jump"] * seen == [r for _, r, *_ in judge(c, s)], f"a jump while hidden on {list(hidden)}"
+    print("ok  14 jump: over a short gap too; after a long one, or before it comes, it may be anywhere")
     print(f"contacts selftest: clean scene passes, {len(cases)} planted faults caught")
 
 

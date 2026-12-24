@@ -43,7 +43,8 @@ Every command prints `NEXT:` with the command that follows. Give that command. D
 python3 <helper>/skills/plan-3d/scripts/movie.py new <movie> --shots <template>,<template> --size <width>x<height> --fps <fps>
 ```
 
-5. Open `<movie>/plan.md`. Write your answer over every `FILL IN`.
+5. Open `<movie>/plan.md`. Write your answer over every `FILL IN`. Both names must be ones that you were
+   given: without a name for the scene code, no scene code runs.
 6. Open `<movie>/lines.json`. Write one row for each spoken line, in order. `after` is the pause in seconds. A label
    appears when its word is spoken: put a *star* on both sides of that word. The label must begin with the starred word:
    for the label `Liquid iron`, star *liquid*. A name that is never spoken needs no star.
@@ -63,7 +64,8 @@ python3 <helper>/skills/plan-3d/scripts/movie.py voice <movie> --file <voice fil
 ```
 
    `<words.json>` is `[{"word": "The", "start": 0.52, "end": 0.61}, ...]`, in seconds, every word in order.
-   A draft uses a system voice that may not be published: the video is then named `DRAFT`.
+   A draft uses the voice that the system is set to; `--voice <name>` takes another one that is installed. It may not be
+   published: the video is then named `DRAFT`. Your voice file and its word times are only read, wherever they lie.
 
 9. Do steps 5 and 6 of `explain-3d` for each shot.
 

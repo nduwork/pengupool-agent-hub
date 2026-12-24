@@ -10,7 +10,9 @@ triggers:
 # Look at the pictures
 
 Do this for one shot at a time. The rules that a script can decide have passed already:
-[references/faults.md](references/faults.md) lists them.
+[references/faults.md](references/faults.md) lists them. Only when a fault names a key of `checks.json` that you do not know:
+[references/checks.md](references/checks.md) has the format, [references/contacts.md](references/contacts.md) the lists for contacts,
+feet and joints, and [references/facts.md](references/facts.md) what `check` in a row of `facts.json` can prove.
 
 1. Make the stills:
 

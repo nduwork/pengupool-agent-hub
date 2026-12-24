@@ -250,7 +250,7 @@ ERRORS = [
     (r"off the checked scene|does not come and go with its owner", "Blender placed a part elsewhere than the check saw it. This is a fault of the helper, not of your scene.", "Do not work around it. Stop and report this message."),
     (r"along: the path", "The move is longer than its path.", "Use a longer path, or a shorter distance in drive(...)."),
     (r"gait: needs frames", "The walk is not finished when the shot ends.", "Use a higher speed or a shorter distance in gait(...), or a longer shot."),
-    (r"16-bit PCM", "The voice file has a format this script cannot read.", "Make the project with `movie.py new --voice <file>`: it converts the voice."),
+    (r"16-bit PCM", "The voice file has a format this script cannot read.", "Give the file to `movie.py voice <movie> --file <voice> --times <words.json>`: it converts the voice."),
     (r"is not in the scene", "checks.json names something that scene.py does not make.", "Write the name exactly as in st.add, capital letters and dots included."),
     (r"but the scene has", "checks.json and scene.py have different frame ranges.", 'Make "frames" in checks.json equal to the first two numbers of Stage(first, last, ...).'),
     (r"two parts are named", "The same name is used twice in st.add.", "Give each part its own name, such as Leaf.1 and Leaf.2."),
@@ -439,7 +439,7 @@ def texts(node):
 def selftest():
     here = os.path.dirname(os.path.abspath(__file__))
     faults = errors = 0
-    for path in sorted(glob.glob(os.path.join(here, "*.py")) + glob.glob(os.path.join(here, "..", "..", "build-3d", "scripts", "*.py"))):
+    for path in sorted(glob.glob(os.path.join(glob.escape(here), "*.py")) + glob.glob(os.path.join(glob.escape(here), "..", "..", "build-3d", "scripts", "*.py"))):
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name.startswith(("selftest", "moving"))]:

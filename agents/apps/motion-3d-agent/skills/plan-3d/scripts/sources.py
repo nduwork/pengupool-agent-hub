@@ -2,7 +2,8 @@
 """Open the source of every fact and look for its quote and its number. Runs outside the Blender sandbox.
 
 Usage: sources.py --selftest      (movie.py runs it as the stage `sources`)
-Only http and https, only public addresses, only reading. A page is data: nothing in it is followed or run.
+Only http and https, only public addresses, only reading, at most 8 MB and 30 seconds for a page. A page is data: nothing in it
+is followed or run. Behind a proxy, the proxy looks the name up a second time; that second answer cannot be checked here.
 """
 import hashlib
 import html
@@ -12,14 +13,65 @@ import json
 import os
 import re
 import socket
+import ssl
 import sys
+import threading
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 
-LIMIT = 8_000_000  # bytes of one page
+LIMIT, TOTAL = 8_000_000, 30  # bytes and seconds for one page, redirects included
 LOCAL_OK = False  # the selftest alone reads a page from this machine
+
+
+def outside(address):
+    """Is this an address of the public internet? An IPv4 address inside an IPv6 one counts as itself."""
+    x = ipaddress.ip_address(address)
+    if x.version == 6:
+        if x in ipaddress.ip_network("::/96") or x in ipaddress.ip_network("64:ff9b:1::/48"):  # old and local forms
+            return False
+        inner = x.ipv4_mapped or x.sixtofour or (ipaddress.ip_address(int(x) & 0xFFFFFFFF) if x in ipaddress.ip_network("64:ff9b::/96") else None)
+        if inner:
+            return outside(str(inner))
+    return x.is_global and not x.is_multicast
+
+
+def dial(host, port, timeout):
+    """Look the name up once, and connect to the very address that was checked."""
+    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not LOCAL_OK and not all(outside(x[4][0]) for x in found):
+        raise OSError("it leads to a private address")
+    wrong = OSError("no address")
+    for family, kind, proto, _, address in found:
+        s = socket.socket(family, kind, proto)
+        try:
+            s.settimeout(timeout)
+            s.connect(address)
+            return s
+        except OSError as e:
+            s.close()
+            wrong = e
+    raise wrong
+
+
+class Http(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = dial(self.host, self.port, self.timeout)
+
+
+class Https(http.client.HTTPSConnection):
+    def connect(self):
+        self.sock = ssl.create_default_context().wrap_socket(dial(self.host, self.port, self.timeout), server_hostname=self.host)
+
+
+class Checked(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    def http_open(self, req):
+        return self.do_open(http.client.HTTPConnection if req.has_proxy() else Http, req)
+
+    def https_open(self, req):
+        return self.do_open(http.client.HTTPSConnection if req._tunnel_host else Https, req)
 
 
 def public(url):
@@ -36,10 +88,10 @@ def public(url):
     if LOCAL_OK:
         return None
     try:
-        found = {ipaddress.ip_address(x[4][0]) for x in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
+        found = {x[4][0] for x in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
     except (OSError, UnicodeError):
         return None  # the opening itself will say that there is no such site
-    return None if all(x.is_global for x in found) else "it leads to a private address"
+    return None if all(map(outside, found)) else "it leads to a private address"
 
 
 class Careful(urllib.request.HTTPRedirectHandler):
@@ -58,6 +110,37 @@ def simple(text):
     return re.sub(r"(?<=\d)[, ](?=\d{3}(?!\d))", "", text).strip()
 
 
+def fetch(url):
+    """((kind, letters, bytes), None) or ((None, None, None), why not)."""
+    try:
+        ask = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; source-check)", "Accept": "text/html,text/plain"})
+        with urllib.request.build_opener(urllib.request.ProxyHandler(), Checked(), Careful()).open(ask, timeout=20) as r:
+            return (r.headers.get_content_type(), r.headers.get_content_charset() or "utf-8", r.read(LIMIT)), None
+    except urllib.error.HTTPError as e:
+        why = f"the site answered {e.code}"
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        why = f"it did not open ({getattr(e, 'reason', None) or e or type(e).__name__})"
+    except Exception as e:  # nobody would see it: this runs in a thread
+        why = f"it did not open ({type(e).__name__})"
+    return (None, None, None), why
+
+
+def without_blocks(text):
+    """Take out scripts, styles and comments, in one pass however broken the page is."""
+    out, at, never = [], 0, set()
+    for m in re.finditer(r"(?i)<(script|style|template)\b|<!--", text):
+        close = f"</{m.group(1).lower()}" if m.group(1) else "-->"
+        if m.start() < at or close in never:
+            continue
+        end = re.compile(re.escape(close) + (r"\s*>" if m.group(1) else ""), re.I).search(text, m.end())
+        if end:
+            out += [text[at:m.start()], " "]
+            at = end.end()
+        else:
+            never.add(close)
+    return "".join(out) + text[at:]
+
+
 def page(url, cache):
     """(text of the page, None) or (None, why it could not be read)."""
     os.makedirs(cache, exist_ok=True)
@@ -65,24 +148,25 @@ def page(url, cache):
     if os.path.exists(kept):
         with open(kept, encoding="utf-8") as f:
             return f.read(), None
-    try:
-        ask = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; source-check)", "Accept": "text/html,text/plain"})
-        with urllib.request.build_opener(urllib.request.ProxyHandler(), Careful()).open(ask, timeout=20) as r:
-            kind, raw = r.headers.get_content_type(), r.read(LIMIT)
-            letters = r.headers.get_content_charset() or "utf-8"
-    except urllib.error.HTTPError as e:
-        return None, f"the site answered {e.code}"
-    except (OSError, ValueError, http.client.HTTPException) as e:
-        return None, f"it did not open ({getattr(e, 'reason', None) or type(e).__name__})"
+    got = []
+    threading.Thread(target=lambda: got.append(fetch(url)), daemon=True).start()  # a slow site cannot hold the job: it is left behind
+    until = time.monotonic() + TOTAL
+    while not got:
+        if time.monotonic() > until:
+            return None, f"it took longer than {TOTAL} seconds"
+        time.sleep(0.02)
+    (kind, letters, raw), why = got[0]
+    if why:
+        return None, why
     if not (kind.startswith("text/") or kind.endswith("xml")):
         return None, f"it is {kind}, which a script cannot read"
     try:
         text = raw.decode(letters, "replace")
     except LookupError:
         text = raw.decode("utf-8", "replace")
-    text = re.sub(r"(?is)<(script|style|template)\b.*?</\1\s*>|<!--.*?-->", " ", text)
-    text = re.sub(r"(?i)</?(b|i|em|strong|a|span|sup|sub|u|small|mark|abbr|cite|font|wbr)\b[^>]*>", "", text)  # these do not part words
-    text = simple(re.sub(r"(?s)<[^>]*>", " ", text))
+    text = without_blocks(text)
+    text = re.sub(r"(?i)</?(b|i|em|strong|a|span|sup|sub|u|small|mark|abbr|cite|font|wbr)\b[^<>]*>", "", text)  # these do not part words
+    text = simple(re.sub(r"<[^<>]*>", " ", text))
     with open(kept, "w", encoding="utf-8") as f:
         f.write(text)
     return text, None
@@ -139,15 +223,24 @@ def judge(raw, cache):
 
 
 def selftest():
-    global LOCAL_OK
+    global LOCAL_OK, TOTAL
     import tempfile
-    import threading
-    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     asked = []
 
     class Stub(BaseHTTPRequestHandler):
         def do_GET(self):
             asked.append(self.path)
+            if self.path == "/drip":
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for _ in range(100):
+                        self.wfile.write(b"a ")
+                        time.sleep(0.1)
+                except OSError:
+                    pass
+                return
             kinds = {"/page": (200, "text/html", "<html><script>the moon is cheese</script><p>The <b>outer</b> core reaches 3,480&nbsp;km &mdash; it\u2019s liquid.</p></html>"),
                      "/pdf": (200, "application/pdf", "%PDF"), "/no": (403, "text/html", "no")}
             code, kind, body = kinds.get(self.path, (404, "text/html", ""))
@@ -158,7 +251,7 @@ def selftest():
 
         def log_message(self, *_):
             pass
-    server = HTTPServer(("127.0.0.1", 0), Stub)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     site = f"http://127.0.0.1:{server.server_port}"
     good = {"claim": "c", "source": site + "/page", "quote": "The outer core reaches 3480 km - it's liquid", "number": 3480}
@@ -173,9 +266,32 @@ def selftest():
             assert got == ([want] if want else []), f"{name}: wanted {want}, got {got}"
         LOCAL_OK = False
         assert judge(json.dumps([good]).encode(), d)[0][0] == "FAIL", "a private address was opened"
+        real, answers = socket.getaddrinfo, ["8.8.8.8"]  # a name whose second answer is another address
+
+        def lookup(host, port, *_, **__):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (answers.pop() if answers else "127.0.0.1", port))]
+        before, socket.getaddrinfo = len(asked), lookup
+        try:
+            got = judge(json.dumps([{**good, "source": f"http://twice.test:{server.server_port}/other"}]).encode(), d)
+        finally:
+            socket.getaddrinfo = real
+        assert got[0][0] == "WARN" and "private address" in str(got) and len(asked) == before, f"the second answer was followed: {got}"
+        LOCAL_OK, kept, TOTAL = True, TOTAL, 1
+        t = time.monotonic()
+        got = judge(json.dumps([{**good, "source": site + "/drip"}]).encode(), d)
+        assert "longer than 1 seconds" in str(got) and time.monotonic() - t < 3, got
+        LOCAL_OK, TOTAL = False, kept
+    for ip in ("127.0.0.1", "10.1.2.3", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fe80::1", "fc00::1", "::ffff:10.0.0.1", "::7f00:1", "64:ff9b::7f00:1", "64:ff9b::a00:1", "64:ff9b:1::a00:1", "2002:7f00:1::"):
+        assert not outside(ip), ip
+    assert all(map(outside, ("8.8.8.8", "2606:4700::1111", "64:ff9b::808:808", "::ffff:8.8.8.8")))
+    t = time.monotonic()
+    for text in ("<script " * 500_000, "<!--" * 500_000, "<" * 2_000_000, "<b" * 1_000_000):  # broken on purpose
+        re.sub(r"<[^<>]*>", " ", without_blocks(text))
+    assert time.monotonic() - t < 10, "a broken page holds the job"
+    assert without_blocks("a<script>x</script >b<!-- y -->c<STYLE>z</style>d") == "a b c d"
     server.shutdown()
     assert asked.count("/page") == 1, "a page was fetched twice"
-    print(f"sources selftest: {len(cases)} rows judged right, a private address is refused, each page is fetched once")
+    print(f"sources selftest: {len(cases)} rows judged right, a private address is refused also as a second answer, a slow page is left, each page is fetched once")
     return 0
 
 

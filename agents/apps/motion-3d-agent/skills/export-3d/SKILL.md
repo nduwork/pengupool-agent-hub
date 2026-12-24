@@ -15,7 +15,7 @@ triggers:
 python3 <helper>/skills/plan-3d/scripts/movie.py status <movie>
 ```
 
-2. If it asks for approval, send the still sheets to the person it names. Wait for their answer. Write down their words:
+2. If it asks for approval, send the still sheets to the person it names. Wait for their answer. Write down their words, after the whole name as it stands in `plan.md`:
 
 ```bash
 python3 <helper>/skills/plan-3d/scripts/movie.py approve <movie> "<name>: <their words>"

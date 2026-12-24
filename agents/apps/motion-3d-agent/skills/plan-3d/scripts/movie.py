@@ -16,7 +16,7 @@
   movie.py --selftest
 
 Exit 0: done. 1: a fault was found. 2: refused, with the reason and the next command. 5: still working, the same command waits for its result.
-A movie folder holds plan.md, lines.json, voice.wav, words.json and shots/01, shots/02..., each with scene.py and facts.json.
+A movie folder holds plan.md, lines.json and shots/01, shots/02..., each with scene.py and facts.json. Your own files are only read, never written.
 """
 import argparse
 import ast
@@ -28,6 +28,7 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -111,9 +112,10 @@ def load(path):
 class Movie:
     def __init__(self, folder):
         self.dir = os.path.abspath(folder)
+        self.arg = shlex.quote(self.dir)  # as it stands in a command
         self.file = os.path.join(self.dir, "movie.json")
         if not os.path.exists(self.file):
-            raise Refused(f"{folder} is not a movie folder", f"{me()} new {folder} --shots <template> --size <width>x<height> --fps <fps>")
+            raise Refused(f"{folder} is not a movie folder", f"{me()} new {shlex.quote(folder)} --shots <template> --size <width>x<height> --fps <fps>")
         self.read()
         if not os.path.isdir(self.state["scratch"]):  # the system cleared it: everything made there is made again
             self.state["scratch"] = os.path.realpath(tempfile.mkdtemp(prefix="movie-"))
@@ -147,6 +149,11 @@ class Movie:
         return self.state["shots"].get(s, {})
 
     @property
+    def wav(self):
+        """The working copy of the voice. It lies in the scratch folder, so no file of the author is written over."""
+        return os.path.join(self.scratch, "voice.wav")
+
+    @property
     def shots(self):
         return sorted(self.state["templates"])
 
@@ -165,18 +172,20 @@ class Movie:
 
 
 def shot_files(m, s):
-    return sorted(p for p in glob.glob(m.path("shots", s, "**"), recursive=True) if os.path.isfile(p) and "__pycache__" not in p)
+    """Every file that check copies: all but __pycache__ and names that begin with a dot."""
+    top = glob.escape(m.path("shots", s))  # a folder may be called take[1]
+    return sorted(p for p in glob.glob(os.path.join(top, "**"), recursive=True) if os.path.isfile(p) and "__pycache__" not in p[len(m.path("shots", s)):].split(os.sep))
 
 
 def helper(_known={}):  # noqa: B006
     """The scripts that build and judge: when they change, old results no longer count."""
     if not _known:
-        _known["hash"] = sha(*[data(p) for p in sorted(glob.glob(os.path.join(SKILLS, "*", "scripts", "*.*"))) if os.path.basename(p) not in ("movie.py", "movie_test.py", "advice.py")])
+        _known["hash"] = sha(*[data(p) for p in sorted(glob.glob(os.path.join(glob.escape(SKILLS), "*", "scripts", "*.*"))) if os.path.basename(p) not in ("movie.py", "movie_test.py", "advice.py")])
     return _known["hash"]
 
 
 def me():
-    return f"python3 {os.path.abspath(__file__)}"
+    return f"python3 {shlex.quote(os.path.abspath(__file__))}"
 
 
 def finding(level, text, more, seen=""):
@@ -228,6 +237,16 @@ def lines_of(m):
     return rows
 
 
+def named(m, line):
+    """The whole name that plan.md gives on this line, or None: missing, empty or a no names nobody."""
+    hit = re.search(rf"^{line}:[ \t]*(.*)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)  # never the line below it
+    name = " ".join(hit.group(1).split()) if hit else ""
+    return name if re.search(r"[^\W\d_]", name) and not re.match(r"(no|none|nobody|not|never|no-one|n/a|tbd|unknown|ask|<.*)(?![\w-])", name, re.I) else None
+
+
+STILLS, CODE = "Stills approved by", "Scene code may run on this machine, says"
+
+
 def todo(m, stop_at=None):
     """Yield (stage, shot, why, do) for everything not done yet, first things first."""
     for name in ["plan.md", "lines.json"] + [os.path.join("shots", s, f) for s in m.shots for f in ("scene.py", "facts.json")]:
@@ -241,19 +260,23 @@ def todo(m, stop_at=None):
             yield "plan", shot, f"{name} line {line} still says {BLANK}", f"write your answer there: {m.path(name)}"
             if not shot:
                 return
+        for line in (STILLS, CODE) if name == "plan.md" else ():
+            if not named(m, line):
+                yield "plan", None, f"plan.md does not name anybody at \"{line}:\"", f"ask who decides that, and write \"{line}: <name>\" on one line of {m.path(name)}. Never fill in a name that you were not given"
+                return
     v = m.state["voice"]
     lines_of(m)
     said = sha(data(m.path("lines.json")))
     if not v or v["lines"] != said:
-        yield "voice", None, "lines.json is new or was changed", f"{me()} voice {m.dir}" + ("" if m.state["silent"] else "   (draft), or with --file <voice> --times <words.json> for the real voice")
+        yield "voice", None, "lines.json is new or was changed", f"{me()} voice {m.arg}" + ("" if m.state["silent"] else "   (draft), or with --file <voice> --times <words.json> for the real voice")
         return
-    if v["wav"] and (not os.path.exists(m.path("voice.wav")) or sha(data(m.path("voice.wav"))) != v["wav"]):
-        yield "voice", None, "voice.wav is not the file that movie.py put there", f"{me()} voice {m.dir}   (draft), or with --file <voice> --times <words.json> for the real voice"
+    if v["wav"] and (not os.path.exists(m.wav) or sha(data(m.wav)) != v["wav"]):
+        yield "voice", None, "the working copy of the voice is gone or was changed", f"{me()} voice {m.arg}   (draft), or with --file <voice> --times <words.json> for the real voice"
         return
     if m.state["stop"]:
         s, fault = next(iter(m.state["stop"].items()))
         yield "stop", s, f"shot {s}: {TRIES} repairs of the same fault failed: {fault}", \
-            f"stop and report it to the person or agent you work for. When you have their answer: {me()} answer {m.dir} STOP \"<their answer>\""
+            f"stop and report it to the person or agent you work for. When you have their answer: {me()} answer {m.arg} STOP \"<their answer>\""
     for s in m.shots:
         source, template = data(m.path("shots", s, "scene.py")).decode("utf-8", "replace"), os.path.join(TEMPLATES, m.state["templates"][s] + ".py")
         wrong = outside(source, data(template).decode("utf-8"))
@@ -261,40 +284,40 @@ def todo(m, stop_at=None):
             yield "plan", s, f"shots/{s}/scene.py was changed outside its marked parts: {wrong}", "put that line back; change only what stands between # CHANGE and # END"
         h, r = m.hash(s), m.shot(s)
         if r.get("sources", {}).get("hash") != sha(data(m.path("shots", s, "facts.json"))):
-            yield "sources", s, f"shot {s}: the sources have not been opened, or facts.json was changed", f"{me()} sources {m.dir} {s}"
+            yield "sources", s, f"shot {s}: the sources have not been opened, or facts.json was changed", f"{me()} sources {m.arg} {s}"
         elif not r["sources"]["ok"]:
-            yield "sources", s, f"shot {s}: facts.json has a wrong link or no quote", f"correct shots/{s}/facts.json as printed, then {me()} sources {m.dir} {s}"
+            yield "sources", s, f"shot {s}: facts.json has a wrong link or no quote", f"correct shots/{s}/facts.json as printed, then {me()} sources {m.arg} {s}"
         if r.get("check", {}).get("hash") != h or not os.path.isdir(m.work(s, h)):
-            yield "check", s, f"shot {s}: its files were changed after the last check, or it was never checked", f"{me()} check {m.dir} {s}"
+            yield "check", s, f"shot {s}: its files were changed after the last check, or it was never checked", f"{me()} check {m.arg} {s}"
         elif not r["check"]["ok"]:
-            yield "check", s, f"shot {s}: the last check found a fault", f"correct it as printed, then {me()} check {m.dir} {s}"
+            yield "check", s, f"shot {s}: the last check found a fault", f"correct it as printed, then {me()} check {m.arg} {s}"
         if r.get("stills", {}).get("hash") != h:
-            yield "stills", s, f"shot {s}: there are no stills of the scene as it is now", f"{me()} stills {m.dir} {s}"
+            yield "stills", s, f"shot {s}: there are no stills of the scene as it is now", f"{me()} stills {m.arg} {s}"
         elif any(x["answers"] is None for x in r["stills"]["sheets"]):
-            yield "look", s, f"shot {s}: nobody has looked at every still sheet", f"{me()} look {m.dir}"
-    who = re.search(r"^Stills approved by:\s*(.+)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
+            yield "look", s, f"shot {s}: nobody has looked at every still sheet", f"{me()} look {m.arg}"
+    who = named(m, STILLS)
     for w in open_warnings(m, m.shots, ("sources", "check", "stills")):
         yield "answer", w["shot"], f"shot {w['shot']}: warning {w['id']} has no answer: {w['text']}", \
-            f"correct it and check again, or accept it: {me()} answer {m.dir} {w['id']} \"<why it is right as it is>\""
-    if not (who and who.group(1).strip().lower() == "team"):
+            f"correct it and check again, or accept it: {me()} answer {m.arg} {w['id']} \"<why it is right as it is>\""
+    if who.lower() != "team":
         for s in m.shots:
             if m.shot(s).get("approved") != m.hash(s):
-                yield "approve", s, f"shot {s}: the stills are not approved by {who.group(1).strip() if who else 'the person named in plan.md'}", \
-                    f"show them the sheets in {m.work(s)} and wait. Then: {me()} approve {m.dir} \"<name>: <their words>\""
+                yield "approve", s, f"shot {s}: the stills are not approved by {who}", \
+                    f"show them the sheets in {m.work(s)} and wait. Then: {me()} approve {m.arg} {shlex.quote(who + ': <their words>')}"
     for s in m.shots:
         h, r = m.hash(s), m.shot(s)
         if r.get("render", {}).get("hash") != h or not os.path.isdir(os.path.join(m.work(s, h), "frames")):
-            yield "render", s, f"shot {s} is not rendered as it is now", f"{me()} render {m.dir} {s}"
+            yield "render", s, f"shot {s} is not rendered as it is now", f"{me()} render {m.arg} {s}"
         elif not r["render"]["ok"]:
-            yield "render", s, f"shot {s}: rendered frames are broken", f"{me()} render {m.dir} {s}"
+            yield "render", s, f"shot {s}: rendered frames are broken", f"{me()} render {m.arg} {s}"
         elif any(x["answers"] is None for x in r["render"]["sheets"]):
-            yield "look", s, f"shot {s}: nobody has looked at the rendered pictures", f"{me()} look {m.dir}"
+            yield "look", s, f"shot {s}: nobody has looked at the rendered pictures", f"{me()} look {m.arg}"
     for w in open_warnings(m, m.shots, ("render",)):
         yield "answer", w["shot"], f"shot {w['shot']}: warning {w['id']} has no answer: {w['text']}", \
-            f"correct it and check again, or accept it: {me()} answer {m.dir} {w['id']} \"<why it is right as it is>\""
+            f"correct it and check again, or accept it: {me()} answer {m.arg} {w['id']} \"<why it is right as it is>\""
     done = m.state["export"]
     if not done or done["hash"] != whole(m) or not os.path.exists(done["file"]):
-        yield "export", None, "the video is not exported as it is now", f"{me()} export {m.dir}"
+        yield "export", None, "the video is not exported as it is now", f"{me()} export {m.arg}"
 
 
 # which open jobs stop a stage; a stage of one shot looks only at that shot and at the movie's own files
@@ -436,7 +459,7 @@ def align(rows, times):
 
 def do_voice(m, a):
     rows, fps = lines_of(m), m.state["fps"]
-    wav, record = m.path("voice.wav"), {"lines": sha(data(m.path("lines.json"))), "wav": None, "draft": False}
+    record = {"lines": sha(data(m.path("lines.json"))), "wav": None, "draft": False}
     if m.state["silent"]:
         t, spans = 0.0, []
         for r in rows:
@@ -455,7 +478,7 @@ def do_voice(m, a):
             new = os.path.join(d, "voice.wav")
             if a.file:
                 if not a.times:
-                    raise Refused("a real voice needs the time of every word", f"{me()} voice {m.dir} --file {a.file} --times <words.json>")
+                    raise Refused("a real voice needs the time of every word", f"{me()} voice {m.arg} --file {shlex.quote(a.file)} --times <words.json>")
                 spans, cues = align(rows, load(a.times))
                 code, out = run(["ffmpeg", "-v", "error", "-y", "-i", a.file, "-ac", "1", "-c:a", "pcm_s16le", new], os.path.join(m.scratch, "voice.log"))
                 if code:
@@ -475,15 +498,15 @@ def do_voice(m, a):
                     raise Refused("this file is the draft voice, which may not be published", "give the real voice, or run voice without --file to go on with a draft")
                 if spans[-1][1] > v["frames"] / fps + 0.1:
                     raise Refused("the word times run past the end of the voice", "give the times that belong to this file")
-            shutil.copyfile(new, wav)
-        shots, record["wav"] = split(m, rows, spans, cues, v["frames"], v["mouth"]), sha(data(wav))
-        with open(m.path("words.json"), "w", encoding="utf-8") as f:
-            json.dump({"lines": spans, "cues": cues}, f, indent=1)
+            shutil.copyfile(new, m.wav)
+        shots, record["wav"] = split(m, rows, spans, cues, v["frames"], v["mouth"]), sha(data(m.wav))
     with m.change() as state:
         state["voice"] = {**record, "shots": shots}
         if record["draft"]:
             state["draft_mouth"] = v["mouth"]
     print("voice: " + ", ".join(f"shot {s} is {shots[s]['frames'] / fps:.1f} s" for s in m.shots) + ("" if not record["draft"] else ". This is a DRAFT: the video will be named DRAFT"))
+    if record["draft"] and os.path.exists(m.path("voice.wav")):
+        print(f"note: {m.path('voice.wav')} was not used and not changed. If that is the finished voice: {me()} voice {m.arg} --file {shlex.quote(m.path('voice.wav'))} --times <words.json>")
     return 0
 
 
@@ -496,13 +519,13 @@ def do_sources(m, s, h):
 
 def do_check(m, s, h):
     d = m.work(s, h)
-    for old in glob.glob(os.path.join(m.scratch, s + "-*")):  # pictures of an older version of this shot
+    for old in glob.glob(os.path.join(glob.escape(m.scratch), s + "-*")):  # pictures of an older version of this shot
         shutil.rmtree(old, ignore_errors=True)
     shutil.copytree(m.path("shots", s), d, ignore=shutil.ignore_patterns("__pycache__", ".*"))
     with open(os.path.join(d, "voice.json"), "w", encoding="utf-8") as f:
         json.dump(m.voice()[s], f)
     if m.hash(s) != h:
-        raise Refused("a file of the shot was changed while the check began", f"{me()} check {m.dir} {s}")
+        raise Refused("a file of the shot was changed while the check began", f"{me()} check {m.arg} {s}")
     log, scene, checks = os.path.join(d, "check.log"), os.path.join(d, "scene.py"), os.path.join(d, "checks.json")
 
     def result(found):
@@ -640,11 +663,11 @@ def do_export(m, s, h):
     draft = m.state["voice"]["draft"]
     stem, k = m.path("final-DRAFT" if draft else "final"), 1
     out = stem + ".mp4"
-    while os.path.exists(out):  # never over an older video
+    while os.path.exists(out) or os.path.exists(out[:-4] + ".md"):  # never over an older video, or notes of that name
         k += 1
         out = f"{stem}-{k}.mp4"
     cmd = [sys.executable, os.path.join(SKILLS, "export-3d", "scripts", "export.py"), "--frames", os.path.join(final, "%05d.png"), "--start", "1", "--end", str(total),
-           "--fps", str(m.state["fps"]), "--out", out] + ([] if m.state["silent"] else ["--audio", m.path("voice.wav")])
+           "--fps", str(m.state["fps"]), "--out", out] + ([] if m.state["silent"] else ["--audio", m.wav])
     code, said = run(cmd, os.path.join(m.scratch, "export.log"))
     if code:
         show(read_findings(said, code, os.path.join(m.scratch, "export.log")))
@@ -837,9 +860,9 @@ def do_look(m, a):
     if a.sheet:
         hit = next((t for t in sheets if t[2]["id"] == a.sheet), None)
         if not hit:
-            raise Refused(f"there is no sheet {a.sheet} of the scene as it is now", f"{me()} look {m.dir}")
+            raise Refused(f"there is no sheet {a.sheet} of the scene as it is now", f"{me()} look {m.arg}")
         s, stage, x = hit
-        again = f"{me()} look {m.dir} {a.sheet} <code> <{len(x['questions'])} answers>"
+        again = f"{me()} look {m.arg} {a.sheet} <code> <{len(x['questions'])} answers>"
         if sha(a.code) != x["code"]:
             raise Refused("that is not the code in the yellow bar of this sheet", f"open the picture {x['file']} and read the four digits. Then: {again}")
         got = (a.answers or "").replace(" ", "").lower().split(",")
@@ -864,7 +887,7 @@ def do_look(m, a):
     for i, q in enumerate(x["questions"], 1):
         print(f"  {i}. {q['ask']}   ({'no' if q['good'] == 'yes' else 'yes'} means a fault)")
     print("When you see a fault, add the frame, such as yes@120, or no@120 where no means a fault. The code is the four digits in the yellow bar.")
-    print(f"NEXT: {me()} look {m.dir} {x['id']} <code> <{len(x['questions'])} answers, such as no,no,yes>")
+    print(f"NEXT: {me()} look {m.arg} {x['id']} <code> <{len(x['questions'])} answers, such as no,no,yes>")
     return None  # its own next line stands
 
 
@@ -929,25 +952,29 @@ def work(m, stage, s):
     job, log = os.path.join(m.scratch, "job.json"), os.path.join(m.scratch, "job.log")
     now = load(job) if os.path.exists(job) else None
     if now and busy(m) and [now["stage"], now["shot"]] != [stage, s]:
-        raise Refused(f"{now['stage']} {now['shot'] or ''} is still running", f"wait for it: {me()} {now['stage']} {m.dir} {now['shot'] or ''}")
+        raise Refused(f"{now['stage']} {now['shot'] or ''} is still running", f"wait for it: {me()} {now['stage']} {m.arg} {now['shot'] or ''}")
     if not (now and [now["stage"], now["shot"]] == [stage, s]):
         gate(m, stage, s)
         h = whole(m) if stage == "export" else m.hash(s)
         if INLINE:
             return finish(m, stage, s, h)
         now = {"stage": stage, "shot": s, "hash": h}
-        with open(job, "w") as f:
-            json.dump(now, f)
-        with open(log, "w") as f:
-            subprocess.Popen([sys.executable, os.path.abspath(__file__), "_work", m.dir], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
-        time.sleep(0.5)
+        with open(os.path.join(m.scratch, "job.lock"), "a") as lock, open(log, "w") as f:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Refused("another command began at the same moment", f"{me()} status {m.arg}") from None
+            with open(job, "w") as j:
+                json.dump(now, j)
+            subprocess.Popen([sys.executable, os.path.abspath(__file__), "_work", m.dir], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
+                             pass_fds=[lock.fileno()])  # the lock goes on to the background work, so there is no moment without it
     until = time.time() + WAIT
     while busy(m):
         if time.time() > until:
             done = ""
             if stage == "render":
-                done = f": {len(glob.glob(os.path.join(m.work(s, now['hash']), 'frames', '*.png')))} of {m.voice()[s]['frames']} frames"
-            print(f"NOT FINISHED{done}. It is still working, and nothing is wrong.\nNEXT: wait for its result with the same command: {me()} {stage} {m.dir} {s or ''}")
+                done = f": {len(glob.glob(os.path.join(glob.escape(m.work(s, now['hash'])), 'frames', '*.png')))} of {m.voice()[s]['frames']} frames"
+            print(f"NOT FINISHED{done}. It is still working, and nothing is wrong.\nNEXT: wait for its result with the same command: {me()} {stage} {m.arg} {s or ''}")
             return 5
         time.sleep(0.5)
     os.remove(job)
@@ -964,35 +991,34 @@ def work(m, stage, s):
 
 
 def background(m):
-    with open(os.path.join(m.scratch, "job.lock"), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        j = load(os.path.join(m.scratch, "job.json"))
-        try:
-            code = finish(m, j["stage"], j["shot"], j["hash"])
-        except Refused as e:
-            print(f"REFUSED: {e.why}\nNEXT: {e.do}")
-            code = 2
-        except Exception as e:
-            traceback.print_exc()
-            print(f"the {j['stage']} itself failed: {type(e).__name__}: {e}. Stop and report this, with the file {m.scratch}/job.log")
-            code = 2
-        print(f"\nEXIT {code}", flush=True)
+    """Runs with the lock that work() took, until this process ends."""
+    j = load(os.path.join(m.scratch, "job.json"))
+    try:
+        code = finish(m, j["stage"], j["shot"], j["hash"])
+    except Refused as e:
+        print(f"REFUSED: {e.why}\nNEXT: {e.do}")
+        code = 2
+    except Exception as e:
+        traceback.print_exc()
+        print(f"the {j['stage']} itself failed: {type(e).__name__}: {e}. Stop and report this, with the file {m.scratch}/job.log")
+        code = 2
+    print(f"\nEXIT {code}", flush=True)
 
 
 # --- the quick commands ---
 def do_new(a):
     folder, names = os.path.abspath(a.movie), a.shots.split(",")
-    have = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(TEMPLATES, "*.py")))
+    have = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(glob.escape(TEMPLATES), "*.py")))
     wrong = [n for n in names if n not in have]
     if wrong:
         raise Refused(f"there is no template {wrong[0]!r}", f"use one of: {', '.join(have)}")
-    size = re.fullmatch(r"(\d+)x(\d+)", a.size)
+    size = re.fullmatch(r"([1-9]\d*)x([1-9]\d*)", a.size)
     if not size or int(size[1]) % 2 or int(size[2]) % 2 or not 1 <= a.fps <= 60:
         raise Refused("the size must be two even numbers such as 1280x720, and fps 1 to 60", "correct --size or --fps")
     if int(size[1]) < int(size[2]):
         raise Refused(f"{a.size} is taller than wide, and the templates cannot make upright pictures yet", "use a size such as 1280x720 or 1080x1080; if the request needs an upright video, stop and report that")
     if os.path.exists(os.path.join(folder, "movie.json")):
-        raise Refused(f"{a.movie} is a movie already", f"{me()} status {folder}")
+        raise Refused(f"{a.movie} is a movie already", f"{me()} status {shlex.quote(folder)}")
     if any(folder.startswith(os.path.realpath(p) + os.sep) for p in (SKILLS,)):
         raise Refused("a movie may not lie inside the helper", "choose a project folder")
     ids = [f"{i:02d}" for i in range(1, len(names) + 1)]
@@ -1038,7 +1064,7 @@ def do_calls(name):
 
 def do_answer(m, a):
     reason = (a.reason or "").strip()
-    again = f"{me()} answer {m.dir} {a.id} \"<why it is right as it is>\""
+    again = f"{me()} answer {m.arg} {a.id} \"<why it is right as it is>\""
     if len(reason.split()) < 4 or "<" in reason:
         raise Refused("the reason must be a sentence of at least 4 words", again)
     if a.id == "STOP":
@@ -1050,7 +1076,7 @@ def do_answer(m, a):
         return 0
     w = next((w for w in open_warnings(m, m.shots) if w["id"] == a.id), None)
     if not w:
-        raise Refused(f"there is no open warning {a.id}", f"{me()} status {m.dir}")
+        raise Refused(f"there is no open warning {a.id}", f"{me()} status {m.arg}")
     if re.match(r"(it is |now )?(fixed|corrected|repaired)\b", reason, re.I):
         raise Refused("the last check still finds it, so it is not fixed", f"change the scene and check again; or accept it: {again}")
     with m.change() as state:
@@ -1060,11 +1086,12 @@ def do_answer(m, a):
 
 
 def do_approve(m, a):
-    who = re.search(r"^Stills approved by:\s*(.+)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
-    name = (a.words or "").split(":")[0].strip().lower()
-    if not re.match(r"[^:]{2,}: *\S+", a.words or "") or "<" in a.words or not who or not re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", who.group(1).lower()):
-        raise Refused("write the name from plan.md, a colon, and the words that this person really said; never write an approval you did not get",
-                      f"ask {who.group(1).strip() if who else 'the person named in plan.md'}, then: {me()} approve {m.dir} \"<name>: <their words>\"")
+    who, words = named(m, STILLS), " ".join((a.words or "").split())
+    if not who:
+        raise Refused(f"plan.md does not name anybody at \"{STILLS}:\"", f"ask who decides that, and write it in {m.path('plan.md')}")
+    if not words.lower().startswith(who.lower() + ":") or not words[len(who) + 1:].strip() or "<" in words:
+        raise Refused("write the whole name from plan.md, a colon, and the words that this person really said; never write an approval you did not get",
+                      f"ask {who}, then: {me()} approve {m.arg} {shlex.quote(who + ': <their words>')}")
     for what, _, why, do in todo(m):
         if what in ("plan", "voice", "stop", "sources", "check", "stills", "look") and "rendered" not in why:
             raise Refused("there is nothing to approve yet: " + why, do)
@@ -1117,7 +1144,7 @@ def main(argv=None):
         for x in more:
             p.add_argument(x.rstrip("?"), **({"nargs": "?"} if x.endswith("?") else {}))
         if name == "voice":
-            p.add_argument("--voice", default="Daniel")
+            p.add_argument("--voice", help="a voice of this machine for the draft; without it, the one the system is set to")
     a = ap.parse_args(argv)
     try:
         if a.command == "calls":

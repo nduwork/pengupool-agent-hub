@@ -66,7 +66,10 @@ def build(mute=False):
     i = len(st.frames) // 2
     eye, (lo, hi) = st.path("Camera")[i], st.box("Cow", i)
     edge = np.array([lo[0] + 0.12 * (hi[0] - lo[0]), (lo[1] + hi[1]) / 2, lo[2] + 0.6 * (hi[2] - lo[2])])
-    st.add("Tuft", S.ball(0.12 * (hi[2] - lo[2]), seg=16), st.colour("#3E7D3A"), at=eye + 1.4 * (edge - eye), line=0, role="backdrop")
+    at, far = eye + 1.4 * (edge - eye), 1.4 * np.linalg.norm(edge - eye)
+    main = eye + far * st.world("Camera", i)[:3, :3] @ np.array((0.27, 0.05, -1))  # its main part, 300 to 500 cells of the picture, stands free
+    tuft = S.join((S.ball(0.12 * (hi[2] - lo[2]), seg=16), (0, 0, 0), 0), (S.ball(0.115 * far * 36 / st.lens, seg=24), main - at, 0))
+    st.add("Tuft", tuft, st.colour("#3E7D3A"), at=at, line=0, role="backdrop")
     return st
 """
 
@@ -135,10 +138,9 @@ def arrivals(folder, source, rows):
     found = run(path, make_checks.make(load(path)))[0]
     assert not any(x[0] == "FAIL" for x in found), found
     print("ok  sizes: each comes with its line, the small one first and large; parts without a parent go under their thing")
-    fan = lambda up: ('[("House", P.house), ("Tower", lambda st, n: [st.part("Mast", S.block((10, 10, 100)), "#F5F3EC", n, (0, 10, 50)), st.part("Hub", S.lathe([(0, -9), (9, -9), (9, 9), (0, 9)], axis="Y"), "#F2B233", n, (0, 0, 95)), '  # noqa: E731
-                      f'st.part("Blade", S.prism([(-6, 0), (6, 0), (5, 40), (-5, 40)], 2), "#E8483F", n, (0, -4, 95 + 9 + {up}))])]')
-    for up in (-3, 1):  # sunk in, or a gap that shrinks to nothing while the tower is still small
-        path = shot(folder, *two('[("", "House"), ("", "Tower")]', 7, fan(up)), 4)
+    pile = lambda up: f'[("House", P.house), ("Tower", lambda st, n: [st.part("Mast", S.block((10, 10, 100)), "#F5F3EC", n, (0, 0, 50)), st.part("Blade", S.block((10, 10, 40)), "#E8483F", n, (0, 0, 120 + {up}))])]'  # noqa: E731
+    for up in (-1, 0.3):  # sunk in, or a gap too small to be found while the tower is still small
+        path = shot(folder, *two('[("", "House"), ("", "Tower")]', 7, pile(up)), 4)
         assert (up > 0) == any(x[1] == "17 one piece" and "Blade" in str(x) for x in run(path, make_checks.make(load(path)))[0]), up
     print("ok  sizes: a gap in a thing that comes up is found when it stands there full-grown")
     text, _ = two('[("First the ordinary front door", "Door"), ("Then the reticulated giraffe", "Giraffe"), ("At last the elephant", "Elephant")]', 7,
@@ -456,7 +458,7 @@ def pedals_and_chain(folder, source):
 
 def main():
     names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    names = names or ["parts", *sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(TEMPLATES, "*.py")))]
+    names = names or ["parts", *sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(glob.escape(TEMPLATES), "*.py")))]
     with tempfile.TemporaryDirectory() as d:
         if "parts" in names:
             helpers()

@@ -31,7 +31,8 @@ If neither fits, stop and say what is missing. Do not mix them in one video.
 
 - **Directly on the Mac**, only when all of this holds: the owner has approved direct runs, the agent
   wrote the script itself, and it runs through `scripts/blender_sandbox.sh`. The wrapper blocks the
-  network and other programs, and allows writes only in temp folders.
+  network and other programs, and allows writes only in the work folder, which must lie in a temp folder, and in
+  Blender's own cache folder. It does not limit reading: a scene can read every file that the user can read.
 - **Otherwise** in a VM or container. If there is none, stop and say so.
 - Never run a downloaded scene, add-on or script directly, sandbox or not.
 - Never loosen `scripts/blender.sb` to make a scene work. Report the error instead.

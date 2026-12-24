@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A free placeholder voice from macOS `say`, with the time of every word that needs a label.
 
-Usage: voice_draft.py lines.json <project folder> [--voice Daniel] [--rate 165] [--fps 24]
+Usage: voice_draft.py lines.json <project folder> [--voice <name>] [--rate 165] [--fps 24]
        voice_draft.py --selftest
 lines.json: [{"say": "The *crust* is the thin skin we live on.", "after": 0.5}, ...]
 *Starred* words become cues. Writes voice.wav (never publish it: the licence of the system voices does
@@ -31,7 +31,7 @@ DRAWN = 0.08  # a phrase said alone draws out its last word by about this much
 def spoken(text, voice, rate, folder):
     """The samples of one line, without the quiet around it."""
     path = os.path.join(folder, "line.wav")
-    subprocess.run(["say", "-v", voice, "-r", str(rate), "-o", path, "--file-format=WAVE", f"--data-format=LEI16@{RATE}", "--", text], check=True)
+    subprocess.run(["say", *(["-v", voice] if voice else []), "-r", str(rate), "-o", path, "--file-format=WAVE", f"--data-format=LEI16@{RATE}", "--", text], check=True)
     with wave.open(path) as w:
         return trim(np.frombuffer(w.readframes(w.getnframes()), "<i2"))
 
@@ -121,7 +121,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("lines")
     ap.add_argument("folder")
-    ap.add_argument("--voice", default="Daniel")
+    ap.add_argument("--voice")
     ap.add_argument("--rate", type=int, default=165)
     ap.add_argument("--fps", type=int, default=24)
     a = ap.parse_args()

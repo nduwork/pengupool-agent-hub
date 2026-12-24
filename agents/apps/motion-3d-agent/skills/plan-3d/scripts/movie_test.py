@@ -21,6 +21,7 @@ def build(mute=False):
     # END
     return STEPS
 '''
+PLAN = "Goal: See both\nStills approved by: Alex\nScene code may run on this machine, says: Kim\n"
 SAY = [{"shot": "01", "say": "The *sun* is hot.", "after": 0.5}, {"shot": "02", "say": "The *moon* is cold.", "after": 0.5}]
 RATE = 24000
 WARNING = "20 framing: Ball size: frame 1 (1 frame(s)): 2.00 m tall, planned 1"
@@ -90,21 +91,26 @@ def selftest():
             p = os.path.join(d, "film")
             scene = os.path.join(p, "shots", "01", "scene.py")
             refused("a template that does not exist", "new", p, "--shots", "cube", "--size", "64x36", "--fps", "24", why="no template")
+            refused("a picture of no size", "new", p, "--shots", "ball", "--size", "0x0", "--fps", "24", why="two even numbers")
             refused("a picture taller than wide", "new", p, "--shots", "ball", "--size", "36x64", "--fps", "24", why="taller than wide")
             ok("new", p, "--shots", "ball,ball", "--size", "64x36", "--fps", "24")
             assert " done" not in ok("status", p)  # nothing has run yet
             refused("blanks in the plan", "check", p, "01", why="FILL IN")
-            write(os.path.join(p, "plan.md"), "Goal: See both\nStills approved by: Alex\n")
+            write(os.path.join(p, "plan.md"), PLAN)
             write(os.path.join(p, "lines.json"), json.dumps(SAY))
             for s in ("01", "02"):
                 write(os.path.join(p, "shots", s, "scene.py"), TEMPLATE.replace("FILL IN", s))
                 write(os.path.join(p, "shots", s, "facts.json"), "[]")
             assert " done" not in ok("status", p)
             refused("no voice yet", "check", p, "01", why="lines.json is new")
+            for text in ("", "Scene code may run on this machine, says:\n| 01 | Kim |\n", "Scene code may run on this machine, says: nobody, ask first\n", "Scene code may run on this machine, says: no\n"):
+                write(os.path.join(p, "plan.md"), PLAN[:PLAN.index("Scene")] + text)
+                refused(f"scene code that nobody allowed: {text.strip()!r}", "check", p, "01", why="does not name anybody")
+            write(os.path.join(p, "plan.md"), PLAN)
 
             # a real voice: a tone for each word, and the time of each word
             words = [(0.5, "The"), (0.75, "sun"), (1.0, "is"), (1.25, "hot"), (2.05, "The"), (2.3, "moon"), (2.55, "is"), (2.8, "cold")]
-            voice, times = os.path.join(d, "real.wav"), os.path.join(d, "times.json")
+            voice, times = os.path.join(p, "voice.wav"), os.path.join(p, "words.json")  # the author's own files, under the most likely names
             tone(voice, [t for t, w in words if w in ("sun", "moon")], 3.6)
             write(times, json.dumps([{"word": w, "start": t, "end": t + 0.2} for t, w in words]))
             refused("a voice without word times", "voice", p, "--file", voice, why="time of every word")
@@ -116,7 +122,10 @@ def selftest():
             draft = os.path.join(d, "draft.wav")
             voice_draft.save(voice_draft.np.zeros(RATE, "<i2"), draft)
             refused("the draft voice as a real one", "voice", p, "--file", draft, "--times", times, why="draft voice")
-            ok("voice", p, "--file", voice, "--times", times)
+            mine = [movie.data(x) for x in (voice, times)]
+            for _ in range(2):  # the same command works again
+                ok("voice", p, "--file", voice, "--times", times)
+            assert [movie.data(x) for x in (voice, times)] == mine, "a file of the author was changed"
 
             refused("sources skipped", "check", p, "01", why="sources")
             for s in ("01", "02"):
@@ -157,13 +166,20 @@ def selftest():
             refused("an approval that is only the placeholder", "approve", p, "<name>: <their words>", why="really said")
             refused("an approval by somebody else", "approve", p, "Sam: fine", why="really said")
             for who, words in (("team-lead-x", "team: yes"), ("Team Rocket", "rock: yes"), ("teams", "team: yes")):  # only the exact word team skips it
-                write(os.path.join(p, "plan.md"), f"Goal: See both\nStills approved by: {who}\n")
+                write(os.path.join(p, "plan.md"), PLAN.replace("Alex", who))
                 refused(f"render without the approval of {who}", "render", p, "01", why=f"not approved by {who}")
                 refused(f"half the name of {who}", "approve", p, words, why="really said")
+            for line, words in (("the owner", "the: ok"), ("Ana Maria", "Ana: ok"), ("Alex", "Alex:")):
+                write(os.path.join(p, "plan.md"), PLAN.replace("Alex", line))
+                refused(f"{words!r} for {line!r}", "approve", p, words, why="whole name")
+            for text, what in ((PLAN.replace(" Alex", ""), "empty"), (PLAN.replace(" Alex\n", "\nteam\n"), "with team on the line below"), (PLAN.replace("Alex", "nobody"), "nobody")):
+                write(os.path.join(p, "plan.md"), text)
+                refused(f"stills approved by: {what}", "render", p, "01", why="Stills approved by")
+                refused(f"the name below approves: {what}", "approve", p, "Scene code may run on this machine, says: Kim", why="Stills approved by")
             for who in ("team", " Team "):
-                write(os.path.join(p, "plan.md"), f"Goal: See both\nStills approved by: {who}\n")
+                write(os.path.join(p, "plan.md"), PLAN.replace("Alex", who))
                 assert not [w for w, *_ in movie.todo(movie.Movie(p)) if w == "approve"], who
-            write(os.path.join(p, "plan.md"), "Goal: See both\nStills approved by: Alex\n| 01 | A hot ball |\n| 02 | A cold ball |\n")
+            write(os.path.join(p, "plan.md"), PLAN + "| 01 | A hot ball |\n| 02 | A cold ball |\n")
             film = lambda: [w for w in movie.open_warnings(movie.Movie(p), ["01", "02"]) if w["shot"] == "all"]  # noqa: E731
             assert len(film()) == 1 and "together" in ok("status", p) and "A cold ball" in ok("status", p)  # before any render
             ok("answer", p, film()[0]["id"], "shot 01 hot and shot 02 cold")
@@ -191,11 +207,12 @@ def selftest():
             refused("movie.json changed by hand", "status", p, why="by hand")
             with open(state, "wb") as f:
                 f.write(before)
-            sound = movie.data(os.path.join(p, "voice.wav"))
-            with open(os.path.join(p, "voice.wav"), "ab") as f:
+            copy = movie.Movie(p).wav
+            sound = movie.data(copy)
+            with open(copy, "ab") as f:
                 f.write(b"x")
-            refused("another voice file put in place", "export", p, why="voice.wav is not the file")
-            with open(os.path.join(p, "voice.wav"), "wb") as f:
+            refused("another voice file put in place", "export", p, why="copy of the voice is gone or was changed")
+            with open(copy, "wb") as f:
                 f.write(sound)
             code, out = do("export", p, "--force")
             assert code == 2 and "unrecognized" in out, out
@@ -226,9 +243,11 @@ def selftest():
             with open(two, "wb") as f:
                 f.write(old)
 
+            write(os.path.join(p, "final.md"), "my notes")
             ok("export", p)
+            assert movie.data(os.path.join(p, "final.md")) == b"my notes", "a file of the author was changed"
             m = movie.Movie(p)
-            v, film = m.voice(), os.path.join(p, "final.mp4")
+            v, film = m.voice(), os.path.join(p, "final-2.mp4")
             total = v["01"]["frames"] + v["02"]["frames"]
             files = [os.path.join(m.work(s), "frames", f"{f:05d}.png") for s in ("01", "02") for f in range(1, v[s]["frames"] + 1)]
             assert len(files) == total and all(os.path.samefile(a, os.path.join(m.scratch, "all", f"{n:05d}.png")) for n, a in enumerate(files, 1)), "a frame is missing or repeated at the cut"
@@ -250,6 +269,38 @@ def selftest():
             write(os.path.join(p, "shots", "01", "facts.json"), "[]")
             print("ok  background work: its result is there for the next command")
 
+            # the same on a machine so busy that the background process starts late
+            class Late(subprocess.Popen):
+                def __init__(self, cmd, **more):
+                    super().__init__(["/bin/sh", "-c", 'sleep 1.5; exec "$@"', "sh", *cmd], **more)
+            movie.INLINE, real = False, subprocess.Popen
+            write(os.path.join(p, "shots", "01", "facts.json"), '[{"words": "Other", "check": "plain"}]')
+            try:
+                movie.subprocess.Popen = Late
+                out = ok("sources", p, "01")
+            finally:
+                movie.subprocess.Popen, movie.INLINE = real, True
+            assert "sources 01: passed" in out, out
+            write(os.path.join(p, "shots", "01", "facts.json"), "[]")
+            print("ok  background work that starts late is waited for")
+
+            # odd folder names: a changed scene is still noticed, and each printed command works as it stands
+            for name in ("take [1]", "a;echo INJECTED", "it's", "x__pycache__"):
+                q = os.path.join(d, name)
+                ok("new", q, "--shots", "ball", "--size", "64x36", "--fps", "24", "--silent")
+                write(os.path.join(q, "plan.md"), PLAN)
+                write(os.path.join(q, "lines.json"), '[{"shot": "01", "seconds": 2}]')
+                write(os.path.join(q, "shots", "01", "facts.json"), '[{"words": "Title", "check": "plain"}]')
+                write(os.path.join(q, "shots", "01", "scene.py"), TEMPLATE.replace("FILL IN", "x"))
+                for _ in range(2):  # voice, then sources
+                    line = ok("status", q).strip().split("NEXT: ")[-1]
+                    words = subprocess.run(["/bin/sh", "-c", f"set -- {line.split('   ')[0]}; printf '%s\\n' \"$@\""], capture_output=True, text=True).stdout.splitlines()
+                    assert words[:1] == ["python3"] and words[3] == q, (line, words)  # what a shell makes of it
+                    ok(*words[2:])
+                ok("check", q, "01")
+                write(os.path.join(q, "shots", "01", "scene.py"), TEMPLATE.replace("FILL IN", "y"))
+                refused(f"a scene changed after its check, in {name!r}", "stills", q, "01", why="changed after the last check")
+
             # a draft voice can only make a file that says so
             with m.change() as state:
                 state["voice"]["draft"], state["export"] = True, None
@@ -257,6 +308,13 @@ def selftest():
             ok("export", p)
             assert os.path.exists(os.path.join(p, "final-DRAFT.mp4"))
             print("ok  a draft voice gives final-DRAFT.mp4")
+            speak, voice_draft.spoken = voice_draft.spoken, lambda *_: voice_draft.np.full(RATE, 3000, "<i2")
+            try:
+                out = ok("voice", p)
+            finally:
+                voice_draft.spoken = speak
+            assert "was not used" in out and [movie.data(x) for x in (voice, times)] == mine, out
+            print("ok  a draft leaves the finished voice of the author alone, and says so")
     finally:
         movie.STAGES.clear()
         movie.STAGES.update(kept[0])
