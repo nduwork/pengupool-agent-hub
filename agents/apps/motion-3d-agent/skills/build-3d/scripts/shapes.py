@@ -1,0 +1,347 @@
+"""Closed cartoon meshes as plain numbers. No 3D engine: needs numpy, which Blender includes.
+
+Axes: X forward, Y to the subject's left, Z up. Metres. A smooth body is a signed distance function
+(negative inside); `skin` turns one into a closed mesh, so joined parts have no seam.
+"""
+from collections import namedtuple
+
+import numpy as np
+
+TAU = 2 * np.arccos(-1.0)
+Mesh = namedtuple("Mesh", "v f m")  # vertices (N, 3), faces (index lists), material slot per face
+
+
+def mesh(v, f, m=None):
+    return Mesh(np.asarray(v, float), [tuple(int(i) for i in q) for q in f], list(m or [0] * len(f)))
+
+
+# --- distance functions: points (N, 3) -> (N,) ---
+def ellipsoid(centre, radii):
+    c, r = np.array(centre, float), np.array(radii, float)
+
+    def f(p):
+        a = np.linalg.norm((p - c) / r, axis=-1)
+        b = np.linalg.norm((p - c) / (r * r), axis=-1)
+        return np.where(b > 1e-9, a * (a - 1) / np.maximum(b, 1e-9), -r.min())
+    return f
+
+
+def capsule(a, b, ra, rb=None):
+    """A rounded limb from a to b, with its own radius at each end."""
+    a, d = np.array(a, float), np.array(b, float) - np.array(a, float)
+    rb = ra if rb is None else rb
+
+    def f(p):
+        t = np.clip(((p - a) * d).sum(axis=-1) / (d * d).sum(), 0, 1)
+        return np.linalg.norm(p - a - t[..., None] * d, axis=-1) - (ra + (rb - ra) * t)
+    return f
+
+
+def box(centre, half, soft=0.03):
+    c, h = np.array(centre, float), np.array(half, float) - soft
+
+    def f(p):
+        q = np.abs(p - c) - h
+        return np.linalg.norm(np.maximum(q, 0), axis=-1) + np.minimum(q.max(axis=-1), 0) - soft
+    return f
+
+
+def cylinder(centre, radius, half, axis="Y", soft=0.01):
+    c, k = np.array(centre, float), "XYZ".index(axis)
+
+    def f(p):
+        q = p - c
+        r = np.sqrt(np.maximum((q * q).sum(axis=-1) - q[..., k] ** 2, 0)) - radius + soft
+        h = np.abs(q[..., k]) - half + soft
+        return np.hypot(np.maximum(r, 0), np.maximum(h, 0)) + np.minimum(np.maximum(r, h), 0) - soft
+    return f
+
+
+def union(*fs, k=0.05):
+    """Join shapes; k is the width of the smooth blend in metres."""
+    def f(p):
+        d = fs[0](p)
+        for g in fs[1:]:
+            e = g(p)
+            h = np.maximum(k - np.abs(d - e), 0) / k if k else 0
+            d = np.minimum(d, e) - h * h * k / 4
+        return d
+    return f
+
+
+def cut(f, g, k=0.01):
+    """f with g carved out."""
+    a = union(lambda p: -f(p), g, k=k)
+    return lambda p: -a(p)
+
+
+def behind(point, way):
+    """Everything on the far side of a flat cut: `cut(f, behind(p, n))` removes what n points at."""
+    q, n = np.array(point, float), np.array(way, float) / np.linalg.norm(way)
+    return lambda p: ((q - p) * n).sum(axis=-1)
+
+
+def quarter(point, way_a, way_b):
+    """The corner between two flat cuts, for the classic quarter cutaway."""
+    a, b = behind(point, way_a), behind(point, way_b)
+    return lambda p: np.maximum(a(p), b(p))
+
+
+def both_sides(f):
+    """f as drawn on the left (+Y), and its mirror image."""
+    return lambda p: f(np.concatenate([p[..., :1], np.abs(p[..., 1:2]), p[..., 2:]], axis=-1))
+
+
+def gradient(f, p, e=1e-4):
+    g = np.stack([f(p + e * a) - f(p - e * a) for a in np.eye(3)], axis=-1)
+    return g / np.maximum(np.linalg.norm(g, axis=-1, keepdims=True), 1e-12)
+
+
+def skin(f, lo, hi, cell=0.03):
+    """The surface of f inside the box lo..hi, as a closed quad mesh that keeps sharp cut edges."""
+    lo, hi = np.array(lo, float), np.array(hi, float)
+    n = np.ceil((hi - lo) / cell).astype(int) + 1
+    axes = [np.linspace(lo[k], hi[k], n[k]) for k in range(3)]
+    size = np.array([a[1] - a[0] for a in axes])
+    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1)
+    d = f(grid)
+    d = np.where(d == 0, 1e-9, d)
+    if min(e.min() for e in (d[0], d[-1], d[:, 0], d[:, -1], d[:, :, 0], d[:, :, -1])) < 0:
+        raise ValueError("skin: the shape sticks out of the box lo..hi")
+    if d.min() > 0:
+        raise ValueError("skin: nothing inside the box, or cell is too coarse")
+    # Each grid edge that crosses the surface gives a point and a normal to the four cells around it.
+    # A cell's vertex is the point that fits all its planes best: dual contouring.
+    shape = tuple(n + 1)  # cells, with a spare layer so an index never goes negative
+    fit, rhs = np.zeros(shape + (3, 3)), np.zeros(shape + (3,))
+    mid, count, quads = np.zeros(shape + (3,)), np.zeros(shape), []
+    for a in range(3):
+        b, c = (a + 1) % 3, (a + 2) % 3
+        cut_ends = [slice(None)] * 3
+        cut_ends[a] = slice(0, -1)
+        first = d[tuple(cut_ends)]
+        cut_ends[a] = slice(1, None)
+        g = np.argwhere((first < 0) != (d[tuple(cut_ends)] < 0))
+        if not len(g):
+            continue
+        p0 = grid[tuple(g.T)]
+        near, far, inside = np.zeros(len(g)), np.ones(len(g)), d[tuple(g.T)] < 0
+        for _ in range(14):
+            t = (near + far) / 2
+            same = (f(p0 + (t * size[a])[:, None] * np.eye(3)[a]) < 0) == inside
+            near, far = np.where(same, t, near), np.where(same, far, t)
+        p = p0 + (t * size[a])[:, None] * np.eye(3)[a]
+        normal = gradient(f, p, 1e-4)
+        ring = []
+        for db, dc in ((-1, -1), (0, -1), (0, 0), (-1, 0)):
+            q = g + 1
+            q[:, b] += db
+            q[:, c] += dc
+            ring.append(q)
+            at = tuple(q.T)
+            np.add.at(fit, at, normal[:, :, None] * normal[:, None, :])
+            np.add.at(rhs, at, normal * (normal * p).sum(axis=1)[:, None])
+            np.add.at(mid, at, p)
+            np.add.at(count, at, 1)
+        quads.append((ring, inside))
+    cells = np.argwhere(count > 0)
+    at = tuple(cells.T)
+    centre = mid[at] / count[at][:, None]
+    left = fit[at] + 0.02 * np.eye(3)
+    move = np.linalg.solve(left, (rhs[at] - np.einsum("nij,nj->ni", fit[at], centre))[:, :, None])[:, :, 0]
+    corner = lo + (cells - 1) * size
+    v = np.clip(centre + move, corner, corner + size)
+    index = np.full(shape, -1)
+    index[at] = np.arange(len(cells))
+    faces = []
+    for ring, inside in quads:
+        q = np.stack([index[tuple(r.T)] for r in ring], axis=1)
+        faces += np.where(inside[:, None], q, q[:, ::-1]).tolist()
+    return mesh(v, faces)
+
+
+def tube(points, radius, seg=16, head=0.0):
+    """A closed rod along (x, y, z) points. head: length of an arrow head at the end, 0 for none."""
+    p = np.array(points, float)
+    r = np.full(len(p), float(radius))
+    if head:
+        run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+        neck = run[-1] - head
+        if neck <= 0:
+            raise ValueError("tube: the arrow head is longer than the arrow")
+        at = np.array([np.interp(neck, run, p[:, k]) for k in range(3)])
+        keep = run < neck - 1e-6
+        p = np.vstack([p[keep], at, at + (p[-1] - at) * 1e-3, p[-1]])
+        r = np.concatenate([np.full(keep.sum() + 1, float(radius)), [radius * 2.6, 0]])
+    way = np.gradient(p, axis=0)
+    way /= np.linalg.norm(way, axis=1)[:, None]
+    side = np.cross(way[0], (0, 0, 1) if abs(way[0][2]) < 0.9 else (1, 0, 0))
+    v, a = [p[0]], np.arange(seg) * TAU / seg
+    rows = len(p) - (1 if head else 0)
+    for i in range(rows):
+        side = side - way[i] * (side * way[i]).sum()  # carry the frame along, so the rod never twists
+        side /= np.linalg.norm(side)
+        other = np.cross(way[i], side)
+        v += [p[i] + r[i] * (np.cos(t) * side + np.sin(t) * other) for t in a]
+    v.append(p[-1])
+    f = []
+    for i in range(seg):
+        j = (i + 1) % seg
+        f += [(0, 1 + j, 1 + i), (len(v) - 1, 1 + (rows - 1) * seg + i, 1 + (rows - 1) * seg + j)]
+        f += [(1 + k * seg + i, 1 + k * seg + j, 1 + (k + 1) * seg + j, 1 + (k + 1) * seg + i) for k in range(rows - 1)]
+    return mesh(v, f)
+
+
+# --- direct meshes ---
+def lathe(profile, seg=48, axis="Z"):
+    """A closed solid of revolution. profile: (radius, height) from bottom to top, radius 0 at both ends."""
+    a = np.arange(seg) * TAU / seg
+    v = [(0, 0, profile[0][1])] + [(r * np.cos(t), r * np.sin(t), z) for r, z in profile[1:-1] for t in a]
+    v.append((0, 0, profile[-1][1]))
+    f, rows = [], len(profile) - 2
+    for i in range(seg):
+        j = (i + 1) % seg
+        f += [(0, 1 + j, 1 + i), (len(v) - 1, 1 + (rows - 1) * seg + i, 1 + (rows - 1) * seg + j)]
+        f += [(1 + k * seg + i, 1 + k * seg + j, 1 + k * seg + seg + j, 1 + k * seg + seg + i) for k in range(rows - 1)]
+    v = np.array(v, float)
+    if axis == "Y":
+        v = np.stack([v[:, 0], -v[:, 2], v[:, 1]], axis=1)
+    if axis == "X":
+        v = np.stack([v[:, 2], v[:, 0], v[:, 1]], axis=1)
+    return mesh(v, f)
+
+
+def ball(rx, ry=None, rz=None, seg=40, flat=None):
+    """An ellipsoid; `flat` cuts it off at that height below its centre, for a sole that rests."""
+    ry, rz = ry or rx, rz or rx
+    n = seg // 2
+    m = lathe([(np.sin(k * TAU / 2 / n) if 0 < k < n else 0, -np.cos(k * TAU / 2 / n)) for k in range(n + 1)], seg)
+    v = m.v * (rx, ry, rz)
+    if flat:
+        v[:, 2] = np.maximum(v[:, 2], -flat)
+    return mesh(v, m.f)
+
+
+def limb(length, r0, r1, seg=28):
+    """A rounded limb hanging from its own pivot at the origin down to z = -length."""
+    up = [(r0 * np.cos(t), r0 * np.sin(t)) for t in np.linspace(0, TAU / 4, 9)]
+    down = [(r1 * np.sin(t), -length - r1 * np.cos(t)) for t in np.linspace(0, TAU / 4, 9)]
+    return lathe([(0, down[0][1])] + down[1:] + up[:-1] + [(0, r0)], seg)
+
+
+def block(size, soft=0.04, seg=4):
+    """A box with rounded edges, centred on the origin."""
+    h = np.array(size, float) / 2
+    soft = min(soft, h.min() * 0.999)
+    ticks = [np.concatenate([-h[k] + soft - soft * np.tan(np.linspace(TAU / 8, 0, seg + 1)),
+                             h[k] - soft + soft * np.tan(np.linspace(0, TAU / 8, seg + 1))]) for k in range(3)]
+    v, f = [], []
+    for a in range(3):
+        b, c = (a + 1) % 3, (a + 2) % 3
+        for side in (-1, 1):
+            base, nb, nc = len(v), len(ticks[b]), len(ticks[c])
+            for s in ticks[b]:
+                for t in ticks[c]:
+                    p = np.zeros(3)
+                    p[a], p[b], p[c] = side * h[a], s, t
+                    core = np.clip(p, -(h - soft), h - soft)
+                    v.append(core + (p - core) * soft / np.linalg.norm(p - core))
+            for i in range(nb - 1):
+                for j in range(nc - 1):
+                    q = [base + i * nc + j, base + (i + 1) * nc + j, base + (i + 1) * nc + j + 1, base + i * nc + j + 1]
+                    f.append(q if side > 0 else q[::-1])
+    keys, first, back = np.unique(np.round(v, 7), axis=0, return_index=True, return_inverse=True)
+    back = back.reshape(-1)
+    faces = [[back[i] for i in q] for q in f]
+    return mesh(np.array(v)[first], [q for q in faces if len(set(q)) == 4])
+
+
+def prism(outline, half, axis="Y"):
+    """A flat plate cut to an outline of (a, z) points, counter-clockwise, seen whole from its centre."""
+    n, p = len(outline), np.array(outline, float)
+    v = [(x, -half, z) for x, z in p] + [(x, half, z) for x, z in p] + [(0, -half, 0), (0, half, 0)]
+    f = []
+    for i in range(n):
+        j = (i + 1) % n
+        f += [(2 * n, i, j), (2 * n + 1, n + j, n + i), (i, n + i, n + j, j)]
+    v = np.array(v, float)
+    if axis == "X":
+        v = np.stack([-v[:, 1], v[:, 0], v[:, 2]], axis=1)
+    if axis == "Z":
+        v = np.stack([v[:, 0], v[:, 2], -v[:, 1]], axis=1)
+    return mesh(v, f)
+
+
+def strip(rows, half, axis="Y"):
+    """An extruded height profile: rows of (a, low, high) along the strip. For a key, a saw, terrain, a road."""
+    n, v = len(rows), []
+    for side in (-half, half):
+        v += [(a, side, lo) for a, lo, hi in rows] + [(a, side, hi) for a, lo, hi in rows]
+    f = [(0, 2 * n, 3 * n, n), (n - 1, 2 * n - 1, 4 * n - 1, 3 * n - 1)]
+    for i in range(n - 1):
+        f += [(i, i + 1, n + i + 1, n + i), (2 * n + i, 3 * n + i, 3 * n + i + 1, 2 * n + i + 1),
+              (n + i, n + i + 1, 3 * n + i + 1, 3 * n + i), (i, 2 * n + i, 2 * n + i + 1, i + 1)]
+    v = np.array(v, float)
+    if axis == "X":
+        v = np.stack([-v[:, 1], v[:, 0], v[:, 2]], axis=1)
+    return mesh(v, f)
+
+
+def join(*parts):
+    """Several (mesh, offset, slot) as one object. Overlaps stay: use union and skin for one clean surface."""
+    v, f, m, base = [], [], [], 0
+    for part, offset, slot in parts:
+        v.append(part.v + np.array(offset, float))
+        f += [tuple(i + base for i in q) for q in part.f]
+        m += [slot] * len(part.f)
+        base += len(part.v)
+    return mesh(np.concatenate(v), f, m)
+
+
+# --- patches drawn on a body: eyes, mouth, belly, windows ---
+def oval(cu, cv, ru, rv, bend=0.0, top=None):
+    """A patch shape. bend curves it up at the sides; top is its own height above cv (a half-moon mouth)."""
+    def shape(a, t):
+        u, s = ru * t * np.cos(a), np.sin(a)
+        return cu + u, cv + t * s * np.where(s > 0, rv if top is None else top, rv) + bend * u * u
+    return shape
+
+
+def dot(cu, cv):
+    """A patch shrunk to nothing, for a face part that is hidden until a key opens it."""
+    return oval(cu, cv, 5e-4, 5e-4)
+
+
+def patch(f, centre, out, shapes, lift=0.01, clear=None, rings=8, seg=40):
+    """Lay a patch on the surface of f, seen from direction `out`. Returns (mesh, {key: vertices}).
+
+    shapes: {"": shape at rest, "key": shape at key = 1}. Shape keys move points in straight lines, so a
+    patch dips under a curved surface half way; the lift grows until every half-way pose stays at least
+    `clear` metres above it. Give a patch that slides over others a `clear` above their lift.
+    """
+    out = np.array(out, float) / np.linalg.norm(out)
+    side = np.cross((0, 0, 1), out)
+    side /= np.linalg.norm(side)
+    up = np.cross(out, side)
+    a = np.concatenate([[0]] + [np.arange(seg) * TAU / seg] * rings)
+    t = np.concatenate([[0]] + [np.full(seg, k / rings) for k in range(1, rings + 1)])
+    faces = [(0, 1 + i, 1 + (i + 1) % seg) for i in range(seg)]
+    faces += [(1 + k * seg + i, 1 + (k + 1) * seg + i, 1 + (k + 1) * seg + (i + 1) % seg, 1 + k * seg + (i + 1) % seg)
+              for k in range(rings - 1) for i in range(seg)]
+    clear = lift * 0.5 if clear is None else clear
+    base, seated = {}, {}
+    for key, shape in shapes.items():
+        u, v = shape(a, t)
+        p = np.array(centre, float) + u[:, None] * side + v[:, None] * up + 3 * out
+        for _ in range(200):
+            p = p - np.clip(f(p), None, 0.2)[:, None] * 0.8 * out
+        if np.abs(f(p)).max() > 1e-3:
+            raise ValueError(f"patch: shape {key or 'at rest'!r} runs off the edge of the body")
+        base[key], seated[key] = p, gradient(f, p)
+    for _ in range(60):
+        v = {k: base[k] + seated[k] * lift for k in base}
+        low = min(f(v[""] + s * (v[k] - v[""])).min() for k in v for s in (0, 0.25, 0.5, 0.75, 1))
+        if low >= clear:
+            return mesh(v[""], faces), {k: x for k, x in v.items() if k}
+        lift *= 1.12
+    raise ValueError("patch: cannot clear the surface; make the patch smaller or split the move")

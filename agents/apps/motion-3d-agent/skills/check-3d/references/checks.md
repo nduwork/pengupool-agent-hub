@@ -1,14 +1,14 @@
 # checks.json and samples.json
 
-`plan-3d` writes one `checks.json` per shot. Metres, degrees, Z up. Every key is required; write
-`[]` when a rule has nothing to measure. `frames` inside an entry is optional and defaults to the
+`plan-3d` writes one `checks.json` per shot. Metres, degrees, Z up. Every key below is required; write
+`[]` when a rule has nothing to measure: that is a decision a reviewer can question. `frames` inside an entry is optional and defaults to the
 whole shot. A 2-frame window is the least a motion rule can judge.
 
 ```json
 {
   "frames": [1, 240],
-  "tolerance": {"metres": <m>, "degrees": <deg>},
-  "resting":  [{"object": "Crate", "height": 0.0, "frames": [1, 90]}],
+  "tolerance": {"metres": 0.003, "degrees": 1.0},
+  "support":  [{"object": "Crate", "on": 0.0}, {"object": "Hero", "on": "Crate"}],
   "vehicles": [{"object": "Car", "forward": "+X", "reversing": [[200, 240]]}],
   "wheels":   [{"wheel": "WheelFL", "vehicle": "Car", "axle": "Y", "radius": 0.35}],
   "falling":  [{"object": "Ball", "frames": [30, 52], "lands_at": 0.0}],
@@ -16,11 +16,19 @@ whole shot. A 2-frame window is the least a motion rule can judge.
   "talking":  ["Hero#mouth_open", "Jaw"],
   "attached": [{"part": "Hat", "carrier": "HeroRig/head"}],
   "solids":   ["Car", "Crate", "Hero"],
-  "may_touch": [["Car", "Hero"]]
+  "may_touch": [["Car", "Hero"]],
+  "feet": [], "joints": [], "soft": [],
+  "whole":    [{"object": "Hero"}],
+  "in_frame": [{"object": "Hero"}],
+  "facts": [], "plain_labels": ["Title"]
 }
 ```
 
-- **resting**: `height` is the height of the surface it stands on.
+- `support`, `feet`, `joints`, `soft`, `whole`, `in_frame`: [contacts.md](contacts.md). `facts` and
+  `plain_labels`: [facts.md](facts.md).
+- **tolerance**: these values suit a scene a few metres wide; scale them with it. Never raise one to make
+  a rule pass.
+
 - **vehicles**: `forward` is the object's own axis. The object's Z is its up.
 - **wheels**: `axle` is the wheel's own axis. A coarse wheel mesh needs a tolerance that covers its
   flat faces.
@@ -41,9 +49,10 @@ another engine, write the same shape from the scene:
 {"frames": {"1": {
   "pose":  {"<object or rig/bone>": [16 numbers, row by row, world matrix]},
   "keys":  {"<object>#<key>": 0.4},
-  "mesh":  {"<object>": {"low": <lowest z>, "centre": [x, y, z]}},
+  "mesh":  {"<object>": {"low": <lowest z>, "centre": [x, y, z], "box": [[lowest x, y, z], [highest x, y, z]]}},
+  "show":  {"<object>": <1 visible .. 0 hidden>},
   "pairs": [{"a": "Car", "b": "Crate", "crossings": 0, "inside": null}]
-}}}
+}}, "labels": {"<label object>": "<its text>"}}
 ```
 
 `crossings` counts crossing faces. `inside` is `null`, `"closed"`, or `"open"` when the outer mesh

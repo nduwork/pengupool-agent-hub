@@ -12,6 +12,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.dont_write_bytecode = True  # the installed helper folder is read-only
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check  # noqa: E402
 import physics  # noqa: E402
 
 MESHY = {"MESH", "CURVE", "SURFACE", "FONT", "META"}
@@ -24,7 +25,7 @@ def geometry(name, depsgraph):
         raise RuntimeError(f"read_scene: no object named {name!r}")
     verts, tris = [], []
     for obj in [root, *root.children_recursive]:
-        if obj.type not in MESHY or obj.hide_render:
+        if obj.type not in MESHY or obj.hide_render and not obj.get("fades"):
             continue
         if obj.get("outline"):  # a drawn line around its parent, not a solid
             if obj.parent is None or obj.data != obj.parent.data:
@@ -71,10 +72,7 @@ def main():
         os.remove(out_path)  # a failed read must not leave old samples to be judged
     with open(checks_path, encoding="utf-8") as f:
         checks = json.load(f)
-    solids = checks["solids"]
-    allowed = {frozenset(p) for p in checks["may_touch"]}
-    pairs = [(a, b) for i, a in enumerate(solids) for b in solids[i + 1:] if frozenset((a, b)) not in allowed]
-    names = {e["object"] for k in ("resting", "falling", "liquid") for e in checks[k]} | {n for p in pairs for n in p}
+    names, pairs = check.needed(checks)
     scene, frames = bpy.context.scene, {}
     for f in range(checks["frames"][0], checks["frames"][1] + 1):
         scene.frame_set(f)
@@ -83,11 +81,13 @@ def main():
         pose, keys = poses(depsgraph)
         frames[str(f)] = {
             "pose": pose, "keys": keys,
-            "mesh": {n: {"low": min(v[2] for v in vs), "centre": [sum(v[k] for v in vs) / len(vs) for k in range(3)]}
+            "show": {o.name: 0.0 if o.hide_render else o.color[3] for o in scene.objects},
+            "mesh": {n: {"low": min(v[2] for v in vs), "centre": [sum(v[k] for v in vs) / len(vs) for k in range(3)],
+                         "box": [[g(v[k] for v in vs) for k in range(3)] for g in (min, max)]}
                      for n, (vs, _) in shapes.items()},
             "pairs": [pair(a, b, shapes[a], shapes[b]) for a, b in pairs]}
     with open(out_path, "w", encoding="utf-8") as f:
-        json.dump({"frames": frames}, f)
+        json.dump({"frames": frames, "labels": {o.name: o["label"] for o in scene.objects if "label" in o}}, f)
     print(f"read_scene: {len(frames)} frame(s) -> {out_path}")
 
 

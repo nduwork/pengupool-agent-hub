@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
 """Judge the exact motion rules on sampled scene data. Plain Python: no 3D engine needed.
 
-Usage: physics.py checks.json samples.json [--muted samples-muted.json]
-       physics.py --selftest
-Exit 0: no rule broke. 1: a rule broke. 2: a declaration or sample is missing or wrong.
+Usage: physics.py --selftest      (check.py runs these rules on a scene)
 Formats: ../references/checks.md. read_scene.py writes the samples from Blender.
 """
-import argparse
 import copy
-import json
 import math
 import sys
 
-SECTIONS = ("resting", "wheels", "vehicles", "falling", "liquid", "talking", "attached", "solids", "may_touch")
+SECTIONS = ("support", "wheels", "vehicles", "falling", "liquid", "talking", "attached", "solids", "may_touch",
+            "feet", "joints", "soft", "whole", "in_frame", "facts", "plain_labels")
 AXES = {"X": 0, "Y": 1, "Z": 2}
 
 
@@ -125,6 +122,25 @@ def enclosed(a, b):
     return best
 
 
+# --- reading declarations and samples ---
+def reader(samples):
+    def look(f, kind, name):
+        try:
+            return samples["frames"][str(f)][kind][name]
+        except KeyError:
+            raise BadInput(f"samples: no {kind} {name!r} at frame {f}") from None
+    return look
+
+
+def span(entry, checks, least=1):
+    """The frames an entry covers: its own, or the whole shot."""
+    first, last = checks["frames"]
+    a, b = entry.get("frames", [first, last])
+    if a < first or b > last or b - a + 1 < least:
+        raise BadInput(f"checks: bad frames {a}-{b} in {entry}")
+    return range(a, b + 1)
+
+
 # --- the rules; numbers match SKILL.md ---
 def judge(checks, samples, muted=None):
     """Returns [(level, rule, what, frame, measured)], level FAIL or WARN."""
@@ -139,20 +155,10 @@ def judge(checks, samples, muted=None):
         raise BadInput("checks: tolerances must be above zero")
     radians, out = math.radians(degrees), []
 
-    def look(data, f, kind, name):
-        try:
-            return data["frames"][str(f)][kind][name]
-        except KeyError:
-            raise BadInput(f"samples: no {kind} {name!r} at frame {f}") from None
+    look = reader(samples)
 
     def pose(name, f):
-        return look(samples, f, "pose", name)
-
-    def span(entry, least=1):
-        a, b = entry.get("frames", [first, last])
-        if a < first or b > last or b - a + 1 < least:
-            raise BadInput(f"checks: bad frames {a}-{b} in {entry}")
-        return range(a, b + 1)
+        return look(f, "pose", name)
 
     def bad(rule, what, f, measured, level="FAIL"):
         out.append((level, rule, what, f, measured))
@@ -161,18 +167,12 @@ def judge(checks, samples, muted=None):
         if str(f) not in samples["frames"]:
             raise BadInput(f"samples: frame {f} is missing")
 
-    for e in checks["resting"]:
-        for f in span(e):
-            gap = look(samples, f, "mesh", e["object"])["low"] - e["height"]
-            if abs(gap) > metres:
-                bad("1 resting", e["object"], f, f"{gap:+.4f} m from its support")
-
     vehicles = {e["object"]: e for e in checks["vehicles"]}
     for e in checks["wheels"]:
         if e["vehicle"] not in vehicles or not e["radius"] > 0:
             raise BadInput(f"checks: wheel {e['wheel']!r} needs a declared vehicle and a radius above zero")
         ahead, slip = vehicles[e["vehicle"]]["forward"], 0.0
-        for f in list(span(e, 2))[1:]:
+        for f in list(span(e, checks, 2))[1:]:
             car0, car1 = pose(e["vehicle"], f - 1), pose(e["vehicle"], f)
             w0, w1 = pose(e["wheel"], f - 1), pose(e["wheel"], f)
 
@@ -196,7 +196,7 @@ def judge(checks, samples, muted=None):
 
     for e in checks["vehicles"]:
         anchor, was = None, None
-        for f in span(e):
+        for f in span(e, checks):
             m, back = pose(e["object"], f), any(a <= f <= b for a, b in e.get("reversing", []))
             if anchor is None or back != was:
                 # A step belongs to the mode of the frame it ends on.
@@ -213,12 +213,12 @@ def judge(checks, samples, muted=None):
             anchor = m
 
     for e in checks["falling"]:
-        frames = span(e, 2)
+        frames = span(e, checks, 2)
         for f in frames:
-            now = look(samples, f, "mesh", e["object"])
+            now = look(f, "mesh", e["object"])
             gap = now["low"] - e["lands_at"]
             if f > frames[0]:
-                drop = look(samples, f - 1, "mesh", e["object"])["centre"][2] - now["centre"][2]
+                drop = look(f - 1, "mesh", e["object"])["centre"][2] - now["centre"][2]
                 if drop <= 0:
                     bad("4 falling", e["object"], f, f"did not fall ({-drop:+.4f} m)")
             if f < frames[-1] and gap < -metres or f == frames[-1] and abs(gap) > metres:
@@ -226,8 +226,8 @@ def judge(checks, samples, muted=None):
 
     for e in checks["liquid"]:
         way = unit(e["direction"])
-        for f in list(span(e, 2))[1:]:
-            a, b = (look(samples, n, "mesh", e["object"])["centre"] for n in (f - 1, f))
+        for f in list(span(e, checks, 2))[1:]:
+            a, b = (look(n, "mesh", e["object"])["centre"] for n in (f - 1, f))
             if dot(sub(b, a), way) <= 0:
                 bad("5 liquid", e["object"], f, f"{dot(sub(b, a), way):+.4f} m along its direction")
 
@@ -250,7 +250,7 @@ def judge(checks, samples, muted=None):
                         bad("6 talking", name, f, f"moves {gap:.5f} with the voice")
 
     for e in checks["attached"]:
-        frames = span(e)
+        frames = span(e, checks)
         start = relative(pose(e["carrier"], frames[0]), pose(e["part"], frames[0]))
         for f in frames[1:]:
             now = relative(pose(e["carrier"], f), pose(e["part"], f))
@@ -303,7 +303,7 @@ def good_scene():
     """A car drives a curve at more than half a wheel turn per frame, a ball falls and lands, water
     pours, a character sways with a hat on, and nothing touches."""
     checks = {"frames": [1, 24], "tolerance": {"metres": 0.002, "degrees": 1.0},
-              "resting": [{"object": "Crate", "height": 0.0}],
+              **{k: [] for k in SECTIONS},
               "vehicles": [{"object": "Car", "forward": "+X", "reversing": [[19, 24]]}],
               "wheels": [{"wheel": "Wheel", "vehicle": "Car", "axle": "Y", "radius": 0.1}],
               "falling": [{"object": "Ball", "frames": [1, 11], "lands_at": 0.0}],
@@ -364,8 +364,6 @@ def selftest():
         fr["11"]["mesh"]["Ball"]["low"] += 0.05
 
     faults = [
-        ("1 resting", lambda fr: fr["7"]["mesh"]["Crate"].update(low=0.05)),
-        ("1 resting", lambda fr: fr["7"]["mesh"]["Crate"].update(low=-0.05)),
         ("2 wheels", slip), ("2 wheels", creep), ("3 facing", sideways),
         ("4 falling", hang), ("4 falling", short),
         ("5 liquid", lambda fr: fr["8"]["mesh"]["Water"]["centre"].__setitem__(2, 9.0)),
@@ -417,29 +415,9 @@ def selftest():
     gap = copy.deepcopy(samples)
     gap["frames"]["12"]["pairs"].pop()
     assert refused(checks, gap, muted)
-    assert refused({**checks, "resting": [{"object": "Ghost", "height": 0}]}, samples, muted)
+    assert refused({**checks, "liquid": [{"object": "Ghost", "direction": [0, 0, 1]}]}, samples, muted)
     print("selftest ok")
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("checks")
-    p.add_argument("samples")
-    p.add_argument("--muted")
-    a = p.parse_args()
-    try:
-        data = []
-        for path in (a.checks, a.samples, a.muted):
-            if path:
-                with open(path, encoding="utf-8") as f:
-                    data.append(json.load(f))
-        found = judge(*data)
-    except (BadInput, OSError, ValueError, KeyError, TypeError) as e:
-        print(f"BAD INPUT {type(e).__name__}: {e}", file=sys.stderr)
-        return 2
-    print("\n".join(report(found)) or "PASS: no exact rule broke")
-    return 1 if any(level == "FAIL" for level, *_ in found) else 0
-
-
 if __name__ == "__main__":
-    sys.exit(selftest() if sys.argv[1:] == ["--selftest"] else main())
+    selftest() if sys.argv[1:] == ["--selftest"] else sys.exit(__doc__)

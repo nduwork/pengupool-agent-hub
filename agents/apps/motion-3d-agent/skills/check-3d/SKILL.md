@@ -21,10 +21,11 @@ sample a second scene built without the voice; the two samples can run at the sa
 ```bash
 <blender> -b -Y <scene>.blend --python-exit-code 3 -P <skill folder>/scripts/read_scene.py -- <checks.json> <scratch>/samples.json
 <blender> -b -Y <scene-muted>.blend --python-exit-code 3 -P <skill folder>/scripts/read_scene.py -- <checks.json> <scratch>/muted.json
-python3 <skill folder>/scripts/physics.py <checks.json> <scratch>/samples.json --muted <scratch>/muted.json
+python3 <skill folder>/scripts/check.py <checks.json> <scratch>/samples.json --muted <scratch>/muted.json
 ```
 
-1. **Resting.** The lowest point of a resting object is at the height of its support.
+1. **Support.** On every frame, something holds each declared object up, or the declaration says why
+   nothing does.
 2. **Wheels.** Wheel rotation times radius equals distance travelled, summed over the shot.
 3. **Facing.** A vehicle moves along its forward axis, or backwards where reversing is declared.
 4. **Falling.** A falling object keeps falling on every frame until contact, and lands at the
@@ -36,13 +37,31 @@ python3 <skill folder>/scripts/physics.py <checks.json> <scratch>/samples.json -
 9. **Inside.** No solid is wholly inside another: rule 8 cannot see that. When the outer mesh has
    holes this is an estimate and only warns.
 
+Rules 11 to 14 cover feet, joints, soft bodies and sudden jumps (a warning only). Their format, and
+that of rule 1, is in [references/contacts.md](references/contacts.md). Rule 15 covers facts: count,
+order, size, direction, rate and sequence match the sourced list in
+[references/facts.md](references/facts.md). What to do about each fault is in
+[references/faults.md](references/faults.md).
+
 Exit 0: no rule broke. Exit 1: a rule broke. Exit 2: a declaration or sample is missing. Exit 2 is
 not a pass: fix the declaration in `plan-3d` or the object name in `build-3d`.
 
 Rule 6 compares transforms, bones and shape keys. It cannot see a modifier or material that follows
-the voice; look for those by eye.
+the voice; look for those by eye. For a scene written by hand, without `scene.py`, preflight did not run:
+check loose parts, framing, tilt and labels by eye, with the "Shape" and "Picture" tables of
+`references/faults.md`.
 
-## 2. Fresh reviewer: only warns
+## 2. Frames
+
+Check every rendered range before anyone looks at it. Name holds with `--still`.
+
+```bash
+python3 <skill folder>/scripts/frames.py <scratch>/frames --start <first> --end <last> --size <width>x<height>
+```
+
+Missing, broken and blank frames fail. Frozen, flashing, burnt out or magenta frames warn.
+
+## 3. Fresh reviewer: only warns
 
 When no exact rule broke, render the shot's frames with the frame-range command in `stack.md` (a small
 frame size is enough) and make strips: every sixth frame, 24 to a sheet.
@@ -53,14 +72,16 @@ ffmpeg -start_number <first> -i <scratch>/frames/%05d.png \
 ```
 
 Give them to a reviewer who did not build the scene: a sub-agent if your agent can, otherwise ask
-your parent for a member. The reviewer gets the strips, `shots.md` and this list, not the builder's
-notes, and names the frame for each finding:
+your parent for a member. The reviewer gets the strips, `shots.md`, the facts with their sources,
+`references/faults.md` and this list, not the builder's notes, and names the frame for each finding:
 
-10. An object looks unsupported, or its weight, speed or bounce looks wrong.
-11. The sway looks fast or large, or the face looks detached from the head.
-12. A hand pose could read as rude from the camera, at full size or as a thumbnail. Replace it with
-    a non-hand symbol instead of arguing the case.
-13. A pose, joint or face reads as broken, or a side looks flat or unfinished.
+- **A.** An object looks unsupported, or its weight, speed or bounce looks wrong.
+- **B.** The sway looks fast or large, or the face looks detached from the head.
+- **C.** A hand pose could read as rude from the camera, at full size or as a thumbnail. Replace it
+  with a non-hand symbol instead of arguing the case.
+- **D.** A pose, joint or face reads as broken, or a side looks flat or unfinished.
+- **E.** The picture could teach something false, a thing is the wrong size, or a label is hard to read
+  or points at the wrong thing.
 
 Fix what you agree with. After two rounds without progress, stop and report what is still weak.
 
@@ -73,4 +94,4 @@ Fix what you agree with. After two rounds without progress, stop and report what
 - **PASS**: nothing fired.
 
 After PASS or WARN: stills go to the approver the plan names; approved stills go to `export-3d`;
-the exported video comes back here once for section 2, then is delivered.
+the exported video comes back here once for section 3, then is delivered.

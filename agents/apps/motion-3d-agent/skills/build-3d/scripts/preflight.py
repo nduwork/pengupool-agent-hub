@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Check a scene before anything is built in Blender: build faults, then every rule of check-3d, in seconds.
+
+Usage: <blender> -b --factory-startup --python-exit-code 3 -P preflight.py -- scene.py checks.json
+       <blender> -b --factory-startup --python-exit-code 3 -P preflight.py -- --selftest
+It runs scene.py, so it runs where scene code may run: references/stack.md. It does not use the engine.
+scene.py defines build(mute) -> Stage. Exit 0: nothing broke. 1: a rule broke. 2: bad input.
+Solids whose boxes overlap are listed, not judged: only read_scene.py can measure those pairs.
+"""
+import argparse
+import importlib.util
+import json
+import os
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "check-3d", "scripts")]
+import audit  # noqa: E402
+import check  # noqa: E402
+from physics import SECTIONS, BadInput, report  # noqa: E402
+
+
+def load(path, mute=False):
+    spec = importlib.util.spec_from_file_location("scene", path)
+    m = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(path)))
+    spec.loader.exec_module(m)
+    return m.build(mute)
+
+
+def sample(st, checks):
+    """The Stage in the format of read_scene.py, and the pairs whose boxes overlap."""
+    names, pairs = check.needed(checks)
+    for n in names:
+        if n not in st.nodes:
+            raise BadInput(f"checks: {n!r} is not in the scene")
+    frames, close = {}, {}
+    for i, f in enumerate(st.frames):
+        mesh = {}
+        for n in names:
+            v = st.family_verts(n, i)
+            lo, hi = v.min(axis=0), v.max(axis=0)
+            mesh[n] = {"low": float(lo[2]), "centre": v.mean(axis=0).tolist(), "box": [lo.tolist(), hi.tolist()]}
+        for a, b in pairs:
+            if all(mesh[a]["box"][1][k] > mesh[b]["box"][0][k] and mesh[b]["box"][1][k] > mesh[a]["box"][0][k] for k in range(3)):
+                close.setdefault((a, b), int(f))
+        frames[str(f)] = {
+            "pose": {n: st.world(n, i).ravel().tolist() for n in st.nodes},
+            "keys": {f"{n.name}#{k}": float(st.value(n.name, "#" + k, i)) for n in st.nodes.values() for k in n.keys},
+            "show": {n: 1 - float(st.value(n, "fade", i)) for n in st.nodes}, "mesh": mesh,
+            "pairs": [{"a": a, "b": b, "crossings": 0, "inside": None} for a, b in pairs]}
+    words = {n: st.nodes[n + ".text"].text for n, p in st.nodes.items() if p.role == "label" and n + ".text" in st.nodes}
+    return {"frames": frames, "labels": words}, close
+
+
+def run(path, checks):
+    st = load(path)
+    if list(checks["frames"]) != [st.first, st.last]:
+        raise BadInput(f"checks: frames {checks['frames']}, but the scene has {[st.first, st.last]}")
+    samples, close = sample(st, checks)
+    muted = sample(load(path, True), checks)[0] if checks["talking"] else None
+    return audit.judge(st, checks) + check.judge(checks, samples, muted), close
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    if argv == ["--selftest"]:
+        return selftest()
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("scene")
+    ap.add_argument("checks")
+    a = ap.parse_args(argv)
+    try:
+        with open(a.checks, encoding="utf-8") as f:
+            checks = json.load(f)
+        found, close = run(a.scene, checks)
+    except (BadInput, KeyError, OSError, ValueError) as e:
+        print(f"BAD INPUT: {e!r}")
+        return 2
+    for (x, y), f in close.items():
+        print(f"MEASURE 8 passing through: {x} and {y} come close at frame {f}: read_scene.py must decide")
+    print("\n".join(report(found)) or "PASS: no exact rule broke")
+    return 1 if any(x[0] == "FAIL" for x in found) else 0
+
+
+# --- selftest: a small scene, then one planted build fault at a time ---
+EMPTY = {"tolerance": {"metres": 0.002, "degrees": 1.0}, **{k: [] for k in SECTIONS}}
+
+
+def moving_scene():
+    """One of everything in the motion library, and the declarations it must satisfy."""
+    import motion as M
+    import shapes as S
+    from stage import Stage
+    st = Stage(1, 150)
+    f = st.frames
+    st.paint("P", "#E8483F")
+    st.add("Walker")
+    g = M.gait(f, 24, 1.6, 0.8, 0.6, M.WALK, f0=5)
+    st.move("Walker", x=g["body"])
+    st.add("Torso", S.ball(0.2), "P", "Walker", (0, 0, 0.7))
+    for side, y in (("L", 0.1), ("R", -0.1)):
+        x, up = g["feet"][side]
+        st.add(f"Foot.{side}", S.block((0.2, 0.1, 0.06)), "P", None, (0, y, 0.03))
+        st.move(f"Foot.{side}", x=x, z=0.03 + up)
+    st.add("Shin", S.limb(0.3, 0.06, 0.05), "P", "Torso", (0, 0, -0.1))
+    st.move("Shin", ry=0.9 * g["going"])
+    path, yaw, _ = M.along([(0, 3), (2, 3.3), (4, 3)], M.drive(f, 10, 120, 3.0))
+    st.add("Car", at=(0, 0, 0.2))
+    st.move("Car", x=path[:, 0], y=path[:, 1], rz=yaw)
+    st.add("Wheel", S.lathe([(0, -.05), (.2, -.05), (.2, .05), (0, .05)], 24, "Y"), "P", "Car", (0.5, -0.3, 0))
+    st.move("Wheel", ry=M.roll(st.path("Wheel"), yaw, 0.2))
+    z, hit = M.fall(f, 24, 10, 1.5)
+    st.add("Ball", at=(-2, 0, 0))
+    size = M.squash(f, hit)
+    st.add("Ball.skin", S.mesh(S.ball(0.2).v + (0, 0, 0.2), S.ball(0.2).f), "P", "Ball")
+    st.move("Ball", z=z, sz=np.where(f >= hit, size, 1), sx=np.where(f >= hit, M.keep_volume(size), 1), sy=np.where(f >= hit, M.keep_volume(size), 1))
+    st.add("Arm", at=(3, 0, 1))
+    st.add("Hand", S.ball(0.08), "P", "Arm", (0, 0, -0.5))
+    st.move("Arm", ry=M.act(f, 60, 90, 0, -1.2), rz=M.track(f, (95, 0), (115, 0.8)))
+    st.add("Apple", S.ball(0.06), "P", None, tuple(st.world("Hand", 0)[:3, 3]))
+    st.carry("Apple", "Hand", 55, 118)
+    checks = {"frames": [1, 150], **EMPTY, "vehicles": [{"object": "Car", "forward": "+X"}],
+              "wheels": [{"wheel": "Wheel", "vehicle": "Car", "axle": "Y", "radius": 0.2}],
+              "falling": [{"object": "Ball", "frames": [10, hit], "lands_at": 0.0}],
+              "attached": [{"part": "Apple", "carrier": "Hand", "frames": [55, 118]}],
+              "support": [{"object": "Ball", "on": "thrown", "frames": [10, hit - 1]}, {"object": "Ball", "on": "hangs", "frames": [1, 9]},
+                          {"object": "Ball", "on": 0.0, "frames": [hit, 150]}],
+              "feet": [{"feet": ["Foot.L", "Foot.R"], "gait": "walk"}], "soft": [{"object": "Ball"}],
+              "joints": [{"joint": "Shin", "on": "Torso", "axis": "Y", "degrees": [0, 140]}]}
+    return st, checks
+
+
+def moving():
+    st, checks = moving_scene()
+    found = check.judge(checks, sample(st, checks)[0])
+    assert not found, report(found)
+    print("ok  the motion library passes: walk, joint, car on a curve, fall, squash, carry")
+
+
+def selftest():
+    moving()
+    import shapes as S
+    from explain import label
+    from stage import Stage, rotation
+
+    def scene(plant=""):
+        st = Stage(1, 72)
+        for n, c in (("Red", "#E8483F"), ("Cream", "#FFF1D0")):
+            st.paint(n, c)
+        st.ground("Cream")
+        body = S.ball(0.4)
+        if plant == "hole":
+            body = S.mesh(body.v, body.f[5:])
+        if plant == "inside out":
+            body = S.mesh(body.v, [q[::-1] for q in body.f])
+        st.add("Hero", body, "Red", at=(0, 0, 0.4))
+        for s, side in ((1, "L"), (-1, "R")):
+            y = s * (0.42 if plant != "lopsided" or s > 0 else 0.36)
+            st.add(f"Hero.arm.{side}", S.ball(0.1), "Cream", "Hero", at=(0, y, 0))
+        st.add("Hero.hat", S.block((0.3, 0.3, 0.1)), "Cream", "Hero", at=(0, 0, 0.7 if plant == "loose" else 0.4))
+        if plant == "flicker":
+            for n in "AB":
+                st.add(n, S.block((0.3, 0.3, 0.2), 0.02), "Cream", at=(1 + 0.1 * (n == "B"), 0, 0.1), role="set")
+        st.camera((4 if plant != "close" else 1.2, 0, 0.5), (0, 0, 0.45))
+        label(st, "Name", "The hero" if plant != "wordy" else "a b c d e f g h i j k l", (0.2, 0.8), "Hero",
+              (0.4 if plant != "behind" else -0.4, 0, 0), height=0.06 if plant != "tiny" else 0.03,
+              ink="#1D2233" if plant != "pale" else "#D8D8D8")
+        if plant == "edge":
+            st.nodes["Name"].rest["x"] -= 0.08
+        late = st.frames > 36
+        if plant == "comes loose":
+            st.move("Hero.hat", z=0.4 + 0.4 * late)
+        if plant == "nobody holds it":
+            st.add("Rock", S.ball(0.1), "Red", at=(0, 1, 1))
+        if plant == "leaning":
+            at, m = st.path("Camera"), st.world("Camera", 0)[:3, :3]
+            st.place("Camera", at, [m @ rotation(0, 0, 0.1 * k) for k in late])
+        if plant == "turned away":
+            st.floor["wall"] = "Cream"
+        if plant == "over a plain block":
+            st.add("Box", S.block((0.1, 3, 3), 0.01, 1), "Red", at=(-1, 0, 1.5), role="sign")
+        if plant == "wrong part":
+            label(st, "Fact", "The hat", (0.8, 0.8), "Hero.arm.L", (0.1, 0, 0))
+        if plant == "wrong number":
+            label(st, "Fact", "3 arms", (0.8, 0.8), "Hero.arm.L", (0.1, 0, 0))
+        if plant == "crowded":
+            label(st, "Other", "Also here", (0.22, 0.82))
+        return st
+    checks = {"frames": [1, 72], **EMPTY, "whole": [{"object": "Hero"}], "in_frame": [{"object": "Hero"}], "plain_labels": ["Name", "Other"]}
+    checks["support"] = [{"object": "Hero", "on": 0.0}]
+    clean = audit.judge(scene(), checks) + check.judge(checks, sample(scene(), checks)[0])
+    assert not clean, report(clean)
+    cases = {"hole": "16 mesh", "inside out": "16 mesh", "loose": "17 one piece", "lopsided": "18 left and right",
+             "flicker": "19 flicker", "close": "20 framing", "edge": "21 labels", "tiny": "21 labels", "pale": "21 labels",
+             "wordy": "21 labels", "crowded": "21 labels", "behind": "21 labels", "comes loose": "17 one piece",
+             "nobody holds it": "10 undeclared", "leaning": "20 framing", "turned away": "20 framing",
+             "over a plain block": "21 labels", "wrong part": "21 labels", "wrong number": "21 labels"}
+    for plant, rule in cases.items():
+        about = {"wrong part": "Hero.hat", "wrong number": "Hero.arm.*"}.get(plant)
+        facts = [{"id": "x", "claim": "2 arms", "labels": ["Fact"], "check": {"kind": "count", "match": about}}] if about else []
+        hit = {r for _, r, *_ in audit.judge(scene(plant), {**checks, "facts": facts})}
+        assert rule in hit and (hit == {rule} or plant in ("hole", "inside out", "close", "leaning", "comes loose")), f"{plant}: wanted {rule}, got {hit}"
+        print(f"ok  {rule}: caught {plant!r}")
+    print(f"preflight selftest: clean scene passes, {len(cases)} planted build faults caught")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

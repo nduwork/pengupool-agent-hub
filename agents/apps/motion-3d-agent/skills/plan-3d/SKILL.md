@@ -18,6 +18,7 @@ triggers:
 | Story | The approved script or beats |
 | Output | Width, height, fps, length in seconds |
 | Look | Palette as hex, materials, reference pictures |
+| Facts | For a video that explains: each claim with its source, from `explain-3d` |
 | Voice | The finished voice file, or "none" |
 | Stack | The engine and its version, from the assignment or `build-3d`'s `references/stack.md` |
 | Approval | Who approves stills: the owner, or the team against written rules |
@@ -25,10 +26,13 @@ triggers:
 
 2. Name one stack, by the table in that file. If none fits or it is not installed, stop and say
    what is missing.
-3. Write `shots.md`: per shot, the frame range, one main action, the camera and the transition.
+3. When the video explains something, follow steps 1 to 4 of `explain-3d` now, then return here.
+4. Write `shots.md`: per shot, the frame range, one main action, the camera and the transition.
    With a voice, time the shots to the finished voice file.
-4. Write one `checks.json` per shot, in the format of `check-3d`'s `references/checks.md`: what
-   rests, rolls, falls, pours, talks, is attached, is solid and may touch, and the tolerances.
+5. Write one `checks.json` per shot, in the format of `check-3d`'s `references/checks.md`: what holds
+   each thing up, what rolls, falls, pours, talks, is attached, is solid and may touch, and the
+   tolerances. Add feet, joints, whole subjects and framing from its `references/contacts.md`, and every
+   fact the picture claims from its `references/facts.md`.
 
 ## Verdict
 

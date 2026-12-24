@@ -1,0 +1,295 @@
+"""Look for build faults in a Stage: broken meshes, loose parts, framing, labels. No 3D engine.
+
+judge(stage, checks) -> [(level, rule, what, frame, measured)], as in physics.py. Run by preflight.py.
+Exact rules may FAIL; estimates only WARN. The rules are listed in check-3d's references/faults.md.
+"""
+import fnmatch
+import json
+import re
+from collections import Counter
+
+import numpy as np
+
+from physics import span
+from shapes import Mesh
+from stage import tris
+
+
+def corners(m: Mesh):
+    t = np.array(tris(m))
+    return m.v[t[:, 0]], m.v[t[:, 1]], m.v[t[:, 2]]
+
+
+def winding(points, a, b, c):
+    """How many times the surface wraps each point: about 1 inside a closed solid, 0 outside."""
+    out = np.zeros(len(points))
+    for i, p in enumerate(points):
+        x, y, z = a - p, b - p, c - p
+        lx, ly, lz = (np.linalg.norm(q, axis=1) for q in (x, y, z))
+        det = (x * np.cross(y, z)).sum(axis=1)
+        den = lx * ly * lz + (x * y).sum(axis=1) * lz + (y * z).sum(axis=1) * lx + (z * x).sum(axis=1) * ly
+        out[i] = np.arctan2(det, den).sum() / (2 * np.arccos(-1.0))
+    return out
+
+
+def first_hit(eye, target, tri):
+    """Nearest hit along eye -> target as a share of the way, or None."""
+    a, b, c = tri
+    d = target - eye
+    e1, e2 = b - a, c - a
+    p = np.cross(d, e2)
+    det = (e1 * p).sum(axis=1)
+    ok = np.abs(det) > 1e-14
+    inv = 1 / np.where(ok, det, 1)
+    s = eye - a
+    u = (s * p).sum(axis=1) * inv
+    q = np.cross(s, e1)
+    v, t = (q * d).sum(axis=1) * inv, (e2 * q).sum(axis=1) * inv
+    hit = t[ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-6)]
+    return hit.min() if len(hit) else None
+
+
+def project(st, pts, i):
+    """Points -> (across, up) as 0..1 of the frame, and the distance in front of the camera."""
+    m = np.linalg.inv(st.world("Camera", i))
+    q = np.einsum("ij,nj->ni", m[:3, :3], pts) + m[:3, 3]
+    far = -q[:, 2]
+    k = st.lens / 36 / np.where(np.abs(far) < 1e-9, 1e-9, far)
+    return np.stack([0.5 + q[:, 0] * k, 0.5 + q[:, 1] * k * st.size[0] / st.size[1]], axis=1), far
+
+
+def ray(st, spot):
+    """The direction, in the camera's axes, through a spot (across, up) of the frame."""
+    k = 36 / st.lens
+    return np.array([(spot[0] - 0.5) * k, (spot[1] - 0.5) * k * st.size[1] / st.size[0], -1.0])
+
+
+def words(x):
+    """Every text inside a fact's check."""
+    return {x} if isinstance(x, str) else set().union(*map(words, x.values() if isinstance(x, dict) else x)) if isinstance(x, (dict, list)) else set()
+
+
+def contrast(a, b):
+    def lum(c):
+        v = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        v = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    x, y = sorted((lum(a), lum(b)))
+    return (y + 0.05) / (x + 0.05)
+
+
+def judge(st, checks):
+    out, n = [], len(st.frames)
+    some = sorted({0, n // 4, n // 2, 3 * n // 4, n - 1})
+    seen = lambda name, i: st.value(name, "fade", i) < 0.5  # noqa: E731
+
+    def bad(rule, what, i, measured, level="FAIL"):
+        out.append((level, rule, what, int(st.frames[i]), measured))
+    solid = [p for p in st.nodes.values() if p.mesh is not None and p.role not in ("label", "eye") and p.name != "Floor"]
+
+    # 16 mesh: closed, facing out, no crushed faces
+    for p in solid:
+        a, b, c = corners(p.mesh)
+        area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
+        if not p.patch:
+            edges = Counter((min(e), max(e)) for q in p.mesh.f for e in zip(q, q[1:] + q[:1]))
+            loose, crowd = (sum(1 for k in edges.values() if w(k)) for w in (lambda k: k == 1, lambda k: k > 2))
+            if loose or crowd:
+                bad("16 mesh", p.name, 0, f"{loose} open and {crowd} crowded edges: a hole or a fold")
+            elif (a * np.cross(b, c)).sum() <= 0:
+                bad("16 mesh", p.name, 0, "inside out: its faces point inwards")
+            if (area < 1e-12).any():
+                bad("16 mesh", p.name, 0, f"{int((area < 1e-12).sum())} crushed faces", "WARN")
+        if any(st.value(p.name, ch, i) <= 0 for ch in ("sx", "sy", "sz") for i in some):
+            bad("16 mesh", p.name, 0, "a scale of zero or less turns it inside out")
+
+    # 10 undeclared: whatever stands free in the scene is named by some rule that says what holds it up
+    held = {e["object"] for k in ("support", "falling", "vehicles", "liquid") for e in checks[k]}
+    held |= {e["part"] for e in checks["attached"]} | {x for e in checks["feet"] for x in e["feet"]}
+    for p in st.nodes.values():
+        fam = set(st.family(p.name)) if p.parent is None else set()
+        if not fam & held and any(q.name in fam and q.role == "" for q in solid):
+            bad("10 undeclared", p.name, 0, "no rule says what holds it up: add it to support", "WARN")
+
+    # 17 one piece: declared subjects have no part hanging loose, at up to nine moments of their frames
+    def loose_parts(name, i):
+        fam = [st.nodes[k] for k in st.family(name) if st.nodes[k] in solid and not st.nodes[k].patch and seen(k, i)]
+        world = {p.name: st.verts(p.name, i) for p in fam}
+
+        def apart(a, b):
+            return max((world[a].min(axis=0) - world[b].max(axis=0)).max(), (world[b].min(axis=0) - world[a].max(axis=0)).max()) > 0.002
+        left, reach = {p.name for p in fam}, []
+        if left:
+            reach = [max(left, key=lambda k: np.ptp(world[k], axis=0).prod())]
+            left -= set(reach)
+        for k in reach:
+            for o in sorted(left):
+                if not apart(o, k) and (touch(st, world, k, o) or touch(st, world, o, k)):
+                    reach.append(o)
+            left -= set(reach)
+        return {o: "FAIL" if all(apart(o, k) for k in reach) else "WARN" for o in left}
+    for e in checks["whole"]:
+        name, frames, was = e["object"], span(e, checks), None
+        for f in sorted({frames[round(k * (len(frames) - 1) / 8)] for k in range(9)}):
+            i = f - st.first
+            root = np.linalg.inv(st.world(name, i))
+            now = np.array([[*(root @ st.world(k, i)).ravel(), st.value(k, "fade", i)] for k in st.family(name)])
+            if was is None or np.abs(now - was).max() > 1e-6:  # nothing moved within it: same answer as before
+                found, was = loose_parts(name, i), now
+            for o, level in sorted(found.items()):
+                bad("17 one piece", f"{o} of {name}", i, "does not touch the rest", level)
+
+    # 18 left and right: pairs named .L and .R mirror each other
+    for p in solid:
+        if p.name.endswith(".L") and p.name[:-1] + "R" in st.nodes:
+            q = st.nodes[p.name[:-1] + "R"]
+            a, b = (np.concatenate([x.mesh.v.min(axis=0), x.mesh.v.max(axis=0)]) for x in (p, q))
+            at, bt = (np.array([x.rest[c] for c in "xyz"]) for x in (p, q))
+            fits = [np.abs(at * f - bt).max() < 1e-3 and np.abs(np.sort(a.reshape(2, 3) * f, axis=0) - b.reshape(2, 3)).max() < 1e-3
+                    for f in ((-1, 1, 1), (1, -1, 1))]
+            if not any(fits):
+                bad("18 left and right", p.name[:-2], 0, "the two sides do not mirror", "WARN")
+
+    # 19 flicker: two parts share a flat plane
+    planes = {}
+    for p in solid:
+        a, b, c = corners(Mesh(st.verts(p.name, 0), p.mesh.f, p.mesh.m))
+        nrm = np.cross(b - a, c - a)
+        area = np.linalg.norm(nrm, axis=1)
+        big = area > 2e-4
+        nrm = nrm[big] / area[big][:, None]
+        for w, off, x, y, z in zip(nrm.round(3) + 0.0, (nrm * a[big]).sum(axis=1), a[big], b[big], c[big]):
+            planes.setdefault((*w, round(off, 4)), {}).setdefault(p.name, []).append((x, y, z))
+    clash = set()
+    for who in planes.values():
+        for a in who:
+            for b in who:
+                if a < b and (a, b) not in clash:
+                    if covers(who[a], who[b]) or covers(who[b], who[a]):
+                        clash.add((a, b))
+    for a, b in sorted(clash):
+        bad("19 flicker", f"{a} and {b}", 0, "share a flat plane: set one 2 mm proud", "WARN")
+
+    # 20 framing: declared subjects stay in the picture, in front of the camera and large enough
+    if "Camera" not in st.nodes:
+        bad("20 framing", "Camera", 0, "the scene has no camera")
+        return out
+    for e in checks["in_frame"]:
+        edge = e.get("margin", 0.02)
+        for f in span(e, checks):
+            i = f - st.first
+            uv, far = project(st, st.family_verts(e["object"], i), i)
+            if far.min() < 0.1:
+                bad("20 framing", e["object"], i, "reaches the camera")
+                continue
+            lo, hi = uv.min(axis=0), uv.max(axis=0)
+            if lo.min() < edge or hi.max() > 1 - edge:
+                bad("20 framing", e["object"], i, f"spans {lo[0]:.2f}-{hi[0]:.2f} across, {lo[1]:.2f}-{hi[1]:.2f} up")
+            if (hi - lo).max() < e.get("least", 0.15):
+                bad("20 framing", e["object"], i, f"only {(hi - lo).max():.0%} of the frame", "WARN")
+    for i in range(n):
+        m = st.world("Camera", i)
+        roll = np.degrees(np.arcsin(np.clip(m[2, 0], -1, 1)))
+        if abs(roll) > 0.5:
+            bad("20 framing", "Camera", i, f"tilted sideways {abs(roll):.0f} degrees: the picture leans", "WARN")
+        turn = np.degrees(np.arctan2(*np.abs(m[:2, 2])))
+        if st.floor and st.floor["wall"] and turn > 25:
+            bad("20 framing", "Camera facing", i, f"looks {turn:.0f} degrees off the back wall: the horizon will slant", "WARN")
+    for p in solid:
+        for i in some:
+            if not p.patch and p.role != "backdrop" and seen(p.name, i):
+                v = st.verts(p.name, i)
+                eye = st.world("Camera", i)[:3, 3]
+                if (v.min(axis=0) < eye).all() and (eye < v.max(axis=0)).all():
+                    if winding([eye], *corners(Mesh(v, p.mesh.f, p.mesh.m)))[0] > 0.5:
+                        bad("20 framing", p.name, i, "the camera is inside it")
+
+    # 21 labels: inside the safe area, apart, readable, long enough, pointing at something visible
+    labels = [p for p in st.nodes.values() if p.role == "label" and p.name + ".text" in st.nodes]
+    boxes = {}
+    for p in labels:
+        text = st.nodes[p.name + ".text"]
+        on = [i for i in range(n) if seen(p.name, i)]
+        if not on:
+            bad("21 labels", p.name, 0, "never shown")
+            continue
+        uv, _ = project(st, st.verts(p.name, on[0]), on[0])
+        lo, hi = uv.min(axis=0), uv.max(axis=0)
+        boxes[p.name] = (lo, hi, set(on))
+        if lo.min() < 0.05 or hi.max() > 0.95:
+            bad("21 labels", p.name, on[0], "leaves the safe area, 5% from each edge")
+        k = 0.3 * 36 / st.lens * st.size[1] / st.size[0]
+        if text.fit[0] / k < 0.045:
+            bad("21 labels", p.name, on[0], f"letters are {text.fit[0] / k:.1%} of the frame height; use 4.5% or more", "WARN")
+        ratio = contrast(st.paints[p.paint[0]]["base"], st.paints[text.paint[0]]["base"])
+        if ratio < 4.5:
+            bad("21 labels", p.name, on[0], f"contrast {ratio:.1f}:1; use 4.5:1 or more")
+        need = max(1.0, 0.5 + 0.3 * len(text.text.split()))
+        if len(on) / st.fps < need:
+            bad("21 labels", p.name, on[0], f"shown {len(on) / st.fps:.1f} s; its words need {need:.1f} s", "WARN")
+        for i in {on[len(on) // 4], on[len(on) // 2], on[3 * len(on) // 4]}:
+            for o in solid:
+                if o.role != "set" and seen(o.name, i):
+                    v = st.verts(o.name, i)
+                    q, far = project(st, v, i)
+                    if far.min() > 0 and ((q.max(axis=0) < lo) | (q.min(axis=0) > hi)).any():
+                        continue
+                    eye, tri = st.world("Camera", i), corners(Mesh(v, o.mesh.f, o.mesh.m))
+                    # look through a grid of spots on the plate: a plain block may have no corner behind it
+                    if any(first_hit(eye[:3, 3], eye[:3, 3] + 1e4 * eye[:3, :3] @ ray(st, lo + (hi - lo) * (x, y)), tri) is not None
+                           for x in np.linspace(0.05, 0.95, 9) for y in (0.1, 0.5, 0.9)):
+                        bad("21 labels", p.name, i, f"covers part of {o.name}", "WARN")
+        if hasattr(p, "points_at"):
+            part, point = p.points_at
+            for i in {on[0], on[len(on) // 2], on[-1]}:
+                m = st.world(part, i)
+                tip = m[:3, :3] @ point + m[:3, 3]
+                t2, _ = project(st, tip[None], i)
+                if not (0 <= t2).all() or not (t2 <= 1).all():
+                    bad("21 labels", p.name, i, f"points at {part} outside the picture")
+                elif (lo < t2[0]).all() and (t2[0] < hi).all():
+                    bad("21 labels", p.name, i, f"covers the spot on {part} it points at", "WARN")
+                eye = st.world("Camera", i)[:3, 3]
+                for o in solid:
+                    if (o.name != part or any(point)) and seen(o.name, i) and not any(st.paints[k]["shell"] for k in o.paint):
+                        t = first_hit(eye, tip, corners(Mesh(st.verts(o.name, i), o.mesh.f, o.mesh.m)))
+                        if t is not None and t < 0.995 - 0.01 / np.linalg.norm(tip - eye):
+                            bad("21 labels", p.name, i, f"points at {part}, but {o.name} hides that spot", "WARN")
+                            break
+        for e in checks["facts"]:  # does the label say, and point at, what its fact is about?
+            if p.name not in e.get("labels", []):
+                continue
+            about = words({k: v for k, v in e["check"].items() if k != "kind"}) if isinstance(e["check"], dict) else set()
+            if about and hasattr(p, "points_at"):
+                kin = [k for k in st.nodes if p.points_at[0] in st.family(k)] + st.family(p.points_at[0])
+                if not any(fnmatch.fnmatchcase(k, w) for k in kin for w in about):
+                    bad("21 labels", p.name, on[0], f"points at {p.points_at[0]}, which its fact {e['id']!r} does not check", "WARN")
+            told = re.findall(r"\d+", re.sub(r"^\d+[.)] ", "", text.text).replace(",", ""))  # not the number of a step
+            known = re.findall(r"\d+", json.dumps([e["claim"], e.get("note"), e["check"]]).replace(",", ""))
+            if set(told) - set(known):
+                bad("21 labels", p.name, on[0], f"says {' '.join(sorted(set(told) - set(known)))}, a number its fact {e['id']!r} does not hold", "WARN")
+    names = sorted(boxes)
+    for k, a in enumerate(names):
+        for b in names[k + 1:]:
+            (la, ha, oa), (lb, hb, ob) = boxes[a], boxes[b]
+            if oa & ob and (np.minimum(ha, hb) + 0.01 > np.maximum(la, lb)).all():
+                bad("21 labels", f"{a} and {b}", min(oa & ob), "overlap or touch")
+    return out
+
+
+def covers(a, b):
+    """Is the middle of a triangle of a inside a triangle of b? Both lie on one plane."""
+    mid = np.array(a).mean(axis=1)
+    p, q, r = (np.array(b)[:, k] for k in range(3))
+    n = np.cross(q - p, r - p)
+    side = [np.einsum("mtk,tk->mt", np.cross(y - x, mid[:, None] - x), n) for x, y in ((p, q), (q, r), (r, p))]
+    return bool(((side[0] > 0) & (side[1] > 0) & (side[2] > 0)).any())
+
+
+def touch(st, world, a, b):
+    """Does part a reach into b, or come within 2 mm of its corners?"""
+    v = world[a][::max(1, len(world[a]) // 300)]
+    m = st.nodes[b].mesh
+    if (np.abs(winding(v, *corners(Mesh(world[b], m.f, m.m)))) > 0.5).any():
+        return True
+    return min(np.linalg.norm(world[b] - p, axis=1).min() for p in v) < 0.002

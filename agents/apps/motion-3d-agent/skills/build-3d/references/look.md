@@ -1,7 +1,9 @@
 # Look
 
-`scripts/looks.py` sets the renderer, materials, light, backdrop and camera for any subject. Put the
-scripts folder on `sys.path` in `build_scene.py` and use it instead of setting these by hand.
+`scripts/looks.py` sets the renderer, materials, light, backdrop and camera for any subject. With a
+`scene.py`, `to_blender.py` calls it for you: choose the preset with `Stage(look="round")`, and only the
+rules below matter. In a hand-written `build_scene.py`, put the scripts folder on `sys.path` and call it
+as shown.
 
 | Preset | Use |
 | --- | --- |
@@ -24,13 +26,13 @@ eye = Eye(look, "EyeL", head, at=(-.16, -.42, 1.0), size=(.10, .05, .13), lid=sk
 eye.pose(frame, look=(0.5, 0.1), blink=0.0)
 ```
 
-1. Create `Look` before any material.
+1. By hand: create `Look` before any material.
 2. Focus on the main subject. A blurred subject is a defect; a second subject must stand at about the
    same distance or `blur` must go down.
 3. Give the set real depth: something near, the subject, and something far.
 4. Turn shadows off (`visible_shadow`) for clouds and anything else meant to be far away. Their
    shadows land on the backdrop.
-5. One slow camera move per shot, with `glide`. No cut to hide a fault.
+5. One slow camera move per shot, with `glide`, or `st.camera` and `X.zoom` in a `scene.py`. No cut to hide a fault.
 6. `Eye` has a real lid. Never squash an eye to blink it. Match `turn` and `tilt` to the head, or the
    eye bulges in the side view.
 7. Keep brows short and level, with the inner end a little higher. Slanted brows and a side glance
@@ -38,3 +40,9 @@ eye.pose(frame, look=(0.5, 0.1), blink=0.0)
 8. Check a still with every eye open, half shut and shut, and one at each end of the camera move.
 9. Show an encyclopedia object's true order and proportions. When a part is enlarged to be visible,
    say so in the report and the video's description.
+10. Labels hang just in front of the lens, so lens blur would soften them: leave `focus` out in a shot
+    with labels, and get depth from size, overlap and paler far things instead.
+11. Keep the camera within 25 degrees of the back wall, or the horizon slants. To see a subject from the
+    side, turn the subject.
+12. Give inner parts and cut faces strong, plain colours and the surroundings quiet ones, so the eye
+    goes to what is explained.

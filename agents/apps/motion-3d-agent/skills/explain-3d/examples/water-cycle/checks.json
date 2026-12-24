@@ -1,0 +1,28 @@
+{
+  "frames": [1, 432],
+  "tolerance": {"metres": 0.003, "degrees": 1.0},
+  "support": [{"object": "Model", "on": 0.0}, {"object": "Cloud", "on": "floats"}, {"object": "SunBall", "on": "space"}],
+  "wheels": [],
+  "vehicles": [],
+  "falling": [],
+  "liquid": [],
+  "talking": [],
+  "attached": [],
+  "solids": [],
+  "may_touch": [],
+  "feet": [],
+  "joints": [],
+  "soft": [],
+  "whole": [],
+  "in_frame": [{"object": "Model"}],
+  "plain_labels": [],
+  "facts": [
+    {"id": "rises", "claim": "Vapour rises from the sea", "source": {"title": "Water cycle", "url": "https://en.wikipedia.org/wiki/Water_cycle"}, "shown": "true", "check": {"kind": "moves", "object": "Vapour1.1", "way": [0, 0, 1], "frames": [20, 70]}, "labels": ["Step1"]},
+    {"id": "clouds form", "claim": "The cloud forms after vapour has risen", "source": {"title": "Water cycle", "url": "https://en.wikipedia.org/wiki/Water_cycle"}, "shown": "true", "check": {"kind": "sequence", "names": ["Vapour1.1", "Cloud"]}, "labels": ["Step2"]},
+    {"id": "falls", "claim": "Rain falls", "source": {"title": "Water cycle", "url": "https://en.wikipedia.org/wiki/Water_cycle"}, "shown": "true", "check": {"kind": "moves", "object": "Rain1.1", "way": [0, 0, -1], "frames": [240, 252]}, "labels": ["Step3"]},
+    {"id": "order", "claim": "Rain comes after the cloud, run-off after the rain", "source": {"title": "Water cycle", "url": "https://en.wikipedia.org/wiki/Water_cycle"}, "shown": "true", "check": {"kind": "sequence", "names": ["Cloud", "Rain1.1", "Run.1"]}},
+    {"id": "runs back", "claim": "Run-off flows down to the sea", "source": {"title": "Water cycle", "url": "https://en.wikipedia.org/wiki/Water_cycle"}, "shown": "true", "check": {"kind": "moves", "object": "Run.1", "towards": "Sea", "frames": [336, 380]}, "labels": ["Step4"]},
+    {"id": "loop", "claim": "The cycle has no end", "source": {"title": "Water cycle", "url": "https://en.wikipedia.org/wiki/Water_cycle"}, "shown": "true", "check": {"kind": "returns", "names": ["Camera", "Cloud"]}},
+    {"id": "model", "claim": "Heights, distances and drops", "source": {"title": "Water cycle", "url": "https://en.wikipedia.org/wiki/Water_cycle"}, "shown": "not to scale", "check": "eye", "note": "Mountain, cloud and drops are enlarged; vapour is invisible, so the pale beads are symbols; ground water, plants' vapour and snow melt are left out", "labels": ["Note"]}
+  ]
+}

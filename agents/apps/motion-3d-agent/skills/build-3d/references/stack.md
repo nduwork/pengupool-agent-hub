@@ -51,9 +51,11 @@ in this order: Blender applies them left to right. Give `-o` an absolute path. `
 stored inside the file from running.
 
 ```bash
-# build the scene; the second run leaves the voice out, for check-3d rule 6
-<blender> -b --factory-startup --python-exit-code 3 -P build_scene.py -- --out <scene>.blend
-<blender> -b --factory-startup --python-exit-code 3 -P build_scene.py -- --out <scene-muted>.blend --mute
+# preflight: judge scene.py against checks.json. Exit 0 pass, 1 a rule broke, 2 bad input, 3 scene.py failed
+<blender> -b --factory-startup --python-exit-code 3 -P <skill folder>/scripts/preflight.py -- <project>/scene.py <project>/checks.json
+# build the scene; the second run leaves the voice out, for check-3d rule 6, and is needed only if someone talks
+<blender> -b --factory-startup --python-exit-code 3 -P <skill folder>/scripts/to_blender.py -- <project>/scene.py --out <scratch>/<scene>.blend
+<blender> -b --factory-startup --python-exit-code 3 -P <skill folder>/scripts/to_blender.py -- <project>/scene.py --out <scratch>/<scene-muted>.blend --mute
 # four views of each subject, by the name of its root object, and one sheet: views.png
 <blender> -b -Y <scene>.blend --python-exit-code 3 -P <skill folder>/scripts/views.py -- <scratch>/views <Subject> <Subject>
 # still of one frame; a list such as 1,90,150 also works
@@ -65,13 +67,15 @@ stored inside the file from running.
 A subject is taken to face -Y before its root turns; for another side add `--front=+X`, or one per
 subject, such as `--front=-Y,+X`.
 
-`build_scene.py` is yours to write per video; it must accept `--out` and `--mute`.
+`scene.py` is yours to write per video, with [library.md](library.md). A scene the library cannot hold
+gets a `build_scene.py` instead: it takes the place of `to_blender.py -- <project>/scene.py`, must accept
+`--out` and `--mute`, and has no preflight.
 
 **Workers.** Start with 3 processes. Time the same block with 1, 2, 3, 4 and 6, and keep the fastest
-that leaves memory free. Several processes share one GPU, so more is not always faster. To compare two renders of a
-frame, compare the decoded pixels: the PNG files differ in their stored time.
-In the `round` look the pixels may also differ by rounding from run to run, too little to see: compare
-with a tolerance.
+that leaves memory free. Several processes share one GPU, so more is not always faster. To compare two
+renders of a frame, compare the decoded pixels: the PNG files differ in their stored time. In the
+`round` look the pixels may also differ by rounding from run to run, too little to see: compare with a
+tolerance.
 
 ## Mouth from loudness
 

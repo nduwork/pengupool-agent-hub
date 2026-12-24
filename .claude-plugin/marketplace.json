@@ -408,10 +408,11 @@
     },
     {
       "name": "motion-3d-agent",
-      "description": "Makes 3D cartoon animations from a brief or script: it fixes the shots and the 3D stack, builds the scene, rig and animation from code, reviews stills, checks physics, talking characters and gestures before anyone sees the work, renders long pieces with parallel workers, and exports one video under 50 MB. It is not the 2D motion renderer or the prompt-to-video generator. Put it on a team that needs an animated 3D cartoon.",
+      "description": "Makes 3D cartoon animations from a brief or script: it fixes the shots and the 3D stack, chooses how to show an idea (cutaway, exploded view, flow, scale) with every claim sourced, builds the scene, rig and animation from code, reviews stills, checks physics, facts, talking characters and gestures before anyone sees the work, renders long pieces with parallel workers, and exports one video under 50 MB. It is not the 2D motion renderer or the prompt-to-video generator. Put it on a team that needs an animated 3D cartoon.",
       "category": "apps",
       "keywords": [
         "plan-3d",
+        "explain-3d",
         "build-3d",
         "check-3d",
         "export-3d"
