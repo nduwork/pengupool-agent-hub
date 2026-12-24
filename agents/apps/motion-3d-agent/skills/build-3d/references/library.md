@@ -34,7 +34,8 @@ face -Y; vehicles and animals travel along their own +X. Angles are radians, in 
 - **Bodies that flow together**: `ellipsoid`, `capsule`, `box`, `cylinder`, joined by `union(..., k=)`
   where `k` is the width of the blend, mirrored by `both_sides`, carved by `cut`, meshed once by
   `skin(f, lo, hi, cell)`. One skin has no seams and cannot come apart.
-- **Simple solids**: `ball`, `limb` (hangs from its own pivot), `block`, `lathe`, `tube`, `prism`, `strip`, `join`.
+- **Simple solids**: `ball`, `limb` (hangs from its own pivot), `block`, `lathe`, `tube`, `prism` (a flat plate of any outline), `strip`, `join`.
+  `bend` rounds off the corners of a path for `tube`.
 - **Drawn on a body**: `patch(f, centre, out, {"": rest, "open": shape})` with `oval` and `dot`.
 - `cell` sets the detail: about 1/40 of the part. Use smaller cells for thin or visible edges.
 
@@ -74,7 +75,7 @@ What the templates of `explain-3d` call. How to fill them: [templates.md](templa
 
 ## `explain.py`: showing an idea
 
-`layers`, `explode`, `flow`, `arrow`, `appear`, `focus`, `to_scale`, `zoom`, `label`. Use them through the
+`layers`, `explode`, `flow`, `wire`, `wind`, `arrow`, `appear`, `focus`, `to_scale`, `zoom`, `label`. Use them through the
 `explain-3d` skill.
 
 ## Order of work

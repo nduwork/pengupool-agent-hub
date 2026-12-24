@@ -206,6 +206,9 @@ def facts(sheet, shot):
             def bad(what, n=n):
                 raise ValueError(f"facts.json, row {n}: {what}")
             sound(check, shot, bad)
+            late = [shot.stands[p] for p in check.get("names", []) + check.get("of", []) if p in shot.stands]
+            if late and not {"step", "frame", "frames"} & set(check):  # true once they all stand there, full-grown
+                check = {**check, "frames": [max(late), shot.last]}
         if isinstance(check, dict) and "step" in check:  # steps change length with the voice; frames follow them
             f0, f1 = shot.step(check["step"])
             check = {k: v for k, v in check.items() if k != "step"}

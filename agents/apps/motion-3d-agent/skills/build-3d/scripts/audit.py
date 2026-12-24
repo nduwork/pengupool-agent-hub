@@ -66,6 +66,10 @@ def raster(st, i, names, lo=(0, 0), hi=(1, 1), cols=96, rows=54):
             if (at.max(axis=0) < lo).any() or (at.min(axis=0) > hi).any():  # all of it is outside this piece
                 continue
         t = q[np.array(tris(st.nodes[name].mesh))]
+        if st.nodes[name].role == "" and not st.nodes[name].patch:  # a closed thing: its far side is never the nearest
+            t = t[(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) * t[:, 0]).sum(axis=1) < 0]
+            if not len(t):
+                continue
         done = []
         for _ in range(12):  # halve every triangle until it fits in one cell
             far = -t[..., 2]
@@ -297,7 +301,9 @@ def judge(st, checks):
                 bad("20 framing", "Camera facing", i, f"looks {turn:.0f} degrees off the back wall: the horizon slants; turn the subject instead", "WARN")
     main = {n: e["object"] for e in checks["in_frame"] for n in st.family(e["object"])}
     drawn = [p.name for p in solid + [p for p in st.nodes.values() if p.role == "eye"]]
-    for i in {0, n // 2} if any(p.role == "backdrop" for p in solid) else ():
+    calm = np.linalg.norm(np.diff(st.path("Camera"), axis=0, append=st.path("Camera")[-1:]), axis=1)
+    middle = min(range(n), key=lambda i: (calm[max(0, i - 6):i + 7].max() > 0.01, abs(i - n // 2)))  # not while the camera is on its way
+    for i in {0, middle} if any(p.role == "backdrop" for p in solid) else ():
         names = [k for k in drawn if seen(k, i)]
         own = raster(st, i, names)[1]
         for j in sorted(set(own.ravel()) - {-1}):
@@ -308,7 +314,7 @@ def judge(st, checks):
                 # hidden on one side by a subject, and ending in the open on the other: not a gap between two subjects
                 sides = [[main.get(names[own[a + x, b]]) if own[a + x, b] >= 0 else None for a, b in cells if own[a + x, b] != j] for x in (-1, 1)]
                 covered = [sum(q is not None for q in s) / len(s) for s in sides]
-                if max(covered) > 0.5 and min(covered) < 0.3 and len(max(parts, key=len)) < 500:  # a hill seen at large elsewhere is no riddle
+                if max(covered) > 0.5 and min(covered) < 0.3 and len(max(parts, key=len)) < 300:  # a hill seen at large elsewhere is no riddle
                     who = next(q for q in sides[covered.index(max(covered))] if q)
                     bad("20 framing", names[j], i, f"a small piece of it shows beside {who} and looks like a stray part: move it", "WARN")
     for name, ends in st.arrows.items():
@@ -373,7 +379,11 @@ def judge(st, checks):
             for q, far in (project(st, st.verts(o.name, i), i) for i in moments):
                 if far.min() > 0 and ((q.min(axis=0) < 0) & (q.max(axis=0) > 1)).any():
                     full.add(o.name)
+        slides = np.ptp(st.path(p.name), axis=0).max() > 1e-6
         for i in moments:
+            if slides:  # it goes along with its thing
+                at = project(st, st.verts(p.name, i), i)[0]
+                lo, hi = at.min(axis=0), at.max(axis=0)
             for o in solid:
                 if o.name not in full and (o.role not in ("set", "backdrop") or named(o)) and o.name not in getattr(p, "over", ()) and seen(o.name, i):
                     v = st.verts(o.name, i)
@@ -385,6 +395,7 @@ def judge(st, checks):
                     if any(first_hit(eye[:3, 3], eye[:3, 3] + 1e4 * eye[:3, :3] @ ray(st, lo + (hi - lo) * (x, y)), tri) is not None
                            for x in np.linspace(0.05, 0.95, 9) for y in (0.1, 0.5, 0.9)):
                         bad("21 labels", p.name, i, f"covers part of {o.name}", "WARN")
+        lo, hi, _ = boxes[p.name]
         if hasattr(p, "points_at"):
             part, points = p.points_at[0], np.broadcast_to(p.points_at[1], (n, 3))
             i = on[len(on) // 2]
@@ -508,12 +519,14 @@ def covers(a, b):
 
 def touch(st, world, a, b):
     """Does part a reach into b, or come within 2 mm of its corners?"""
-    v, lo, hi = world[a], world[b].min(axis=0) - 0.002, world[b].max(axis=0) + 0.002
-    v = v[((v >= lo) & (v <= hi)).all(axis=1)]  # only what is near b can touch it
-    if not len(v):
-        return False
-    v = v[np.random.default_rng(0).permutation(len(v))[:300]]  # not every n-th: equal pieces would show the same corner each time
-    m = st.nodes[b].mesh
-    if (np.abs(winding(v, *corners(Mesh(world[b], m.f, m.m)))) > 0.5).any():
-        return True
-    return min(np.linalg.norm(world[b] - p, axis=1).min() for p in v) < 0.002
+    m, other = st.nodes[b].mesh, st.nodes[a].mesh
+    p, q, r = corners(Mesh(world[a], other.f, other.m))
+    # its corners, then the middles of its edges and faces: a flat end sunk a little way into something round has its corners outside
+    for v in (world[a], np.concatenate([(p + q) / 2, (q + r) / 2, (r + p) / 2, (p + q + r) / 3])):
+        v = v[((v >= world[b].min(axis=0) - 0.002) & (v <= world[b].max(axis=0) + 0.002)).all(axis=1)]  # only what is near b can touch it
+        if not len(v):
+            continue
+        v = v[np.random.default_rng(0).permutation(len(v))[:300]]  # not every n-th: equal pieces would show the same corner each time
+        if (np.abs(winding(v, *corners(Mesh(world[b], m.f, m.m)))) > 0.5).any() or min(np.linalg.norm(world[b] - x, axis=1).min() for x in v) < 0.002:
+            return True
+    return False

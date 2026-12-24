@@ -9,7 +9,7 @@ import parts as P
 import shapes as S
 import templates as T
 
-# CHANGE STEPS: (caption, thing to point at or None)
+# CHANGE STEPS: (caption, thing to point at or None). Each thing comes with the first line that names it: the smallest first shows it best
 STEPS = [("Three worlds, one scale", None), ("Mars is about half as wide as the Earth", "Mars"), ("The Moon is less than a third as wide", "Moon")]
 # END
 

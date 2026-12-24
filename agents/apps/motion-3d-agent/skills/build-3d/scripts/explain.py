@@ -66,18 +66,60 @@ def explode(st, groups, axis, gap, f0, f1, back=None, stay=0):
 
 
 def flow(st, name, points, count, seconds, size, paint, f0=None, f1=None, parent=None):
-    """Beads that travel along a path at one speed, evenly spaced: the direction of a flow.
-    seconds: time for one bead to run the whole path. They grow in at the start and shrink at the end."""
+    """Beads that travel along a path at one speed, evenly spaced: the direction of a flow. For a wire with its beads: wire().
+    seconds: time for one bead to run the whole path. They come at f0 and stay to the end of the shot, or leave at f1."""
     p = np.array(points, float)
     length = path_length(p)
-    f0, f1 = st.first if f0 is None else f0, st.last if f1 is None else f1
-    on = np.minimum(smooth((st.frames - f0) / 6), smooth((f1 - st.frames) / 6))
+    f0 = st.first if f0 is None else f0
+    on = smooth((st.frames - f0) / 6)
+    if f1 is not None and f1 < st.last:  # what still flows at the end of the shot does not run dry in its last second
+        on = np.minimum(on, smooth((f1 - st.frames) / 6))
     names = []
     for i in range(count):
         t = ((st.frames - st.first) / st.fps / seconds + i / count) % 1
         at = along(p, t * length)[0]
         n = st.add(f"{name}.{i + 1}", shapes.ball(size, seg=16), paint, parent, line=0, shadow=False, role="sign")
         grow = np.maximum(1e-3, np.minimum(1, np.minimum(t, 1 - t) * 8) * on)
+        st.move(n, x=at[:, 0], y=at[:, 1], z=at[:, 2], sx=grow, sy=grow, sz=grow, fade=on <= 0)
+        names.append(n)
+    return names
+
+
+def wire(st, name, parent, points, radius, seconds=2.0, f0=None, colour="#2B2B33", beads="#FFD21F", bend=6.0, f1=None):
+    """A wire or a pipe with round bends and, from f0 on, beads that run along it: electricity, water, blood. Both follow one path.
+    points: its corners. seconds: time for one bead to run all of it. bend: the radius of its corners, in radii of the wire. beads=None: the wire alone."""
+    if len(points) < 2:
+        raise ValueError(f"X.wire: {name!r} needs at least two points")
+    p = shapes.bend(points, bend * radius)
+    st.part(name, shapes.tube(p, radius, 12), colour, parent)
+    if beads:
+        run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+        long = float(run[-1])
+        p = np.stack([np.interp(np.linspace(0, long, 120), run, p[:, k]) for k in range(3)], axis=1)  # evenly close, so that the beads stay on it
+        count = max(2, min(40, round(long / (9 * radius))))
+        flow(st, name + ".bead", p, count, seconds, 2.1 * radius, st.colour(beads, glow=1.2), f0, f1, parent)
+    return name
+
+
+def wind(st, name, parent, middle, way, wide, tall, long, seconds=2.4, colour="#2F86D6", f0=None, f1=None):
+    """Wind, or anything that blows or pushes over a whole width: rows of large arrows that glide along, one after the other.
+    middle: the point they blow towards; they end there. way: their direction, such as (0, 1, 0). wide, tall: what they cover, such as a whole rotor.
+    long: how far each one goes."""
+    way = np.array(way, float) / np.linalg.norm(way)
+    side = np.cross(way, (0, 0, 1) if abs(way[2]) < 0.9 else (0, 1, 0))
+    side /= np.linalg.norm(side)
+    up, size = np.cross(side, way), 0.55 * long
+    thick = min(0.012 * max(wide, tall), 0.05 * size)
+    mesh = shapes.tube([(0, 0, 0), tuple(way * size)], thick, 12, head=max(0.22 * size, 7 * thick))
+    on = smooth((st.frames - f0) / 8) if f0 is not None else np.ones(len(st.frames))
+    if f1 is not None and f1 < st.last:
+        on = np.minimum(on, smooth((f1 - st.frames) / 8))
+    names, paint = [], st.colour(colour, flat=True)
+    for i, (a, b) in enumerate(((-0.42, 0.3), (0.0, 0.46), (0.42, 0.3), (-0.42, -0.3), (0.0, -0.1), (0.42, -0.3), (0.0, -0.46))):
+        t = ((st.frames - st.first) / st.fps / seconds + i * 0.382) % 1
+        grow = np.maximum(1e-2, np.minimum(1, np.minimum(t, 1 - t) * 5) * on)
+        at = np.array(middle, float) + side * a * wide + up * b * tall + way * ((t - 1) * (long - size) - size)[:, None]
+        n = st.add(f"{name}.{i + 1}", mesh, paint, parent, line=0, shadow=False, role="sign")
         st.move(n, x=at[:, 0], y=at[:, 1], z=at[:, 2], sx=grow, sy=grow, sz=grow, fade=on <= 0)
         names.append(n)
     return names

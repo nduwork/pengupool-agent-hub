@@ -19,6 +19,7 @@ import motion as M
 import parts as P
 import places
 import shapes as S
+from audit import project
 from shot import Shot
 from stage import angles
 
@@ -98,13 +99,13 @@ def _stand(st, name):
 def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None, joints=(), place="studio", mute=False):
     """How it works: the whole thing, then its front fades away and the parts move. build(st, name) adds
     the parts under `name` and moves them with st.during(step, a, b). front: parts that fade in step 1.
-    joints: points where two parts stay together, see Shot.join."""
+    joints: points where two parts stay together, see Shot.join. turn: degrees it is turned at the start; it turns to face us in step 1,
+    or to the second angle of (24, -50) and stays there."""
     st = Shot(file, steps, place, mute)
     st.lively = True
     if len(steps) < 2:
         raise ValueError("mechanism: give at least two steps: the whole thing first, then how it moves")
-    st.add(name)
-    build(st, name)
+    st.make(name, build)
     f0, f1 = st.step(1)
     if front:
         st._known(*front)
@@ -121,7 +122,8 @@ def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None,
     st.loose = list(dict.fromkeys(st.loose))
     st.put(name, tall=tall)
     st.plan["whole"] = [{"object": name, "apart": "its parts slide and turn with small gaps"}]
-    st.move(name, rz=np.radians(turn) * (1 - st.during(1, 0.3, 1.0)))
+    was, then = turn if isinstance(turn, (tuple, list)) else (turn, 0)
+    st.move(name, rz=np.radians(was + (then - was) * st.during(1, 0.3, 1.0)))
     return _done(st, name, tall, close=close, dim=0, stay=False)
 
 
@@ -178,8 +180,7 @@ def process(file, name, scenery, actions, steps, tall=1.9, cycle=True, arrows=()
     st.lively = True
     if len(actions) != len(steps):
         raise ValueError(f"process: {len(steps)} steps, but {len(actions)} actions: give one function per step")
-    st.add(name)
-    scenery(st, name)
+    st.make(name, scenery)
     lost = [n for n in free if n not in st.nodes]
     if lost:
         raise ValueError(f"FREE names {', '.join(map(repr, lost))}, which this scene does not have. Name only parts of SCENERY that hang in the air, or write FREE = []")
@@ -220,8 +221,7 @@ def sizes(file, things, steps, measure="height", place="outdoors", mute=False, s
         if len(t) == 3:
             st.part(t[0], t[1], t[2])
         else:
-            t[1](st, t[0])
-            st._known(t[0])
+            st.make(t[0], t[1])
         if axis == 2:  # seen half from the front, so that the far legs, arms and wheels show too; a length must stay side-on
             st.move(t[0], rz=-TURNED)
     # one factor for all, so that the row fills the picture and stays under 1.9 m tall
@@ -231,6 +231,9 @@ def sizes(file, things, steps, measure="height", place="outdoors", mute=False, s
     k = min(1.9 / max(box[p][2] * unit[p] for p in true), 4.2 / row)
     gap = max(0.25, 0.5 * (4.6 - row * k) / len(true))
     x = -(row * k + gap * (len(true) - 1)) / 2
+    comes = {p: next((n for n, s in enumerate(st.steps, 1) if p in s[1]), 1) for p in true}  # each thing comes with its own line
+    if 1 not in comes.values():
+        comes = {p: 1 if n == min(comes.values()) else n for p, n in comes.items()}
     for t in order:
         p = t[0]
         w = box[p][0] * unit[p] * k
@@ -238,17 +241,43 @@ def sizes(file, things, steps, measure="height", place="outdoors", mute=False, s
         x += w + gap
         if place == "space":
             st.move(p, z=0.95)
-        r = st.sheet.sized(measure)[p]
-        words = st.sheet.words(p)
-        st.label(p, words, step=next((n for n, s in enumerate(st.steps, 1) if p in s[1]), 1), above=True)
+        _grow(st, p, comes[p], [q[0] for q in things if comes[q[0]] == comes[p]].index(p), sum(n == comes[p] for n in comes.values()), 0.5 if place == "space" else 0.0)
+        st.label(p, step=comes[p], above=True, aside=t is order[-1])
     st.offers["order"] = {"kind": "order", "names": [t[0] for t in order], "size": "XYZ"[axis]}
     st.axes[measure] = "XYZ"[axis]
     st.plan["solids"] = [t[0] for t in order]
     st.subject(*[t[0] for t in order])
-    for t in order:
-        st.plan["in_frame"].append({"object": t[0], "margin": 0.02, "least": 0.0})
     st.point_out()
-    return st.finish()
+    here = {n: [t[0] for t in order if comes[t[0]] <= n] for n in sorted(set(comes.values()))}  # the camera holds what stands there so far
+    st.finish(views=[(n, here[n]) for n in list(here)[1:]], start=here[1])
+    for t in order:
+        p, f = t[0], st.stands[t[0]]
+        st.plan["in_frame"].append({"object": p, "margin": 0.02, "least": 0.0, "frames": [f if comes[p] == 1 else st.there(comes[p]), st.last]})
+        i = st.step(comes[p])[1] - st.first
+        q = project(st, st.family_verts(p, i), i)[0]
+        high = max(np.ptp(q, axis=0) * st.size)
+        need = st.size[1] / 15
+        if high < need:
+            first = "Name it in STEPS before the larger things: it then comes first, with the camera close to it. Or compare" if len(here[comes[p]]) > 1 else "Compare"
+            raise ValueError(f"sizes: {p!r} would be only {high:.0f} pixels large in the picture, and nobody could tell what it is; it takes {need:.0f}. "
+                             f"{first} it with things of at most {big * high / need:.2g} {st.sheet.sized(measure)[p]['unit']}, not {big:g}")
+    return st
+
+
+def _grow(st, name, step, turn, of, middle):
+    """A thing comes up out of the ground in its step, or out of its own middle (0.5). turn: which one it is of those that come in this step."""
+    f0, there = st.step(step)[0], st.there(step)
+    a = f0 + 0.5 * (there - f0) * turn / of
+    b = a + 0.5 * (there - f0)
+    on, (lo, hi) = st.frames >= a, st.box(name, 0)
+    seed = float(np.clip(0.045 / (hi[2] - lo[2]), 0.02, 0.5))  # so small to begin with, but never too small to be checked
+    size = np.where(on, seed + (1 - seed) * M.smooth((st.frames - a) / (b - a)), 1.0)  # full size while it is hidden: every check sees the whole thing
+    foot = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + middle * (hi[2] - lo[2])])
+    st.move(name, **dict(zip("xyz", (foot + size[:, None] * (st.path(name) - foot)).T)), **{c: size * st.value(name, c, slice(None)) for c in ("sx", "sy", "sz")})
+    if f0 > st.first or turn:
+        for n in st.family(name):
+            st.move(n, fade=np.maximum(st.channels.get((n, "fade"), 0), ~on))
+    st.stands[name] = int(np.ceil(b)) + 1
 
 
 def presenter(file, name, make, steps, tall=1.65, who="Pip", dress=None, stand=True, points=True, place="outdoors", mute=False):
@@ -259,8 +288,7 @@ def presenter(file, name, make, steps, tall=1.65, who="Pip", dress=None, stand=T
     st = Shot(file, steps, place, mute)
     if place == "space":
         raise ValueError("presenter: the character needs a floor: place is outdoors, indoors, underwater or studio")
-    st.add(name)
-    make(st, name)
+    st.make(name, make)
     if stand:
         _stand(st, name)
     st.put(name, tall=tall, x=0.75)
@@ -481,10 +509,10 @@ def turning(file, bodies, steps, events, places=(), lean=None, halves=None, seen
         for n in st.family(part):
             if ".glass." in n:
                 st.nodes[n].paint, st.nodes[n].shadow = [st.colour("#FFD56B", flat=True)], False
-    subjects = list(rows)
+    subjects, light = list(rows), []
     if not central:
         a, b = side - hand * size[sun] * 0.55, hand * size[middle] * 1.03
-        X.rays(st, "Light", (a, 0, 0), (b if alone else hand * reach(middle) * k * 1.04, 0, 0), size[sun] * 0.8, size[middle] * 0.98, parent=name, into=size[middle] * 0.6 + (reach(middle) - rows[middle][2]) * k)
+        light = X.rays(st, "Light", (a, 0, 0), (b if alone else hand * reach(middle) * k * 1.04, 0, 0), size[sun] * 0.8, size[middle] * 0.98, parent=name, into=size[middle] * 0.6 + (reach(middle) - rows[middle][2]) * k)
     above = 14.0 if alone or central else 26.0
     for b, (_, _, radius, hub, far) in rows.items():  # from so high that a moon behind its planet shows above it
         if hub not in (None, sun) and not central:
@@ -512,10 +540,10 @@ def turning(file, bodies, steps, events, places=(), lean=None, halves=None, seen
             if any(w["part"] == p or w["words"] == p for w in st.wanted):
                 continue
             if halves and p in halves[1:]:
-                st.tag(st.sheet.words(p), halves[0], size[halves[0]], n, aside=0.5 * hand if p == halves[1] else -0.5 * hand, level=-0.5, over=["Light.beam"])
+                st.tag(st.sheet.words(p), halves[0], size[halves[0]], n, aside=0.5 * hand if p == halves[1] else -0.5 * hand, level=-0.5, over=light)
             elif p in rows:
                 last = next((q - 1 for q in range(n, len(st.steps) + 1) if p not in st.steps[q - 1][1]), None)
-                st.tag(st.sheet.words(p), p, size[p], n, until=last, hub=rows[p][3], under=not any(r[3] == p for r in rows.values()) or bool(seen), over=[] if central else ["Light.beam"])
+                st.tag(st.sheet.words(p), p, size[p], n, until=last, hub=rows[p][3], under=not any(r[3] == p for r in rows.values()) or bool(seen), over=light)
             elif p in spots:
                 st.tag(st.sheet.words(p), p, 0.5 * size[spots[p][1]], n, under=False, hub=spots[p][1], over=[spots[p][1]])
             else:
@@ -554,10 +582,10 @@ def _clear_sky(st, lamp, spots):
     v, gone = stars.v.reshape(-1, n, 3), np.zeros(len(stars.v) // n, bool)
     for i in np.linspace(0, len(st.frames) - 1, 12).astype(int):
         m, eye = st.world("Stars", i), st.world("Camera", i)[:3, 3]
-        way = v.mean(axis=1) @ m[:3, :3].T + m[:3, 3] - eye
+        way = np.einsum("nj,kj->nk", v.mean(axis=1), m[:3, :3]) + m[:3, 3] - eye  # not @: on some Macs that warns of an overflow with plain small numbers
         for off, radius in spots:
             c = st.world(lamp, i)[:3, 3] + off - eye
-            t = np.maximum(0, way @ c / (way * way).sum(axis=1))
+            t = np.maximum(0, np.einsum("nj,j->n", way, c) / (way * way).sum(axis=1))
             gone |= np.linalg.norm(way * t[:, None] - c, axis=1) < radius
     faces = len(stars.f) // len(gone)
     new = np.cumsum(~gone) - 1

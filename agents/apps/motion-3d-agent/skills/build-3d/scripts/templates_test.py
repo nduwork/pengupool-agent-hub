@@ -19,6 +19,8 @@ import audit  # noqa: E402
 import make_checks  # noqa: E402
 import shapes  # noqa: E402
 import sheet  # noqa: E402
+import explain as X  # noqa: E402
+import parts  # noqa: E402
 import templates as T  # noqa: E402
 from preflight import load, run  # noqa: E402
 from stage import Stage  # noqa: E402
@@ -55,7 +57,6 @@ def refused(what, folder, source, rows, *say, **more):
 
 def ready_parts(folder):
     """Every ready thing of parts.py passes every rule beside a person, and wrong comparisons in captions are found."""
-    import parts
     with open(os.path.join(TEMPLATES, "sizes.py"), encoding="utf-8") as f:
         source = re.sub(r'(?m)^PLACE = .*$', 'PLACE = "outdoors"', re.sub(r'(?m)^MEASURE = .*$', 'MEASURE = "height"', f.read()))
     things = {**{k.capitalize(): "P.animal" for k in parts.KINDS}, "Door": "P.door", "House": "P.house",
@@ -86,6 +87,82 @@ def ready_parts(folder):
     tip = audit.project(st, np.zeros((1, 3)), 0)[0][0]
     assert audit.crossed(st, tip + (0.4, 0), tip, "Near", 0)[0] == "Between" and audit.crossed(st, tip - (0.4, 0), tip, "Near", 0)[0] is None
     print("ok  parts: a label's line across another part")
+
+
+def fills(st):
+    """The share of its room that the picture uses in the last view: what is shown, with the words that stand by it."""
+    q = np.concatenate([audit.project(st, st.family_verts(n, i), i)[0] for i in np.linspace(st.views[-1][3] - st.first, len(st.frames) - 1, 9).astype(int)
+                        for n in [*st.views[-1][1], *(k for k, p in st.nodes.items() if p.role == "label" and re.match(r"L\d+\.[^.]+$", k) and st.value(k, "fade", i) < 0.5)]])
+    return max(np.ptp(np.clip(q[:, 0], 0, 1)) / 0.88, np.ptp(np.clip(q[:, 1], 0, 1)) / (0.6 if "Note" in st.nodes else 0.7))
+
+
+def arrivals(folder, source, rows):
+    """sizes: each thing comes with its own line, the camera holds what is there, and nothing is a dot."""
+    base = {"source": "https://example.org/test", "quote": "a test row, no real source", "shown": "true", "measure": "height", "unit": "m"}
+
+    def two(steps, small, things='[("House", P.house), ("Tower", lambda st, n: st.part("Mast", S.block((10, 10, 100)), "#F5F3EC", n, (0, 0, 50)))]', place="outdoors"):
+        text = re.sub(r"(?m)^STEPS = .*$", lambda _: "STEPS = " + steps, re.sub(r"(?m)^THINGS = .*$", lambda _: "THINGS = " + things, source))
+        return re.sub(r"(?m)^PLACE = .*$", f'PLACE = "{place}"', text.replace('MEASURE = "radius"', 'MEASURE = "height"')), [{**base, "claim": "test", "part": p, "number": n, "words": p} for p, n in (("House", small), ("Tower", 170))]
+    st = load(shot(folder, *two('[("", "House"), ("", "Tower")]', 7), 4))  # 4% of the tower, but it comes first
+    shown = [[p for p in ("House", "Tower") if st.value(p, "fade", f - 1) < 0.5] for f in (30, st.last)]
+    assert shown == [["House"], ["House", "Tower"]], shown
+    house = [np.ptp(audit.project(st, st.family_verts("House", f - 1), f - 1)[0], axis=0).max() for f in (90, st.last)]
+    assert house[0] > 0.5 and house[1] < 0.08, house
+    path = shot(folder, *two('[("", "House"), ("", "Tower")]', 7), 4)
+    found = run(path, make_checks.make(load(path)))[0]
+    assert not any(x[0] == "FAIL" for x in found), found
+    print("ok  sizes: each comes with its line, the small one first and large; parts without a parent go under their thing")
+    refused("sizes: a small thing that comes last is a dot", folder, *two('[("", "Tower"), ("", "House")]', 7), "pixels", "before the larger things")
+    refused("sizes: under 3% of the largest", folder, *two('[("", "House"), ("", "Tower")]', 4), "a second shot")
+
+
+def helpers():
+    """Plates of any outline, bends, wires, wind and a house of any size."""
+    volume = lambda m: (lambda a, b, c: (a * np.cross(b, c)).sum() / 6)(*audit.corners(m))  # noqa: E731
+    corner = [(1, 1), (5, 1), (5, 2), (2, 2), (2, 5), (1, 5)]  # not seen whole from (0, 0), nor from its middle
+    for axis in "XYZ":
+        for outline in (corner, corner[::-1], [(0, 0), (0.3, 0), (0.8, 1.6), (0.2, 6), (-0.1, 6), (-0.4, 1.6)]):
+            p = np.array(outline, float)
+            q = np.roll(p, -1, axis=0)
+            assert abs(volume(shapes.prism(outline, 0.1, axis)) - 0.2 * abs((p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]).sum() / 2)) < 1e-9, (axis, outline)
+    try:
+        shapes.prism([(0, 0), (1, 1), (1, 0), (0, 1)], 0.1)
+        raise AssertionError("accepted: an outline that crosses itself")
+    except ValueError as e:
+        assert "crosses itself" in str(e)
+    print("ok  parts: a flat plate of any outline, no sliver; one that crosses itself is refused")
+    st = Stage(1, 96, size=(1280, 720))
+    st.part = lambda name, mesh, colour, parent=None: st.add(name, mesh, st.paint(colour, colour), parent)
+    st.colour = lambda colour, **more: st.paint(colour + " bead", colour, **more)
+    X.wire(st, "Wire", None, [(0, 0, 0), (0, 0, 2), (3, 0, 2)], 0.05, f0=10)
+    beads = [n for n in st.nodes if n.startswith("Wire.bead")]
+    pipe = shapes.bend([(0, 0, 0), (0, 0, 2), (3, 0, 2)], 0.3)
+    line = np.concatenate([a + (b - a) * np.linspace(0, 1, 60)[:, None] for a, b in zip(pipe, pipe[1:])])
+    off = max(np.linalg.norm(line - st.world(n, i)[:3, 3], axis=1).min() for n in beads for i in range(20, 96, 5))
+    assert off < 0.05, f"a bead stands {off:.3f} beside its wire"
+    assert sum(st.value(n, "sx", 95) > 0.9 for n in beads) > len(beads) / 2, "the beads run dry at the end"
+    print("ok  parts: beads stay on their wire, through its bends, to the end of the shot")
+    X.wind(st, "Wind", None, (0, 0, 2), (0, 1, 0), 4, 4, 3)
+    at = np.array([st.path(f"Wind.{k}") for k in range(1, 8)])
+    size = np.array([st.channels[f"Wind.{k}", "sx"] for k in range(1, 8)])
+    assert np.ptp(at[:, :, 0]) > 3 and np.ptp(at[:, :, 2]) > 3 and np.abs(np.diff(size, axis=1)).max() < 0.2 and size[:, :-1][np.linalg.norm(np.diff(at, axis=1), axis=2) > 0.2].max() < 0.1
+    print("ok  parts: wind covers the whole width, and no arrow pops")
+    for size, windows in (((2.4, 2.0, 1.3), 2), ((6.0, 5.0, 5.6), 5)):
+        st = Stage(1, 2)
+        st.part = lambda name, mesh, colour, parent=None, at=(0, 0, 0), turn=(0, 0, 0), st=st, **more: st.add(name, mesh, st.paint(colour, colour), parent, at, turn)
+        parts.house(st, "House", size=size)
+        box = {n: (st.verts(n, 0).min(axis=0), st.verts(n, 0).max(axis=0)) for n in st.nodes if st.nodes[n].mesh}
+        glass = [b for n, b in box.items() if ".glass." in n]
+        assert len(glass) == windows and all(b[1][2] < size[2] and b[0][0] > -size[0] / 2 for b in glass) and box["House.door.leaf"][1][2] < size[2], (size, len(glass))
+    print("ok  parts: door and windows fit a house of any size; high walls get a second row")
+    st = Stage(1, 2)
+    st.paint("Red", "#E8483F")
+    st.add("Hub", shapes.cylinder and shapes.lathe([(0, -0.3), (0.26, -0.3), (0.26, 0.3), (0, 0.3)], axis="Y"), "Red")
+    st.add("Blade", shapes.prism([(-0.14, 0), (0.14, 0), (0.2, 3), (-0.1, 3)], 0.045), "Red", at=(0, 0, 0.24))
+    st.add("Loose", shapes.prism([(-0.14, 0), (0.14, 0), (0.2, 3), (-0.1, 3)], 0.045), "Red", at=(0, 0, 0.27))
+    world = {n: st.verts(n, 0) for n in st.nodes}
+    assert audit.touch(st, world, "Blade", "Hub") and not audit.touch(st, world, "Loose", "Hub")
+    print("ok  parts: a flat end 0.02 deep in something round touches it; one 0.01 above it does not")
 
 
 HOME = '{"Earth": 23.4}, [("Home", "Earth", 48, 10, "house")]'
@@ -280,6 +357,7 @@ def gear_train(folder, source):
     swap = lambda a, b: source.replace(a, b) if a in source else 1 / 0  # noqa: E731
     line = re.search(r"    P\.gears\(.*\n", source)[0]
     refused("mechanism: gears that meet, each with its own st.spin", folder, swap(line, '    st.spin("Big", st.during(2))\n    st.spin("Small", -2 * st.during(2))\n'), rows, "P.gears(st")
+    refused("mechanism: the same gears turned twice", folder, swap(line, line + line), rows, "take out your other P.gears")
     refused("mechanism: st.spin after P.gears", folder, swap(line, line + '    st.spin("Small", st.during(2))\n'), rows, "by itself", "'Small'")
     refused("mechanism: P.gears without turns", folder, swap(line, '    P.gears(st, ["Big", "Small", "Last"])\n'), rows, "give turns")
 
@@ -336,6 +414,7 @@ def main():
     names = names or ["parts", *sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(TEMPLATES, "*.py")))]
     with tempfile.TemporaryDirectory() as d:
         if "parts" in names:
+            helpers()
             ready_parts(d)
         for name in [n for n in names if n != "parts"]:
             with open(os.path.join(TEMPLATES, name + ".py"), encoding="utf-8") as f:
@@ -349,6 +428,7 @@ def main():
                 found, _, st = run(path, checks)
                 assert not any(re.search(r"\.\d{10,}$", p) for p in [*st.paints, *st.nodes, st.colour("#FFFFFF", glow=0.05 * 3)]), "a name that crashes Blender"
                 assert (st.size, st.fps) == (size, fps)
+                assert fills(st) > 0.8, f"{name}: the things use only {fills(st):.0%} of the picture that they could"
                 wrong = [x[1:] for x in found if "no exact check" not in str(x)]
                 print(f"ok  {name}: {seconds} s a step, {size[0]}x{size[1]}, {fps} fps" + (f"; warns: {wrong[:3]}" if wrong else ""), flush=True)
                 assert not any(x[0] == "FAIL" for x in found), name
@@ -371,7 +451,12 @@ def main():
                 assert any("nothing but the camera" in str(x) for x in run(path, checks)[0])
                 print("ok  warned: process: a step in which nothing moves")
                 refused("process: FREE of another scene", d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Kite"]'), rows, "FREE names")
+            if name == "sizes":
+                arrivals(d, source, rows)
             if name == "mechanism":
+                path = shot(d, re.sub(r"(?m)^PLACE, TURN, CLOSE = .*$", 'PLACE, TURN, CLOSE = "studio", (24, -20), None', source), rows, 4)
+                assert abs(np.degrees(load(path).channels[re.search(r'(?m)^NAME.*?"(\w+)"', source)[1], "rz"][-1]) + 20) < 1e-6
+                print("ok  mechanism: TURN = (24, -20) stays turned")
                 crank_and_piston(d, source)
                 pedals_and_chain(d, source)
                 gear_train(d, source)

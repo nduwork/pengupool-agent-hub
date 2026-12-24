@@ -33,7 +33,7 @@ def _bands(wide, belly):
 
 
 def _root(st, name, parent, at, turn):
-    if name not in st.nodes:
+    if name not in st.nodes or getattr(st, "open", None) == name:  # the pivot that Shot.make left for it
         st.add(name, parent=parent, at=at, turn=(0, 0, turn))
     return name
 
@@ -163,8 +163,11 @@ def door(st, name, parent=None, at=(0, 0, 0), turn=0.0, colour="#B5623A", frame=
 
 
 def house(st, name, parent=None, at=(0, 0, 0), turn=0.0, wall="#F6E7C8", roof="#C4523A", size=(6.0, 5.0, 2.8)):
-    """A house with a gable roof, a chimney, a door and windows with frames. size: width, depth, height of the walls."""
-    (w, d, h), root = size, _root(st, name, parent, at, turn)
+    """A house with a gable roof, a chimney, a door and windows with frames. size: width, depth, height of the walls, in any units:
+    the door, the windows and the roof keep in proportion. Walls twice as high for their width get a second row of windows."""
+    k = min(size[0] / 6.0, size[1] / 5.0, size[2] / 2.8)  # everything below is drawn for walls about 6 wide and 2.8 high
+    (w, d, h), root = (v / k for v in size), st.add(name + ".all", parent=_root(st, name, parent, at, turn))
+    st.move(root, sx=k, sy=k, sz=k)
     st.part(name + ".walls", S.prism([(-w / 2, 0.01 - h / 2), (w / 2, 0.01 - h / 2), (w / 2, h / 2), (0, h / 2 + 0.36 * w), (-w / 2, h / 2)], d / 2), wall, root, (0, 0, h / 2), rough=0.9)
     st.part(name + ".foot", S.block((w + 0.16, d + 0.16, 0.3), 0.03), "#A59C90", root, (0, 0, 0.15), rough=0.95)
     slope, long = math.atan2(0.36 * w, w / 2), math.hypot(w / 2, 0.36 * w) + 0.45
@@ -173,10 +176,10 @@ def house(st, name, parent=None, at=(0, 0, 0), turn=0.0, wall="#F6E7C8", roof="#
         st.part(f"{name}.roof.{side}", S.join(*rows), roof, root, (s * (w / 4 + 0.13), 0, h + 0.18 * w - 0.06), (0, s * slope, 0), rough=0.85)
     st.part(name + ".chimney", S.block((0.6, 0.6, 1.5), 0.04), "#A8553F", root, (0.27 * w, 0.4, h + 0.3 * w), rough=0.9)
     door(st, name + ".door", root, (0, -d / 2 - 0.02, 0.3), frame="#FFFFFF", size=(0.95, 2.0))
-    for i, x in enumerate((-0.33 * w, 0.33 * w)):
-        st.part(f"{name}.glass.{i + 1}", S.block((1.0, 0.06, 1.1), 0.01), "#9FD4EA", root, (x, -d / 2 - 0.01, 1.6), rough=0.15)
+    for i, (x, up) in enumerate([(x * w, 1.6 + 2.8 * row) for row in range(max(1, round(h / 2.8))) for x in ((-0.33, 0.33) if row == 0 else (-0.33, 0, 0.33))]):
+        st.part(f"{name}.glass.{i + 1}", S.block((1.0, 0.06, 1.1), 0.01), "#9FD4EA", root, (x, -d / 2 - 0.01, up), rough=0.15)
         bars = [(S.block((1.14, 0.08, 0.08), 0.01), (0, 0, z), 0) for z in (-0.57, 0.57)] + [(S.block((0.08, 0.085, 1.2), 0.01), (q, 0, 0), 0) for q in (-0.55, 0, 0.55)] + [(S.block((1.1, 0.075, 0.06), 0.01), (0, 0, 0), 0)]
-        st.part(f"{name}.window.{i + 1}", S.join(*bars), "#FFFFFF", root, (x, -d / 2 - 0.05, 1.6), rough=0.6)
+        st.part(f"{name}.window.{i + 1}", S.join(*bars), "#FFFFFF", root, (x, -d / 2 - 0.05, up), rough=0.6)
     return name
 
 
@@ -358,7 +361,8 @@ def _drive(st, call, wheel, others, turns):
     bearer = _bearer(st, wheel, others)
     for k in (bearer, wheel):
         if (k, "ry") in st.channels:
-            raise ValueError(f"{call} turns {k!r} by itself: take out your st.spin(\"{k}\", ...)")
+            other = st.turned[k][0] if k in st.turned else None
+            raise ValueError(f"{call} turns {k!r} by itself: take out your other {other}(...) for it; or start P.gears with {k!r} and give no turns" if other else f"{call} turns {k!r} by itself: take out your st.spin(\"{k}\", ...) or st.move(\"{k}\", ry=...)")
     st.spin(bearer, turns)
     for k in (bearer, wheel):
         st.turned[k] = call, {c: st.channels.get((k, c)) for c in ("x", "z", "ry")}

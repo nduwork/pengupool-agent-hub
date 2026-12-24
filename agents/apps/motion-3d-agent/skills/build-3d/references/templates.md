@@ -10,7 +10,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `STEPS` | One row for each spoken line: `("caption", "Part")`. No caption: `""`. No part to point at: `None`. Several: `["A", "B"]` | all |
 | `PARTS` | `(name, colour)` from the outside in | layers, presenter |
 | `PARTS` | `(name, mesh, colour, how far it sinks into the part below)` from the bottom up | exploded |
-| `THINGS` | `(name, mesh, colour)`, or `(name, make)` for a thing of several parts | sizes |
+| `THINGS` | `(name, mesh, colour)`, or `(name, make)` for a thing of several parts: `def make(st, name)` adds them with `name` as their parent | sizes |
 | `BUILD` | A function that adds each part with `st.part` and moves it with `st.move` | mechanism, presenter |
 | `FRONT` | Names of the parts that fade away in step 1, so that the inside shows. Nothing hides the inside: `[]` | mechanism |
 | `JOINTS` | Points where two moving parts are held together, or `[]` | mechanism |
@@ -20,7 +20,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `EVENTS` | `{step: (who, what)}`: what that step shows. The motion is timed to it, whatever the length of the voice | turning |
 | `LEAN`, `PLACES`, `HALVES`, `SEEN`, `ECLIPSE` | A leaning axis; a house or pin on a globe; "Day" and "Night" under its halves; how a moon looks from a planet; the shadow of the Earth on the Moon | turning |
 | `OUTSIDE`, `MARK` | Extra details, or only `outside = None`, `mark = None`. Keep the name | layers, presenter |
-| `TURN` | Degrees that the thing is turned at the start, such as 24 | mechanism, exploded |
+| `TURN` | Degrees that the thing is turned at the start, such as 24. In `mechanism` it then turns to face us in step 1; `(24, -50)` turns it to -50 and it stays so: use that when one part hides another | mechanism, exploded |
 | `CLOSE` | `(step, ["Part", "Part"])`: from that step on these parts fill the picture, and the rest may leave it. Use it when a caption speaks of something small, such as teeth. Several moves: `[(3, ["Ring", "Chain"]), (5, ["Bike"])]`; the name of the whole goes back out. No move: `None` | mechanism |
 | `OPEN`, `CLOSE` | The steps in which it opens and closes; `CLOSE = None` is the last one | exploded |
 | `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio` | all but turning, which is in space |
@@ -30,6 +30,9 @@ Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its v
 In `mechanism`, a label shows in the step that names its part, then it leaves. To keep it, name the part again in the next step. In the other templates
 the labels stay and add up. The dot finds a spot that the camera sees, and stands still when the part turns: add no part only to hold a dot.
 To choose the spot yourself, write `st.dot("Part", (x, y, z))` in `BUILD`, a point on the surface of its mesh.
+
+In `sizes`, each thing comes up out of the ground in the first step that names it, with its label. One that no step names is there from step 1. The camera
+starts close to the first one and moves back for each larger one: so name the smallest first. A thing that is only a dot in the picture is refused.
 
 In `presenter`, the character points at each part you name in `STEPS`: the whole arm, one smooth move for each step, back
 to rest after the last. The voice never drives it: it moves the mouth only. `WING = False` keeps the arm down.
@@ -67,7 +70,7 @@ In `BUILD` and `SCENERY`: `P.house(st, "House", name, (1, 0, 0))`.
 | Call | Gives |
 | --- | --- |
 | `P.animal` | `Dog`, `Cat`, `Horse`, `Zebra`, `Cow`, `Giraffe`, `Elephant`: the name says which, or `kind="cow"`. Another coat: `coat=`, `pattern=` |
-| `P.person`, `P.door`, `P.house` | For a size comparison, or a setting |
+| `P.person`, `P.door`, `P.house` | For a size comparison, or a setting. `P.house(..., size=(6, 5, 2.8))` is width, depth and height of the walls: door and windows fit any size, and `(6, 5, 5.6)` has two storeys |
 | `P.mountain` | `top="#F7FBFF"` is snow. A volcano: `crater=0.2`, and `open_front=True` to look inside |
 | `P.globe`, `P.moon`, `P.sun` | The Earth with its continents, `radius=`, `axis=True`; the Moon; a Sun that glows |
 | `P.pin` | Marks a place |
@@ -75,6 +78,8 @@ In `BUILD` and `SCENERY`: `P.house(st, "House", name, (1, 0, 0))`.
 | `P.pulley(st, "Pulley", name, (0, 0, 1), radius=0.3)` | A smooth wheel for a belt |
 | `P.chain(st, "Chain", name, "Ring", "Sprocket", turns)` | A chain round two gears, or a belt round two pulleys, with the same y. `turns` of the first one, such as `2 * st.during(3)`. It turns both wheels and what carries them on the same axle, such as a crank, at the right speeds: no `st.spin` for those |
 | `P.gears(st, ["Big", "Small"], turns)` | Two or more `P.gear` whose teeth meet: each turns the next one the other way, at the right speed. Same pitch and y. Their axles are the two radii and half a tooth apart; if not, the message says where to put them. No `turns` when a chain or other gears turn the first one already |
+| `X.wire(st, "Cable", name, [(0, 0, 0), (0, 0, 2), (3, 0, 2)], 0.05, 2.0, f0)` | A wire or a pipe with round bends, and beads that run along it from frame `f0` to the end: electricity, water, blood. 0.05 is its radius, 2.0 the seconds for one bead. `beads=None`: the wire alone |
+| `X.wind(st, "Wind", name, (0, -1, 2), (0, 1, 0), 4, 4, 3)` | Large arrows that glide along, again and again: wind, or a push over a whole width. The point they blow towards, their direction, how wide and how high they cover, how far each one goes. `f1=st.step(1)[1]`: only in step 1. Seen from the side they show best |
 | `st.sunlight("Sun", "Earth")` | Lights everything under `Earth` from where `Sun` is, wherever that moves. Call it last |
 | `X.rays(st, "Light", (2, 0, 0), (0, 0, 0), 0.4, 0.6, parent=NAME)` | Light or heat: a soft beam with arrows, from one place to another, with its width at both ends. Beads (`X.flow`) are for things that flow |
 
@@ -99,8 +104,8 @@ size = 0.02 + 0.98 * st.during(n, 0.05, 0.8)          # grow out of nothing; nev
 st.move("Root", sz=size, fade=size < 0.05)            # it grows from the point (0, 0, 0) of its own mesh
 st.move("Lid", z=1.2 + 0.5 * st.during(n))            # x, y, z replace the place given in st.part: add to it
 st.spin("Wheel", 2 * st.during(n))                    # two turns, clockwise. Its mesh faces us: S.lathe(profile, axis="Y")
-f0, f1 = st.step(n)                                   # beads along a path; NAME is the parent of the whole
-X.flow(st, "Water", [(-1, 0, 2), (0, 0, 1)], 5, 2.4, 0.06, st.colour("#4AA3E8"), f0 + 8, f1, NAME)
+f0, f1 = st.step(n)                                   # beads along a path, to the end of the shot; NAME is the parent of the whole
+X.flow(st, "Water", [(-1, 0, 2), (0, 0, 1)], 5, 2.4, 0.06, st.colour("#4AA3E8"), f0 + 8, parent=NAME)  # f1=f1: they leave with the step
 ```
 
 The camera looks from -Y: x is right, y is away from you, z is up. To show something inside a block, put it on the
@@ -120,6 +125,7 @@ Never type a frame number: steps change length with the voice. A part name has l
   moves in on them and the outer labels leave. So name the layers from the outside in.
 - A caption takes two lines at most; a label one to three words. `\n` breaks a label.
 - A layer thinner than 2% of the whole, or a thing smaller than 3% of the largest, cannot be seen: the check says what to do.
+- The camera comes as close as the words allow, by itself. Is a thing still small? Then the whole is too wide or too high for it: leave out empty ground, or use `CLOSE`.
 
 ## `check` in a row of `facts.json`
 

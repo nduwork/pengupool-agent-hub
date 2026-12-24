@@ -271,19 +271,51 @@ def block(size, soft=0.04, seg=4):
 
 
 def prism(outline, half, axis="Y"):
-    """A flat plate cut to an outline of (a, z) points, counter-clockwise, seen whole from its centre."""
+    """A flat plate cut to any outline of (a, z) points that does not cross itself."""
     n, p = len(outline), np.array(outline, float)
-    v = [(x, -half, z) for x, z in p] + [(x, half, z) for x, z in p] + [(0, -half, 0), (0, half, 0)]
-    f = []
-    for i in range(n):
-        j = (i + 1) % n
-        f += [(2 * n, i, j), (2 * n + 1, n + j, n + i), (i, n + i, n + j, j)]
+    q = np.roll(p, -1, axis=0)
+    side = p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]
+    if side.sum() < 0:  # given clockwise
+        p = p[::-1]
+        q = np.roll(p, -1, axis=0)
+        side = p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]
+    v = [(x, -half, z) for x, z in p] + [(x, half, z) for x, z in p]
+    f = [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)]
+    if side.min() > 1e-9 * np.ptp(p, axis=0).max() ** 2:  # seen whole from (0, 0): a fan from there
+        v += [(0, -half, 0), (0, half, 0)]
+        flat = [(2 * n, i, (i + 1) % n) for i in range(n)]
+        f += flat + [(2 * n + 1, n + c, n + b) for _, b, c in flat]
+    else:
+        flat = _ears(p)
+        f += flat + [(n + a, n + c, n + b) for a, b, c in flat]
     v = np.array(v, float)
     if axis == "X":
         v = np.stack([-v[:, 1], v[:, 0], v[:, 2]], axis=1)
     if axis == "Z":
         v = np.stack([v[:, 0], v[:, 2], -v[:, 1]], axis=1)
     return mesh(v, f)
+
+
+def _ears(p):
+    """The triangles of a flat outline, counter-clockwise, with no other points than its own: corners cut off one by one."""
+    cross = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])  # noqa: E731
+    left, out = list(range(len(p))), []
+    while len(left) > 3:
+        best = None
+        for k in range(len(left)):
+            a, b, c = left[k - 1], left[k], left[(k + 1) % len(left)]
+            area = cross(p[a], p[b], p[c])
+            if area > 0 and not any(cross(p[a], p[b], p[o]) >= 0 and cross(p[b], p[c], p[o]) >= 0 and cross(p[c], p[a], p[o]) >= 0 for o in left if o not in (a, b, c)):
+                fat = area / max(np.hypot(*(p[i] - p[j])) for i, j in ((a, b), (b, c), (c, a))) ** 2
+                if best is None or fat > best[0]:  # no needles while there is a better corner
+                    best = fat, k, (a, b, c)
+        if best is None:
+            raise ValueError("prism: the outline crosses itself or goes back over the same line: list its corners once, in order round the edge")
+        out.append(best[2])
+        del left[best[1]]
+    if cross(*(p[k] for k in left)) <= 0:
+        raise ValueError("prism: the outline crosses itself or goes back over the same line: list its corners once, in order round the edge")
+    return [*out, tuple(left)]
 
 
 def strip(rows, half, axis="Y"):
@@ -459,6 +491,26 @@ def recolour(m, pattern):
             faces.append([i for i, _ in part])
             slots.append(int(part[1][1]))
     return mesh(v, faces, slots)
+
+
+def bend(points, radius):
+    """The same path with its corners rounded off: for a wire or a pipe that turns. radius: of the bends, less where a stretch is short."""
+    p = np.array(points, float)
+    out = [p[0]]
+    for a, b, c in zip(p, p[1:], p[2:]):
+        u, w = a - b, c - b
+        lu, lw = np.linalg.norm(u), np.linalg.norm(w)
+        u, w = u / lu, w / lw
+        half = np.arccos(np.clip(u @ w, -1, 1)) / 2
+        if half > 0.49 * TAU / 2:  # straight on
+            out.append(b)
+            continue
+        cut = min(radius / np.tan(half), 0.45 * lu, 0.45 * lw)
+        middle = b + (u + w) / np.linalg.norm(u + w) * cut / np.cos(half)
+        s, e = b + u * cut - middle, b + w * cut - middle
+        far, turn = np.linalg.norm(s), TAU / 2 - 2 * half
+        out += [middle + (s * np.sin((1 - t) * turn) + e * np.sin(t * turn)) / np.sin(turn) for t in np.linspace(0, 1, max(4, int(turn / 0.15)))] if far > 1e-9 and np.sin(turn) > 1e-3 else [b]
+    return np.array([*out, p[-1]])
 
 
 def curve(points, count=16):
