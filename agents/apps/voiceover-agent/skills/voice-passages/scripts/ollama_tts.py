@@ -16,7 +16,9 @@ TIMEOUT = 120  # seconds; a long passage can take a while
 
 def die(code, msg):
     print(msg, file=sys.stderr)
-    sys.exit(code)
+    stop = SystemExit(code)
+    stop.why = msg  # voice_run.py writes it into its report
+    raise stop
 
 
 def call(host, path, body=None):

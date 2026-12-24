@@ -63,7 +63,7 @@ The text is the only control. These were measured on this kind of model; test ag
 6. Contractions change pace and pitch only slightly; use them where the brief's tone wants them, not as a fix.
 7. Numbers and units: write them as spoken words, as `voice-brief` says for every engine.
 8. The same text gives a different take each time, so voice several and keep the cleanest. A fault that returns
-   at the same word in two takes belongs to that voice: change the wording or the voice.
+   at the same word in four takes, and in three of every four, belongs to that voice: change the wording or the voice.
 
 Run the script's own test with `python3 -I skills/voice-passages/scripts/ollama_tts.py --selftest`; it
 uses a stub server and never touches a real Ollama.

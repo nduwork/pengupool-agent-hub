@@ -41,6 +41,7 @@ in one voice. A fault that all takes share does not show, because the others are
 
 **Not covered, or only partly.** A person must listen for these:
 
+- words in any language but English: the word check is made for English only;
 - robot-like sound: about a third of short pieces (0.15 s) pass unseen, and a voice that is robot-like throughout always does;
 - a hole of 80 ms or less with faint noise in it or soft edges: about half pass unseen;
 - a cut start of a first word that begins with a vowel or a hard sound such as "p", "t" or "k";

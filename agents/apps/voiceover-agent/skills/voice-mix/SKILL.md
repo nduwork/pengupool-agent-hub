@@ -51,7 +51,7 @@ python3 skills/voice-mix/scripts/word_times.py --script <script.txt> --whisper-m
 ```
 
   Add `--hard-words "<name>, <term>"` when the session lists hard words. Exit 1 means the mix does not say the script: that
-  is a FAIL, not a file to patch by hand.
+  is a FAIL, not a file to patch by hand. Exit 2 means a file or the setup is wrong, not the mix.
 - Per-frame mouth levels at the timeline path when the session's lip-sync input asks for them.
 - The session's disclosure string, recorded in the report at the session's report path.
 

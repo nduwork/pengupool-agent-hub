@@ -39,6 +39,7 @@ python3 skills/voice-check/scripts/check_take.py --script <passage.txt> --whispe
 - Give all takes of one passage in one call, three or more. Each is then compared with the others, which is the
   only way it can see a level or pitch step, a robot-like word or a word said twice in another tone.
   Never mix voices or texts in one call; it prints a WARNING when two takes sound like two voices.
+- The word check is for English only. In another language use `--no-words`, and a person compares each take with the script.
 - `--hard-words` lists the script's names and rare terms. Whisper misspells them; a wrong word there is LISTEN. Any other
   real word in the place of the script's word ("plants" for "planets") is FAIL. When the two sound exactly alike ("hair"
   for "hare"), the voice is right: list the script's word.

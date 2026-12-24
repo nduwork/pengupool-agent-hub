@@ -28,8 +28,8 @@ Use when the defect is in what was said or how the voice produced it:
 - Codec damage baked into the take.
 - Mouth noise inside a word.
 
-A second take helps only when the fault moves. When the same fault comes back at the same word in two takes,
-that voice stumbles on that word: ask the session for another wording or another voice, and do not spend
+A second take helps only when the fault moves. When the same fault comes back at the same word in four takes, and
+in three of every four, that voice stumbles on that word: ask the session for another wording or another voice, and do not spend
 the rest of the takes.
 
 ## Edit

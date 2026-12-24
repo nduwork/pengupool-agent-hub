@@ -39,9 +39,9 @@ Put it in the session's work folder. Every value comes from the session inputs.
 cp skills/voice-passages/references/job.example.json <job.json>
 ```
 
-The example is complete and runs as it is. Replace its values with the session's; do not keep one because it
-is there. Leave `voice` empty until the session has named a voice. The runner names every missing, misspelt or
-wrong key.
+Every `<...>` in the example is a value the session must give; `status` names each one that is still open. Numbers
+are written without quotes. Leave `voice` empty until the session has named a voice. The runner names every
+missing, misspelt or wrong key.
 
 - `lines` is the ear-ready script from `voice-brief`, word for word. Follow the writing rules in
   `ollama-phonon.md`.
@@ -57,6 +57,7 @@ wrong key.
   | `channels` | 1 | One voice needs one channel. Use 2 only when the place it goes to asks for stereo |
 
   If a clean take misses one of these, tell the session the measured value and ask; do not widen the limit yourself.
+- The word check is for English only. In another language a person must compare every take with the script.
 - `hard_words` lists names and rare terms. `[]` when there are none. Do not list an ordinary word to get a take through:
   a wrong ordinary word is a wrong fact. Exception: a word that sounds exactly like another, such as "hare" and "hair" or
   "plain" and "plane". Whisper may write the other one although the voice is right; then list the script's word.
@@ -77,7 +78,7 @@ python3 skills/voice-passages/scripts/voice_run.py audition <job.json>
 
 1. List every voice that suits the brief in `voices`; leave out character voices unless one suits.
 2. In `report.json`, drop every voice with no clean take, then the voices with the most FAIL and LISTEN.
-3. Put at most 4 of the rest in `voices` and run it again. `audition/all.wav` then says each voice's
+3. Put at most 4 of the rest in `voices` and run it again; it uses the takes it has. `audition/all.wav` then says each voice's
    number and name before its sample.
 4. Send `all.wav` and the single files to the session. Say what was measured (words, faults, pace,
    pitch) and that warmth, age, accent and "does it sound like a person" are for a human ear.
@@ -90,13 +91,17 @@ Gate: the session names the voice. Write it into `voice`. Never pick it yourself
 python3 skills/voice-passages/scripts/voice_run.py record <job.json>
 ```
 
+The runner keeps its takes. After a change of `loudness`, `true_peak`, `rate`, `channels`, `max_gap`, `hard_words`, `after` or
+`disclosure`, `record` redoes only the later steps with the same reading. It never replaces a finished `voice.wav` by another
+reading: for a new text or voice, set another `out`. To move a finished recording, move the folder, then change `out`.
+
 | Exit | Meaning | Do |
 | --- | --- | --- |
 | 0 | Done, every check clean | Go to step 6 |
 | 1 | A passage failed every take, one word keeps failing, or the finished file missed a target | Run `status` and do what it says. For a missed pace or a word that keeps failing it says to ask the session, not to record again |
 | 2 | Bad job, missing tool, or Ollama not reachable | Read the printed line; ask the session or the owner for what is missing |
 | 3 | Done, but `listen` in `report.json` is not empty | Send the listed places to the session; not finished until a person has heard them |
-| 4 to 10 | The engine | See `ollama-phonon.md` |
+| 4 to 10 | The engine | Run `status`; `ollama-phonon.md` explains the number. The takes made so far are kept |
 
 ## 6. Hand over
 

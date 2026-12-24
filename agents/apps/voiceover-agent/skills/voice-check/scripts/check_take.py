@@ -8,10 +8,10 @@
 Verdict: FAIL for faults that are certain, LISTEN for measures that can be wrong either way, else PASS.
 Give three or more takes of the same text by the same voice in one call: each is then also compared with the others.
 --max-gap <seconds>: a longer silence inside a take is a FAIL. --hard-words "<name>, <term>": Whisper often misspells
-these, so a wrong word there is LISTEN. Whisper must already be installed with that model file; nothing is downloaded.
+these, so a wrong word there is LISTEN. The word check is for English only. Whisper must already be installed with that model file; nothing is downloaded.
 Exit: 0 all PASS, 1 any FAIL, 2 bad input or setup, 3 no FAIL but some LISTEN.
 """
-import argparse, functools, importlib.util, json, math, os, re, shutil, struct, subprocess, sys, tempfile
+import argparse, functools, hashlib, importlib.util, io, json, math, os, re, shutil, struct, subprocess, sys, tempfile
 
 try:
     import numpy as np
@@ -20,8 +20,20 @@ except ImportError:
 
 FAIL = {"clipping", "dropout", "cut-start", "cut-end", "silent", "long-gap", "missing-word", "extra-word", "wrong-word"}
 UNITS = {"km": "kilometers", "cm": "centimeters", "mm": "millimeters", "kg": "kilograms", "mph": "miles per hour"}
+FILLERS = {"uhm", "hmmm"}  # what normal() makes of "um", "uh", "hmm" and the like; Whisper often leaves them out
+# what Whisper's normaliser deletes without a word, put into words first: else a take without it would pass
+SPOKEN = [(r"\s*(?:km\s?/\s?h|\bkph)\b", " kilometers per hour"), (r"\s*\bm\s?/\s?s\b", " meters per second"), (r"[()\[\]<>]", " "),
+          (r"\s*°\s*C\b", " degrees Celsius"), (r"\s*°\s*F\b", " degrees Fahrenheit"), ("°", " degrees "), (r"(?i)(?<=\d)[\s-]*mm\b", " millimeters"),
+          (r"(?<!\w)[-\u2212\u2013](?=\d)", "minus "), (r"#(?=\d)", "number "), ("&", " and "), (r"\+", " plus "), ("=", " equals "), ("@", " at "),
+          ("\u00d7", " times "), ("\u00f7", " divided by "), (r"(?i)\b(?:um|uh)\b", "uhm"), (r"(?i)\b(?:hmm|mm|mhm|mmm)\b", "hmmm")]
 _plain = None
-HOP = 0.005  # seconds between measuring frames
+HOP = 0.005  # seconds between measuring frames, before rounding to whole samples; for a time use grid()
+
+
+def grid(sr):
+    """Samples from one measuring frame to the next, and the seconds that really are: at 44100 Hz not exactly HOP."""
+    hop = int(HOP * sr)
+    return hop, hop / sr
 
 
 def stop(why):
@@ -31,15 +43,16 @@ def stop(why):
 
 def use_whisper_python():
     """Whisper lives in the interpreter that the `whisper` command names; if this one lacks it, start again there."""
-    if np is not None and importlib.util.find_spec("whisper"):
+    if np is not None and (importlib.util.find_spec("whisper") or "--no-words" in sys.argv):
         return
     exe = shutil.which("whisper")
     if exe and not os.environ.get("CHECK_TAKE_CHILD"):
-        first = open(exe, "rb").readline().decode(errors="replace").strip()
-        if first.startswith("#!") and os.path.exists(first[2:].split()[0]):
-            os.environ["CHECK_TAKE_CHILD"] = "1"
-            py = first[2:].split()[0]
-            os.execv(py, [py, os.path.abspath(sys.argv[0]), *sys.argv[1:]])
+        with open(exe, "rb") as f:
+            py = (f.readline(4096).decode(errors="replace").strip()[2:].split() or [""])[0]
+        if not re.fullmatch(r"python[\d.]*", os.path.basename(py)) or not os.path.exists(py):  # a shell would run this file as its own script
+            stop(f"{exe} does not name the Python that Whisper is installed in. Start this script with that Python")
+        os.environ["CHECK_TAKE_CHILD"] = "1"
+        os.execv(py, [py, os.path.abspath(sys.argv[0]), *sys.argv[1:]])
     if np is None:
         stop("needs numpy; this script installs nothing")
 
@@ -48,7 +61,11 @@ def read_wav(path):
     """One channel as floats, from 16, 24 or 32-bit WAV. Ignores size fields, which a streamed WAV leaves unset."""
     with open(path, "rb") as f:
         b = f.read()
-    fmt, data = b.find(b"fmt "), b.find(b"data")
+    at, fmt, data = 12, -1, -1
+    while at + 8 <= len(b) and data < 0:  # from part to part: a title or comment may hold the letters "data" too
+        fmt, data = at if b[at:at + 4] == b"fmt " else fmt, at if b[at:at + 4] == b"data" else -1
+        size = int.from_bytes(b[at + 4:at + 8], "little")
+        at += 8 + size + size % 2
     if b[:4] != b"RIFF" or fmt < 0 or data < 0:
         raise ValueError(f"{path}: not a WAV file")
     ch, sr = int.from_bytes(b[fmt + 10:fmt + 12], "little"), int.from_bytes(b[fmt + 12:fmt + 16], "little")
@@ -88,7 +105,7 @@ def runs(mask, least):
 
 def pitch(x, sr):
     """Pitch in Hz every HOP, 0 where unvoiced; and how periodic each frame is."""
-    n, hop, size = int(0.04 * sr), int(HOP * sr), 1 << int(np.ceil(np.log2(0.08 * sr)))
+    n, hop, size = int(0.04 * sr), grid(sr)[0], 1 << int(np.ceil(np.log2(0.08 * sr)))
     f = np.array(frames(x, n, hop), dtype=np.float32)
     level = np.sqrt((f ** 2).mean(1)) if len(f) else np.zeros(0)
     w = np.hanning(n).astype(np.float32)
@@ -104,7 +121,7 @@ def pitch(x, sr):
 
 def sound_hits(x, sr):
     """-> [(kind, start, end, detail)] from the waveform alone, times in seconds."""
-    hits, hop = [], int(HOP * sr)
+    hits, (hop, tick) = [], grid(sr)
     if not len(x) or np.abs(x).max() < 0.003:
         return [("silent", 0.0, len(x) / sr, "no speech in the file")]
     e = np.sqrt((frames(x, hop, hop) ** 2).mean(1) + 1e-14)
@@ -115,9 +132,9 @@ def sound_hits(x, sr):
     for a, b in runs(np.abs(x) >= 0.999, 3):
         add("clipping", a / sr, b / sr, f"{b - a} samples at full scale")
     if rel[0] > -20:
-        add("cut-start", 0, HOP, f"starts at {rel[0]:.0f} dB against speech level")
+        add("cut-start", 0, tick, f"starts at {rel[0]:.0f} dB against speech level")
     if db(np.sqrt((x[-hop:] ** 2).mean()) / loud) > -20:
-        add("cut-end", len(x) / sr - HOP, len(x) / sr, "ends inside loud sound")
+        add("cut-end", len(x) / sr - tick, len(x) / sr, "ends inside loud sound")
 
     # a hole: near-digital silence for 4 ms or more with speech right up to both sides. For a long one the
     # last and first 20 ms must be loud as a whole, because a real pause fades
@@ -168,12 +185,12 @@ def sound_hits(x, sr):
     k = min(len(f0), len(density))
     white = (np.ptp(density[:k], axis=1) < 8) & (level[:k] > -22) & (strength[:k] < 0.5)
     for a, b in runs(white, 10):
-        add("noise-burst", a * HOP, b * HOP, "loud sound with a flat spectrum")
+        add("noise-burst", a * tick, b * tick, "loud sound with a flat spectrum")
 
     at = np.flatnonzero((f0[:k] > 0) & (level[:k] > -20))
     size, when = lasting(level[at], 120, 600)
     if abs(size) > 9:
-        add("level-step", at[when] * HOP, at[when] * HOP, f"{size:+.0f} dB from here on")
+        add("level-step", at[when] * tick, at[when] * tick, f"{size:+.0f} dB from here on")
 
     # pitch: a leap inside one unbroken voiced stretch, or a wobble faster than a voice makes
     st = np.where(f0 > 0, 12 * np.log2(np.maximum(f0, 1) / 100), np.nan)
@@ -184,7 +201,7 @@ def sound_hits(x, sr):
             jump = abs(np.median(q2) - np.median(p))
             octave = min(abs(jump - 12), abs(jump - 19)) < 1.5  # creak and tracker slips, not a leap
             if jump > 5 and not octave and max(np.ptp(p), np.ptp(q2)) < 2 and level[min(a + i, k - 1)] > -18:
-                add("pitch-jump", (a + i) * HOP, (a + i + 3) * HOP, f"{jump:.0f} semitones in 15 ms")
+                add("pitch-jump", (a + i) * tick, (a + i + 3) * tick, f"{jump:.0f} semitones in 15 ms")
                 break
         if b - a >= 60:
             smooth = np.convolve(s, np.ones(3) / 3, "valid")
@@ -193,7 +210,7 @@ def sound_hits(x, sr):
             turns = [t for n, t in enumerate(turns) if n == 0 or abs(w[t] - w[turns[n - 1]]) > 0.8]
             fast = np.array([6 <= v - u <= 14 for u, v in zip(turns, turns[1:])], bool)  # 7 to 17 swings a second
             for u, v in runs(fast, 6)[:1]:
-                add("warble", (a + turns[u]) * HOP, (a + turns[v]) * HOP, f"pitch swings {v - u} times in {(turns[v] - turns[u]) * HOP:.2f} s")
+                add("warble", (a + turns[u]) * tick, (a + turns[v]) * tick, f"pitch swings {v - u} times in {(turns[v] - turns[u]) * tick:.2f} s")
 
     # one sound held: the spectrum shape does not change; one sound repeated: it returns whole
     shape = density[:k] - density[:k].mean(1, keepdims=True)
@@ -204,7 +221,7 @@ def sound_hits(x, sr):
     if k > 12:
         held[6:-6] = (np.abs(shape[12:] - shape[:-12]).max(1) < 3) & (level[6:k - 6] > -20)
     for a, b in runs(held, 90):
-        add("stretched", a * HOP, b * HOP, f"one sound held for {(b - a) * HOP:.2f} s")
+        add("stretched", a * tick, b * tick, f"one sound held for {(b - a) * tick:.2f} s")
     for lag in range(14, 61, 1):  # 70 to 300 ms
         if k <= 2 * lag:
             break
@@ -213,7 +230,7 @@ def sound_hits(x, sr):
         flat = np.convolve((fine[7:] * fine[:-7]).sum(1), np.ones(lag) / lag, "valid")[:len(mean)]
         lv = np.convolve(level[:k], np.ones(lag) / lag, "valid")[:len(mean)]
         for a, b in runs((mean[:len(flat)] > 0.975) & (flat[:len(mean)] < 0.985) & (lv[:len(flat)] > -20), 1)[:1]:
-            add("repeated", a * HOP, (a + 2 * lag) * HOP, f"{lag * HOP * 1000:.0f} ms of sound comes twice")
+            add("repeated", a * tick, (a + 2 * lag) * tick, f"{lag * tick * 1000:.0f} ms of sound comes twice")
             return hits
     return hits
 
@@ -243,12 +260,9 @@ def echo(x, sr):
     return float(c.max() / np.median(c)), float(late[c.argmax()])
 
 
-STEP = 0.01  # seconds between the frames used to compare sounds
-
-
 def picture(x, sr):
-    """-> loudness in 20 bands, loudness, pitch; every STEP, in dB against speech level."""
-    hop, n = int(STEP * sr), int(0.03 * sr)
+    """-> loudness in 20 bands, loudness, pitch; every second frame of grid(), in dB against speech level."""
+    hop, n = 2 * grid(sr)[0], int(0.03 * sr)
     f = frames(x, n, hop)
     spec, fr = np.abs(np.fft.rfft(f * np.hanning(n), axis=1)) ** 2, np.fft.rfftfreq(n, 1 / sr)
     edge = np.geomspace(90, min(8000, sr / 2), 21)
@@ -261,7 +275,7 @@ def picture(x, sr):
 def said_twice(x, sr, allowed=0):
     """A stretch of 0.22 to 0.75 s that comes again at once. Whisper writes such a repeat down only once.
     `allowed`: how many times the script itself repeats a word."""
-    band, level, _ = picture(x, sr)
+    (band, level, _), step = picture(x, sr), 2 * grid(sr)[1]
     band = band - 0.5 * band.mean(1, keepdims=True)
     found = []
     for lag in range(22, 76):
@@ -278,7 +292,7 @@ def said_twice(x, sr, allowed=0):
     for far, s, lag in sorted(found):
         if far < 5.3 and all(abs(s - h[0]) > 75 for h in hits):
             hits.append((s, lag))
-    return [("said-twice", round(s * STEP, 3), round((s + 2 * lag) * STEP, 3), "the same sound comes twice in a row; was a word repeated?") for s, lag in hits[allowed:]]
+    return [("said-twice", round(s * step, 3), round((s + 2 * lag) * step, 3), "the same sound comes twice in a row; was a word repeated?") for s, lag in hits[allowed:]]
 
 
 def warp(a, b):
@@ -320,7 +334,7 @@ def compare(takes):
         return [[] for _ in takes]
     seen, out = [picture(*t) for t in takes], []
     for n, (band, level, f0) in enumerate(seen):
-        level_off, pitch_off, extra, hole, strange, hits = [], [], [], [], [], []
+        level_off, pitch_off, extra, hole, strange, hits, step = [], [], [], [], [], [], 2 * grid(takes[n][1])[1]
         for other in [o for k, o in enumerate(seen) if k != n][:3]:
             j = warp(band, other[0])
             both = (level > -22) & (other[1][j] > -22)
@@ -332,7 +346,7 @@ def compare(takes):
             hole.append((level < -30) & (steady > -20))
             shape, near = band - band.mean(1, keepdims=True), other[0][j] - other[0][j].mean(1, keepdims=True)
             strange.append(np.where((level > -18) & (other[1][j] > -22), np.sqrt(((shape - near) ** 2).mean(1)), 0))
-        add = lambda kind, a, b, why: hits.append((kind, round(float(a * STEP), 3), round(float(b * STEP), 3), why))  # noqa: E731
+        add = lambda kind, a, b, why: hits.append((kind, round(float(a * step), 3), round(float(b * step), 3), why))  # noqa: E731
         for kind, off, side, span, least, unit in (("level-step", level_off, 40, 120, 4.2, "dB"), ("pitch-step", pitch_off, 30, 90, 3.2, "semitones")):
             many = np.sum(~np.isnan(off), 0) >= 2
             at = np.flatnonzero(many)
@@ -354,15 +368,15 @@ def compare(takes):
 
 def gaps(x, sr, most):
     """Silences inside the take that are longer than the session allows."""
-    hop = int(HOP * sr)
+    hop, tick = grid(sr)
     e = np.sqrt((frames(x, hop, hop) ** 2).mean(1) + 1e-14)
     quiet = runs(db(e / np.percentile(e, 95)) < -35, 1) if len(e) else []
-    return [("long-gap", round(float(a * HOP), 3), round(float(b * HOP), 3), f"{(b - a) * HOP:.2f} s of silence; the session allows {most} s")
-            for a, b in quiet if a > 0 and b < len(e) and (b - a) * HOP > most]
+    return [("long-gap", round(float(a * tick), 3), round(float(b * tick), 3), f"{(b - a) * tick:.2f} s of silence; the session allows {most} s")
+            for a, b in quiet if a > 0 and b < len(e) and (b - a) * tick > most]
 
 
 def transcribe(x, sr, model):
-    """-> [(word, start, end, probability)]"""
+    """-> [(word, start, end, probability)], without the words that Whisper makes up in the quiet after the last sound"""
     y = np.interp(np.arange(0, len(x) / sr, 1 / 16000), np.arange(len(x)) / sr, lowpass(x, sr)).astype(np.float32)
     r = model.transcribe(y, language="en", fp16=False, word_timestamps=True, condition_on_previous_text=False)
     out = []
@@ -371,6 +385,12 @@ def transcribe(x, sr, model):
             out[-1] = (out[-1][0] + w["word"], out[-1][1], float(w["end"]), min(out[-1][3], float(w["probability"])))
         else:
             out.append((w["word"].strip(), float(w["start"]), float(w["end"]), float(w["probability"])))
+    hop, tick = grid(sr)
+    e = np.sqrt((frames(x, hop, hop) ** 2).mean(1) + 1e-14)
+    sound = runs(db(e / np.percentile(e, 95)) > -40, 4)
+    # its start is often put a little early, at the end of the last real word; a real last word starts 0.2 s or more before the end
+    while out and sound and out[-1][1] >= sound[-1][1] * tick - (0.12 if out[-1][3] < 0.5 else 0):
+        out.pop()
     return out
 
 
@@ -407,9 +427,9 @@ def normal(text):
     if _plain is None:
         from whisper.normalizers import EnglishTextNormalizer
         _plain = EnglishTextNormalizer()
-    text = re.sub(r"\s*(?:km\s?/\s?h|\bkph)\b", " kilometers per hour", re.sub(r"\s*\bm\s?/\s?s\b", " meters per second", text))
-    words = _plain(re.sub(r"\s*°\s*C\b", " degrees Celsius", text)).replace("cannot", "can not").split()
-    return [UNITS.get(w, w) for w in words]
+    for sign, words in SPOKEN:
+        text = re.sub(sign, words, text)
+    return [part for w in _plain(text).replace("cannot", "can not").split() for part in UNITS.get(w, w).split()]
 
 
 def bones(words):
@@ -474,6 +494,8 @@ def differences(words, script, hard=()):
                 kind = "unclear-word"  # "reached the" runs together in natural speech too
             elif kind == "wrong-word" and alike(want[a:b], got[c:d], hard):
                 kind = "unclear-word"  # a person decides
+            if a < b and FILLERS.issuperset(want[a:b]):
+                kind = "unclear-word"  # Whisper leaves out an "um" that was said
             yield kind, want[a:b], got[c:d], source[a:b], where[c:d], where[c][0] if c < len(where) else len(words)
 
 
@@ -512,14 +534,14 @@ def hard_start(x, sr, script):
     or "k" may start hard by nature, so those are not judged."""
     if not re.match(r"[^a-z0-9]*(?:[flmnrsvwyz]|h[aeiou]|th|sh|wh)", script.lower()):
         return []
-    hop = int(HOP * sr)
+    hop, tick = grid(sr)
     e = np.sqrt((frames(x, hop, hop) ** 2).mean(1) + 1e-14)
     e = db(e / np.percentile(e, 95))
     full = int(np.argmax(e > -12))
     quiet = np.flatnonzero(e[:full] < -38)
-    if not len(quiet) or (full - quiet[-1]) * HOP > 0.011:
+    if not len(quiet) or (full - quiet[-1]) * tick > 0.011:
         return []
-    return [("hard-start", round(float(quiet[-1] * HOP), 3), round(full * HOP, 3), "the first word starts at full level; is its beginning missing?")]
+    return [("hard-start", round(float(quiet[-1] * tick), 3), round(full * tick, 3), "the first word starts at full level; is its beginning missing?")]
 
 
 def release_length(word):
@@ -533,10 +555,10 @@ def release_length(word):
 
 def after_last(x, sr, end, word=""):
     """Sound that comes back after the last word has died away. The release of a final stop is part of the word."""
-    hop = int(HOP * sr)
+    hop, tick = grid(sr)
     e = np.sqrt((frames(x, hop, hop) ** 2).mean(1) + 1e-14)
     rel = db(e / np.percentile(e, 95))
-    start = int(max(0, end - 0.1) / HOP)
+    start = int(max(0, end - 0.1) / tick)
     quiet = runs(rel[start:] < -38, 12)
     if not quiet:
         return []
@@ -548,9 +570,9 @@ def after_last(x, sr, end, word=""):
         else:
             sounds.append((first + a, first + b))
     sounds = [q for q in sounds if q[1] - q[0] >= 4]
-    if sounds and (sounds[0][0] - shut) * HOP <= 0.15 and (sounds[0][1] - sounds[0][0]) * HOP <= release_length(word):
+    if sounds and (sounds[0][0] - shut) * tick <= 0.15 and (sounds[0][1] - sounds[0][0]) * tick <= release_length(word):
         sounds = sounds[1:]
-    return [("tail-noise", round(a * HOP, 3), round(b * HOP, 3), "sound after the last word") for a, b in sounds[:1]]
+    return [("tail-noise", round(a * tick, 3), round(b * tick, 3), "sound after the last word") for a, b in sounds[:1]]
 
 
 def lowpass(x, sr):
@@ -565,10 +587,10 @@ def reading(x, sr, count):
     f0, _, _ = pitch(x, sr)
     st = 12 * np.log2(f0[f0 > 0] / np.median(f0[f0 > 0])) if (f0 > 0).any() else np.zeros(1)
     st = st[np.abs(st) < 10]
-    hop = int(HOP * sr)
+    hop, tick = grid(sr)
     e = np.sqrt((frames(x, hop, hop) ** 2).mean(1) + 1e-14)
-    quiet = runs(db(e / np.percentile(e, 95)) < -35, int(0.12 / HOP))
-    inner = [(b - a) * HOP for a, b in quiet if a > 0 and b < len(e)]
+    quiet = runs(db(e / np.percentile(e, 95)) < -35, int(0.12 / tick))
+    inner = [(b - a) * tick for a, b in quiet if a > 0 and b < len(e)]
     spoken = np.flatnonzero(db(e / np.percentile(e, 95)) > -35)
     falls = []
     for a, b in quiet:  # pitch at the end of a phrase against the whole take
@@ -576,7 +598,7 @@ def reading(x, sr, count):
         if (end > 0).sum() >= 10:
             falls.append(12 * np.log2(np.median(end[end > 0][-10:]) / np.median(f0[f0 > 0])))
     return {"pitch_hz": round(float(np.median(f0[f0 > 0])) if (f0 > 0).any() else 1.0, 1), "pitch_spread_semitones": round(float(st.std()), 2),
-            "phrase_end_semitones": round(float(np.mean(falls)), 1) if falls else 0.0, "words_per_minute": round(count / max(0.1, (spoken[-1] - spoken[0]) * HOP) * 60),
+            "phrase_end_semitones": round(float(np.mean(falls)), 1) if falls else 0.0, "words_per_minute": round(count / max(0.1, (spoken[-1] - spoken[0]) * tick) * 60),
             "pauses": len(inner), "longest_pause": round(max(inner, default=0), 2)}
 
 
@@ -587,6 +609,7 @@ def verdict(hits, words_checked=True):
 
 
 def whisper_file(name):
+    name = {"large": "large-v3", "turbo": "large-v3-turbo"}.get(name, name)  # as Whisper stores them
     return os.path.join(os.getenv("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "whisper", name + ".pt")
 
 
@@ -597,6 +620,10 @@ def load_whisper(name):
         stop("check_take: the openai-whisper command is not installed; ask the owner, do not install it")
     if not os.path.exists(whisper_file(name)):
         stop(f"check_take: Whisper model {name} is not installed at the usual place; ask the owner, do not download it")
+    with open(whisper_file(name), "rb") as f:  # Whisper itself would replace a damaged file by a download
+        found = hashlib.sha256(f.read()).hexdigest()
+    if whisper._MODELS.get(name, "").split("/")[-2:-1] != [found]:
+        stop(f"check_take: the file of Whisper model {name} is damaged or not the one Whisper expects; tell the owner, do not download it")
     return whisper.load_model(name)
 
 
@@ -618,7 +645,7 @@ def plants(x, sr, others):
     rng, loud = np.random.default_rng(5), np.percentile(np.abs(x), 95)
     band, level, f0 = picture(x, sr)
     near = np.convolve((f0 > 0) & (level > -12), np.ones(30), "same") - np.abs(np.arange(len(level)) - len(level) / 2) / len(level) * 20
-    i = int((near.argmax() * STEP) * sr)  # inside a word, near the middle
+    i = int(near.argmax()) * 2 * grid(sr)[0]  # inside a word, near the middle
     word = x[i:i + int(0.35 * sr)]
     half = lambda g: np.r_[x[:i], x[i:] * g]  # noqa: E731
     out = [("hiss", x + rng.normal(0, loud * 0.05, len(x)), "noise-floor"),
@@ -650,8 +677,36 @@ def selftest_on(paths):
     return 1 if missed else 0
 
 
+def stops(run, *args):
+    """Whether this ends with exit 2 and a printed message."""
+    told, sys.stderr = sys.stderr, io.StringIO()
+    try:
+        run(*args)
+    except SystemExit as e:
+        return e.code == 2 and bool(sys.stderr.getvalue())
+    finally:
+        sys.stderr = told
+    return False
+
+
+def long_take(sr):
+    """102 s in which a voice speaks for 0.5 s every 1.02 s -> the sound, and the true start of each word"""
+    x, word = np.random.default_rng(1).normal(0, 1e-4, 102 * sr), voice(sr, 0.6)[int(0.05 * sr):int(0.55 * sr)]
+    at = [0.3 + 1.02 * n for n in range(99)]
+    for t in at:
+        x[round(t * sr):round(t * sr) + len(word)] += word
+    return x, at
+
+
 def selftest():
     sr, rng = 24000, np.random.default_rng(1)
+    for rate in (44100, 22050, 48000):  # 5 ms are no whole number of samples at the first two; the times must not drift
+        x, at = long_take(rate)
+        silences = gaps(x, rate, 0.3)
+        assert len(silences) == 98 and max(abs(g[2] - t) for g, t in zip(silences, at[1:])) < 0.02, (rate, silences[-1], at[-1])
+        assert abs(after_last(x, rate, at[-2] + 0.5, "sea")[0][1] - at[-1]) < 0.02, rate
+        band, level, f0 = picture(x, rate)
+        assert abs(np.flatnonzero(level > -20)[-1] - np.flatnonzero(f0)[-1]) < 6 and abs(np.flatnonzero(f0)[-1] * 2 * grid(rate)[1] - at[-1] - 0.45) < 0.06, rate
     gap = rng.normal(0, 1e-4, sr // 4)
     base = np.concatenate([gap, voice(sr, 1.2), gap, voice(sr, 1.0, 140), gap])
     t0 = 0.8  # inside the first phrase
@@ -721,10 +776,38 @@ def selftest():
         assert np.abs(wav(24, 2, deep.view(np.uint8).reshape(-1, 4)[:, :3].tobytes()) - base).max() < 1e-6
         assert np.abs(wav(16, 2, np.stack([base * 0, base * 32767], 1).astype("<i2").tobytes()) - base).max() < 1e-4
         assert np.abs(wav(32, 1, base.astype("<f4").tobytes(), 3) - base).max() < 1e-6
+        note = b"LIST" + struct.pack("<I", 13) + b"metadata, by\0\0"  # letters "data" in a comment, and an odd length
+        with open(path, "wb") as f:
+            f.write(b"RIFF\xff\xff\xff\xffWAVE" + note + b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, sr, sr * 2, 2, 16) + note + b"data\xff\xff\xff\xff" + (base * 32767).astype("<i2").tobytes())
+        assert len(read_wav(path)[0]) == len(base) and np.abs(read_wav(path)[0] - base).max() < 1e-4
+        real, py = (shutil.which, importlib.util.find_spec, os.execv), os.path.join(d, "python3.12")
+        started, shutil.which, importlib.util.find_spec = [], lambda n: path, lambda n: None
+        os.execv = lambda p, args: started.append(p)
+        open(py, "w").close()
+        child = os.environ.pop("CHECK_TAKE_CHILD", None)
+        try:  # the first line of the `whisper` command must name a Python; a shell or env must not be started
+            for first in ("#!/bin/sh", "#!/usr/bin/env python3", "\x7fELF", ""):
+                with open(path, "w") as f:
+                    f.write(first + "\n")
+                assert stops(use_whisper_python) and not started, first
+            with open(path, "w") as f:
+                f.write(f"#!{py}\n")
+            use_whisper_python()
+            assert started == [py]
+        finally:
+            shutil.which, importlib.util.find_spec, os.execv = real
+            os.environ.pop("CHECK_TAKE_CHILD", None)
+            if child:
+                os.environ["CHECK_TAKE_CHILD"] = child
         open(path, "wb").write(b"ID3 not a wav")
         empty = path + ".wav"
         with open(empty, "wb") as f:
             f.write(b"RIFF\xff\xff\xff\xffWAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, sr, sr * 2, 2, 16) + b"data\0\0\0\0")
+        good = path + ".good.wav"
+        with open(good, "wb") as f:
+            f.write(b"RIFF\xff\xff\xff\xffWAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, sr, sr * 2, 2, 16) + b"data\xff\xff\xff\xff" + (base * 32767).astype("<i2").tobytes())
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "--no-words", good, "--json", os.path.join(d, "none", "r.json")], capture_output=True, text=True)
+        assert r.returncode == 2 and "does not exist" in r.stderr, r
         for args in (["--no-words", path], ["--no-words", path + "x"], ["--no-words", empty]):
             r = subprocess.run([sys.executable, os.path.abspath(__file__), *args], capture_output=True, text=True)
             assert r.returncode == 2 and "cannot use this file" in r.stderr and "Traceback" not in r.stderr, r
@@ -736,9 +819,10 @@ def selftest():
         print("check_take selftest: planted sound faults found; word check SKIPPED, no Whisper here")
         return
     class Fake:  # a transcript with one word dropped, one changed, one added
+        at, sure = 0.2, 0.9  # seconds for each word; its probability
         def __init__(self, text): self.text = text
         def transcribe(self, y, **k):
-            return {"segments": [{"words": [{"word": " " + w, "start": 0.2 * n, "end": 0.2 * n + 0.2, "probability": 0.9} for n, w in enumerate(self.text.split())]}]}
+            return {"segments": [{"words": [{"word": " " + w, "start": self.at * n, "end": self.at * (n + 1), "probability": self.sure} for n, w in enumerate(self.text.split())]}]}
     said = "The twenty-five birds can not fly."
     word = lambda heard: [h[0] for h in word_hits(base, sr, said, Fake(heard))[0] if h[0] != "tail-noise"]  # noqa: E731
     assert word("The 25 birds cannot fly.") == [], word("The 25 birds cannot fly.")
@@ -767,6 +851,37 @@ def selftest():
     better = word_hits(base, sr, "Look at Okafor.", Fake("Look but Ockeffer."), lambda: Fake("Look at Ockeffer."), ["Okafor"])
     assert verdict(better[0]) == "LISTEN" and better[1][1][0] == "at"  # one model slipped on "at": the other one's words are used
     assert kinds2(second) == ["unclear-word"] and kinds2(first) == ["wrong-word"]
+    # what Whisper's normaliser would delete: the right take is clean, a take without it is not
+    for script, right, short in (("The whale (a mammal) swims.", "The whale, a mammal, swims.", "The whale swims."), ("It is [very] big.", "It is very big.", "It is big."),
+                                 ("It is 5 mm long.", "It is five millimeters long.", "It is five long."), ("Salt & pepper.", "Salt and pepper.", "Salt pepper."),
+                                 ("It was -5 degrees.", "It was minus five degrees.", "It was five degrees."), ("Turn 90\u00b0 left.", "Turn 90 degrees left.", "Turn 90 left."),
+                                 ("Rule #1 is this.", "Rule number one is this.", "Rule one is this."), ("2 + 2 = 4", "Two plus two equals four.", "Two two four.")):
+        assert not [k for k in heard(right, script) if k != "unclear-word"] and set(heard(short, script)) & FAIL, (script, heard(right, script), heard(short, script))
+    assert not heard("Um, wait.", "Um, wait.") and heard("Wait.", "Um, wait.") == ["unclear-word"] and heard("Um, wait.", "Wait.") == ["extra-word"]
+    assert not heard("It ran at 70 mph.", "It ran at seventy miles per hour.") and heard("It ran at 70.", "It ran at 70 mph.") == ["missing-word"]
+    late = np.r_[base, rng.normal(0, 1e-4, sr)]  # Whisper writes a word into the quiet after the end
+    ghost = Fake("The 25 birds can not fly. It will be done")
+    spot = lambda model, x: [h[0] for h in word_hits(x, sr, said, model)[0] if h[0] in FAIL]  # noqa: E731
+    for ghost.at in (0.5, 0.41):  # 0.41: it starts 0.08 s before the voice has died away
+        ghost.sure = 0.05 if ghost.at < 0.5 else 0.9
+        ghost.text = "The 25 birds can not fly. It" if ghost.at < 0.5 else ghost.text
+        assert not spot(ghost, np.r_[base[:int(2.54 * sr)], late[-sr:]] if ghost.at < 0.5 else late), ghost.at
+    ghost.at, ghost.sure, ghost.text = 0.5, 0.9, "The 25 birds can not fly. It will be done"
+    assert spot(ghost, np.r_[base, voice(sr, 1.5), gap]) == ["extra-word"]  # the same words with a voice under them are really there
+    with tempfile.TemporaryDirectory() as d:  # a damaged model file: a message, and no download
+        import urllib.request
+        old, real = os.environ.get("XDG_CACHE_HOME"), urllib.request.urlopen
+        os.environ["XDG_CACHE_HOME"], asked = d, []
+        urllib.request.urlopen = lambda *a, **k: asked.append(a) or (_ for _ in ()).throw(OSError("no network in this test"))
+        try:
+            os.makedirs(os.path.join(d, "whisper"))
+            with open(whisper_file("tiny.en"), "wb") as f:
+                f.write(b"damaged")
+            assert stops(load_whisper, "tiny.en") and stops(load_whisper, "base.en") and not asked
+            assert whisper_file("turbo").endswith("large-v3-turbo.pt") and whisper_file("large").endswith("large-v3.pt")
+        finally:
+            urllib.request.urlopen = real
+            os.environ.pop("XDG_CACHE_HOME") if old is None else os.environ.update(XDG_CACHE_HOME=old)
     assert align("a b c a b d".split(), "a b c a b x d".split()) == [(5, 5, 5, 6)]
     print("check_take selftest: every planted sound and word fault found; clean speech, natural word endings and misspelt names pass")
 
@@ -782,6 +897,8 @@ def main():
         return selftest_on(a.takes) if a.takes else selftest()
     if not a.takes or not (a.no_words or (a.script and a.whisper_model)):
         ap.error("give takes, and either --script with --whisper-model, or --no-words")
+    if a.json and not os.path.isdir(os.path.dirname(os.path.abspath(a.json))):
+        stop(f"check_take: the folder of {a.json} does not exist")
     try:
         sounds = [read_wav(p) for p in a.takes]
         script = "" if a.no_words else open(a.script, encoding="utf-8").read()
