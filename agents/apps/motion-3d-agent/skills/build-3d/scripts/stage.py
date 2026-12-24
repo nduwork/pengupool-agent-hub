@@ -139,7 +139,9 @@ class Stage:
         """(at, aim) for a camera that holds these subjects over the given frames, inside the margin.
         side: degrees around the subject from its +X; above: degrees up; pan shifts the subject in the frame."""
         pick = range(0, len(self.frames), max(1, len(self.frames) // 12)) if frames is None else [f - self.first for f in frames]
-        pts = np.concatenate([self.family_verts(n, i) for n in names for i in pick])
+        # face patches lie on the body and follow the voice: left out, or a talking mouth would move the camera
+        parts = [k for n in names for k in self.family(n) if self.nodes[k].mesh is not None and not self.nodes[k].patch]
+        pts = np.concatenate([self.verts(k, i) for k in parts for i in pick])
         lo, hi = pts.min(axis=0), pts.max(axis=0)
         aim, a, e = (lo + hi) / 2, math.radians(side), math.radians(above)
         way = np.array([math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e)])

@@ -135,6 +135,11 @@ def moving_scene():
 
 def moving():
     st, checks = moving_scene()
+    import shapes as S
+    st.add("Mouth", S.block((0.1, 0.1, 0.1)), "P", "Torso", (0, -3, 0), patch=True, keys={"open": S.block((0.1, 9, 9)).v})
+    shut = np.array(st.fit(["Walker"]))
+    st.talk([("Mouth", "open")], 1.0)
+    assert np.allclose(shut, st.fit(["Walker"])), "a talking mouth moves the camera"
     found = check.judge(checks, sample(st, checks)[0])
     assert not found, report(found)
     print("ok  the motion library passes: walk, joint, car on a curve, fall, squash, carry")
@@ -182,6 +187,9 @@ def selftest():
             st.floor["wall"] = "Cream"
         if plant == "over a plain block":
             st.add("Box", S.block((0.1, 3, 3), 0.01, 1), "Red", at=(-1, 0, 1.5), role="sign")
+        if plant == "tiny target":
+            st.add("Speck", S.ball(0.02), "Red", "Hero", at=(0.4, 0, 0))
+            st.nodes["Name"].points_at = ("Speck", (0.02, 0, 0))
         if plant == "wrong part":
             label(st, "Fact", "The hat", (0.8, 0.8), "Hero.arm.L", (0.1, 0, 0))
         if plant == "wrong number":
@@ -197,7 +205,7 @@ def selftest():
              "flicker": "19 flicker", "close": "20 framing", "edge": "21 labels", "tiny": "21 labels", "pale": "21 labels",
              "wordy": "21 labels", "crowded": "21 labels", "behind": "21 labels", "comes loose": "17 one piece",
              "nobody holds it": "10 undeclared", "leaning": "20 framing", "turned away": "20 framing",
-             "over a plain block": "21 labels", "wrong part": "21 labels", "wrong number": "21 labels"}
+             "over a plain block": "21 labels", "wrong part": "21 labels", "tiny target": "21 labels", "wrong number": "21 labels"}
     for plant, rule in cases.items():
         about = {"wrong part": "Hero.hat", "wrong number": "Hero.arm.*"}.get(plant)
         facts = [{"id": "x", "claim": "2 arms", "labels": ["Fact"], "check": {"kind": "count", "match": about}}] if about else []

@@ -10,7 +10,7 @@ import sys
 
 from physics import AXES, BadInput, column, dot, matrix, pos, reader, relative, report, span, sub
 
-FREE = ("flies", "swims", "floats", "space", "hangs", "jumps", "thrown")  # why nothing need be underneath
+FREE = ("flies", "swims", "floats", "space", "hangs", "jumps", "thrown", "feet")  # why nothing need be underneath
 
 
 def level(a, b):

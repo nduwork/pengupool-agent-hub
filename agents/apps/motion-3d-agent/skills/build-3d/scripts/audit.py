@@ -241,6 +241,10 @@ def judge(st, checks):
                         bad("21 labels", p.name, i, f"covers part of {o.name}", "WARN")
         if hasattr(p, "points_at"):
             part, point = p.points_at
+            if any(st.nodes[x].mesh is not None for x in st.family(part)):
+                q, _ = project(st, st.family_verts(part, on[len(on) // 2]), on[len(on) // 2])
+                if np.ptp(q, axis=0).max() < 0.6 * text.fit[0] / k:  # the marker is 0.4 of a letter's height wide
+                    bad("21 labels", p.name, on[len(on) // 2], f"its marker hides {part}, which is that small: move closer", "WARN")
             for i in {on[0], on[len(on) // 2], on[-1]}:
                 m = st.world(part, i)
                 tip = m[:3, :3] @ point + m[:3, 3]
