@@ -18,6 +18,9 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 
 Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its value only.
 
+In `presenter`, the character points at each part you name in `STEPS`: the whole arm, one smooth move for each step, back
+to rest after the last. The voice never drives it: it moves the mouth only. `WING = False` keeps the arm down.
+
 ## Calls inside the marked parts
 
 | Call | For |

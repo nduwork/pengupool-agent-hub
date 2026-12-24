@@ -1,0 +1,8 @@
+[
+  {"words": "Three worlds, one scale", "check": "plain"},
+  {"claim": "The Earth is 12,756 km across", "source": "https://science.nasa.gov/earth/facts/", "title": "Earth Facts, NASA Science", "quote": "With an equatorial diameter of 7,926 miles (12,756 kilometers)", "shown": "true", "part": "Earth", "measure": "radius", "number": 6378, "unit": "km", "words": "Earth\n12,756 km"},
+  {"claim": "Mars is 6,780 km across, about half as wide as the Earth", "source": "https://science.nasa.gov/mars/facts/", "title": "Mars Facts, NASA Science", "quote": "With a radius of 2,106 miles (3,390 kilometers), Mars is about half the size of Earth", "shown": "true", "part": "Mars", "measure": "radius", "number": 3390, "unit": "km", "words": ["Mars\n6,780 km", "Mars is about half as wide as the Earth"]},
+  {"claim": "The Moon is 3,480 km across, less than a third of the width of the Earth", "source": "https://science.nasa.gov/moon/facts/", "title": "Moon Facts, NASA Science", "quote": "With a radius of about 1,080 miles (1,740 kilometers), the Moon is less than a third of the width of Earth", "shown": "true", "part": "Moon", "measure": "radius", "number": 1740, "unit": "km", "words": ["Moon\n3,480 km", "The Moon is less than a third as wide"]},
+  {"claim": "From small to large: Moon, Mars, Earth", "source": "https://science.nasa.gov/mars/facts/", "title": "Mars Facts, NASA Science", "quote": "Mars is about half the size of Earth", "shown": "true", "check": "order"},
+  {"claim": "Plain balls side by side", "source": "https://science.nasa.gov/moon/facts/", "title": "Moon Facts, NASA Science", "quote": "the Moon is less than a third of the width of Earth", "shown": "simplified", "note": "Surfaces are left out, and the three are far apart in life"}
+]

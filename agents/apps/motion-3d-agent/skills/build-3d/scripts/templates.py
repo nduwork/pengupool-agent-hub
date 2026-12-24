@@ -36,7 +36,8 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
     ball = shape is None
     shape = shape or (lambda share: S.ellipsoid((0, 0, 0), half * share))
     opening = lambda p: np.maximum(S.quarter((0, 0, 0), (1, -1, 0), (-1, -1, 0))(p), S.behind((0, 0, 0), (0, 0, 1))(p))  # noqa: E731
-    st.add(name)
+    if name not in st.nodes:
+        st.add(name)
     st.add(name + ".body", parent=name, turn=(0, tilt, 0))
     body = name + ".body"
     share = [x / size[0] for x in size]
@@ -65,9 +66,12 @@ def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1
 
 
 def _stand(st, name):
-    """A pedestal under a thing, made part of it; the thing sits a little way into its top."""
+    """A pedestal under a thing with a small foot, made part of it; the thing sits a little way into its top."""
     lo, hi = st.box(name)
     k = hi[2] - lo[2]
+    v = st.family_verts(name, 0)
+    if np.ptp(v[v[:, 2] < lo[2] + 0.05 * k][:, 0]) > 0.5 * k:  # it has a broad foot and stands by itself
+        return
     places.stand(st, name + ".stand", ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] - 0.12 * k), 0.16 * k, 0.29 * k)
     st.nodes[name + ".stand"].parent = name
 
@@ -110,9 +114,10 @@ def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, pl
             raise ValueError(f"exploded: part {n} must be (\"Name\", mesh, \"#colour\", sink), not {len(p)} things")
         part, mesh, colour, sink = p
         lo, hi = mesh.v[:, 2].min(), mesh.v[:, 2].max()
+        sink = max(sink, 0.04 * (hi - lo)) if n > 1 else 0  # parts that only touch would flicker
         clear = {} if isinstance(colour, str) else {"shell": colour[1], "rough": 0.1}
         st.part(part, mesh, colour if isinstance(colour, str) else colour[0], name, (0, 0, top - sink - lo), **clear)
-        top = max(top, top - sink + hi - lo)
+        top = top - sink + hi - lo
     st.move(name, rz=np.radians(turn))
     lo, hi = st.box(name)
     high, wide = hi[2] - lo[2], hi[0] - lo[0]
@@ -122,11 +127,19 @@ def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, pl
     names = [p[0] for p in parts]
     (a0, a1), (b0, b1) = st.step(open_step), st.step(close_step)
     X.explode(st, names, (0, 0, 1), gap * k, a0, a0 + max(20, 0.6 * (a1 - a0)), back=(b0, b0 + max(20, 0.6 * (b1 - b0))))
+    for n in range(open_step, close_step):  # named while they stand apart
+        for p in st.steps[n - 1][1]:
+            if p in names and not any(w["part"] == p for w in st.wanted):
+                st.label(p, step=n, until=close_step - 1, not_before=int(a0 + max(20, 0.6 * (a1 - a0))) - 6)
     whole = st.plan["whole"].pop()
     st.plan["whole"].append({**whole, "frames": [st.first, a0]})
     st.offers["order"] = {"kind": "order", "names": names, "along": [0, 0, 1], "frame": int((a1 + b0) // 2)}
     st.offers["together"] = {"kind": "returns", "names": names}
-    return _done(st, name, None, dim=0.3, above=8.0 if high > 0.5 * wide else 20.0)  # look down on a flat thing
+    _done(st, name, None, dim=0.3, above=8.0 if high > 0.5 * wide else 20.0)  # look down on a flat thing
+    size = st.plan["in_frame"].pop()
+    open_, shut = int(a0 + max(20, 0.6 * (a1 - a0))) + 1, int(b0 + max(20, 0.6 * (b1 - b0))) + 1
+    st.plan["in_frame"] += [{**size, "frames": [st.first, a0]}, {**size, "frames": [min(shut, st.last - 1), st.last]}, {**size, "frames": [open_, b0], "tall": round(float(np.ptp(st.family_verts(name, b0 - st.first)[:, 2])), 3)}]
+    return st
 
 
 def process(file, name, scenery, actions, steps, tall=1.9, cycle=True, arrows=(), place="studio", mute=False):
@@ -212,8 +225,8 @@ def presenter(file, name, make, steps, tall=1.65, who="Pip", dress=None, stand=T
     st = Shot(file, steps, place, mute)
     if place == "space":
         raise ValueError("presenter: the character needs a floor: place is outdoors, indoors, underwater or studio")
+    st.add(name)
     make(st, name)
-    st._known(name)
     if stand:
         _stand(st, name)
     st.put(name, tall=tall, x=0.75)

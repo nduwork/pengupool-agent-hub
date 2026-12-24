@@ -397,7 +397,11 @@ def covers(a, b):
 
 def touch(st, world, a, b):
     """Does part a reach into b, or come within 2 mm of its corners?"""
-    v = world[a][::max(1, len(world[a]) // 300)]
+    v, lo, hi = world[a], world[b].min(axis=0) - 0.002, world[b].max(axis=0) + 0.002
+    v = v[((v >= lo) & (v <= hi)).all(axis=1)]  # only what is near b can touch it
+    if not len(v):
+        return False
+    v = v[np.random.default_rng(0).permutation(len(v))[:300]]  # not every n-th: equal pieces would show the same corner each time
     m = st.nodes[b].mesh
     if (np.abs(winding(v, *corners(Mesh(world[b], m.f, m.m)))) > 0.5).any():
         return True

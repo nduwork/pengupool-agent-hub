@@ -96,10 +96,9 @@ class Shot(Stage):
             self.paint("Studio", colours.get("floor", "#F2D9A6"), rough=0.95)
             self.paint("StudioWall", colours.get("wall", "#8CCDEA"))
             self.ground("Studio", "StudioWall")
-            self.sky = self.paints["StudioWall"]["base"]
         else:
-            self.sky = {"space": "#0B1030", "underwater": "#1F6FA8", "indoors": "#F3D9B8"}.get(place, self.sky)  # what dimmed parts fade towards
             getattr(places, place)(self, **({"clouds": 0} if place == "outdoors" else {}), **colours)
+        self.sky = "#16213F"  # dimmed parts sink into a dusk; a pale colour makes them look see-through
 
     # --- where a part is changed ---
     def add(self, name, *args, **more):
@@ -224,7 +223,7 @@ class Shot(Stage):
         return X.arrow(self, f"Arrow.{step}.{start}", [p, (p + q) / 2 + bow, q], 0.03, "Arrow " + colour, (start, end), f0 + 4, f1 + 4 if step < len(self.spans) else f1 + 20, near=near)
 
     # --- words ---
-    def label(self, part, words=None, step=1, until=None, above=False):
+    def label(self, part, words=None, step=1, until=None, above=False, not_before=0):
         """Name a part from a step on (until the end, or the end of step `until`). finish() finds a free
         spot beside it, or right over it with above=True, and a point of the part that the camera sees."""
         self._known(part)
@@ -237,6 +236,7 @@ class Shot(Stage):
         long = np.array([np.ptp(self.family_verts(part, f - self.first), axis=0).max() for f in range(f0, f1 + 1)])
         if long[max(0, min(start + round(LEAD * self.fps) - f0, f1 - f0))] < 0.5 * long.max():  # it grows in this step: name it when there is something to see
             start = max(start, f0 + int(np.argmax(long >= 0.5 * long.max())))
+        start = max(start, not_before)
         end = self.step(until)[1] if until and until < len(self.spans) else self.last + 20
         self.wanted.append(dict(part=part, words=words, f0=start, f1=end, step=step, above=above))
 
@@ -347,12 +347,14 @@ class Shot(Stage):
         for w in beside:
             shown = [f for f in every if w["f0"] + 8 <= f <= w["f1"] - 8] or [min(self.last, w["f0"] + 12)]
             i, spots = self._spots(w["part"], shown)
-            w["point"] = (np.linalg.inv(self.world(w["part"], i)) @ np.array([*spots[0], 1.0]))[:3]
+            inner = spots[:max(1, len(spots) * 3 // 4)]
+            w["others"] = [(np.linalg.inv(self.world(w["part"], i)) @ np.array([*q, 1.0]))[:3] for q in [spots[0], *inner[::max(1, len(inner) // 20)]]]
+            w["point"] = w["others"][0]
             target[id(w)] = project(self, spots[0][None], i)[0][0]
         # labels go on the right; on both sides when there are many or the subject is wide
         pts = np.concatenate([project(self, self.family_verts(n, 0), 0)[0] for n in self.subjects])
         broad = np.ptp(pts[:, 0]) * self.size[0] > 1.5 * np.ptp(pts[:, 1]) * self.size[1]
-        middle = np.median([t[0] for t in target.values()]) if target else 0.5
+        middle = pts[:, 0].min() + 0.4 * np.ptp(pts[:, 0])
         two = len(sides) > 1 and (len(beside) > 4 or (broad and len(beside) > 1))
         ranked = sorted(beside, key=lambda w: target[id(w)][0])
         for k, w in enumerate(ranked):
@@ -372,6 +374,11 @@ class Shot(Stage):
                 back += (1 - smooth((self.frames - f0) / min(f1 - f0, 1.5 * self.fps if n else 1e9))) / len(moves)
             at, aim = (np.array(p) for p in wide)
             self.camera(aim + (at - aim) * (1 + 0.14 * back)[:, None], np.broadcast_to(aim, (len(self.frames), 3)), self.lens)
+        # it never stands quite still: a slow move forward over the whole shot, along its own line of sight
+        far = self.path("Camera")
+        way = np.stack([self.world("Camera", i)[:3, 2] for i in range(len(self.frames))])
+        rest = np.linspace(1, 0, len(self.frames)) * 0.05 * np.linalg.norm(far - np.array(wide[1]), axis=1)
+        self.move("Camera", **dict(zip("xyz", (far + way * rest[:, None]).T)))
         for side in ("left", "right"):
             self._column([w for w in beside if w["side"] == side], side, low, high)
         over = []
@@ -407,10 +414,11 @@ class Shot(Stage):
         gap = 0.03
         if sum(tall.values()) + gap * (len(labels) - 1) > high - low:
             raise ValueError(f"{len(labels)} labels do not fit on the {side}: show at most five, or let some leave with until=")
-        tip = {}
-        for w in labels:
+
+        def seen(w, point):
             i = max(0, min(self.last, w["f0"] + 12) - self.first)
-            tip[id(w)] = project(self, (self.world(w["part"], i) @ np.array([*w["point"], 1.0]))[None, :3], i)[0][0]
+            return project(self, (self.world(w["part"], i) @ np.array([*point, 1.0]))[None, :3], i)[0][0]
+        tip = {id(w): seen(w, w["point"]) for w in labels}
         x = 0.05 if side == "left" else 0.95
 
         def lay(order):
@@ -426,23 +434,34 @@ class Shot(Stage):
             return y
 
         def crossings(order, y):
-            seg = [(np.array([x, b]), tip[id(w)]) for w, b in zip(order, y)]
+            em = self.words * self.size[1] / self.size[0]
+            mid = {id(w): x + (1 if side == "left" else -1) * (max(map(len, w["words"].split("\n"))) * 0.53 + 1.1) * em / 2 for w in order}
+            seg = [(np.array([mid[id(w)], b]), tip[id(w)]) for w, b in zip(order, y)]  # a line starts in the middle of its plate
 
             def turn(p, q, r):
                 return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
             count = sum(turn(a, b, c) * turn(a, b, d) < 0 and turn(c, d, a) * turn(c, d, b) < 0 for (a, b), (c, d) in itertools.combinations(seg, 2))
-            em = self.words * self.size[1] / self.size[0]
             for k, (a, b) in enumerate(seg):  # nor may a line slip under another label
-                for w, mid in ((w, y[m]) for m, w in enumerate(order) if m != k):
+                for w, level in ((w, y[m]) for m, w in enumerate(order) if m != k):
                     wide = (max(map(len, w["words"].split("\n"))) * 0.53 + 1.3) * em
-                    for share in np.linspace(0, 1, 40):
-                        q = a + (b - a) * share
-                        if abs(q[0] - x) < wide and abs(q[1] - mid) < tall[id(w)] / 2 + 0.008:
-                            count += 1
-                            break
+                    q = np.abs(a + (b - a) * np.linspace(0, 1, 40)[:, None] - (x, level))
+                    count += bool(((q[:, 0] < wide) & (q[:, 1] < tall[id(w)] / 2 + 0.008)).any())
             return count
         first = sorted(labels, key=lambda w: -tip[id(w)][1])
-        options = itertools.permutations(first) if len(labels) <= 5 else [first]
-        best = min(((crossings(o, lay(o)), sum(abs(b - tip[id(w)][1]) for w, b in zip(o, lay(o))), n, o) for n, o in enumerate(options)), key=lambda t: t[:3])
-        for w, y in zip(best[3], lay(best[3])):
+        options = list(itertools.permutations(first)) if len(labels) <= 5 else [first]
+
+        def settle():
+            """(how often lines are in each other's way, their length, the order from the top)."""
+            return min(((crossings(o, lay(o)), sum(math.hypot(tip[id(w)][0] - x, (tip[id(w)][1] - b) * self.size[1] / self.size[0]) for w, b in zip(o, lay(o))), n) for n, o in enumerate(options)))
+        best = settle()
+        for w in labels:  # still in each other's way: point at another spot of the part, the one with the shortest lines
+            for point in w["others"] if best[0] else ():
+                old, tip[id(w)] = tip[id(w)], seen(w, point)
+                now = settle()
+                if now[:2] < best[:2]:
+                    best, w["point"] = now, point
+                else:
+                    tip[id(w)] = old
+        order = options[best[2]]
+        for w, y in zip(order, lay(order)):
             w["spot"] = (x, y)
