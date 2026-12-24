@@ -34,7 +34,9 @@ Record the brief and the script version in the report file at the session's repo
 ## Rewrite the script for the ear
 
 - One idea per sentence; keep sentences short enough to say in one breath.
-- Write numbers, units and symbols as they are spoken: "twenty-five kilograms", not "25 kg".
+- Write numbers, units and symbols as they are spoken: "twenty-five kilograms", not "25 kg";
+  "kilometres per hour", not "km/h". This holds for every engine: `voice-check` compares the words that were
+  heard with the words in the script, and a symbol can count as a wrong word.
 - Expand abbreviations that a reader would not read aloud.
 - Use punctuation for breath: commas for short pauses, periods for full stops. Do not rely on line
   breaks, capitals or asterisks to carry delivery.
