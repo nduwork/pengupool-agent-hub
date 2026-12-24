@@ -31,9 +31,10 @@ Every command prints `NEXT:` with the command that follows. Give that command. D
 python3 <helper>/skills/plan-3d/scripts/movie.py new <movie> --shots <template>,<template> --size <width>x<height> --fps <fps>
 ```
 
-5. Open `<movie>/plan.md`. Replace every `FILL IN`.
-6. Open `<movie>/lines.json`. Write one row for each spoken line, in order. Put a *star* on both sides of each word at
-   which a label appears. `after` is the pause in seconds.
+5. Open `<movie>/plan.md`. Write your answer over every `FILL IN`.
+6. Open `<movie>/lines.json`. Write one row for each spoken line, in order. `after` is the pause in seconds. A label
+   appears when its word is spoken: put a *star* on both sides of that word. The label must begin with the starred word:
+   for the label `Liquid iron`, star *liquid*. A name that is never spoken needs no star.
 
 ```json
 [{"shot": "01", "say": "The *crust* is the thin skin we live on.", "after": 0.5},

@@ -60,6 +60,7 @@ def main():
                 checks = make_checks.make(load(path))
                 assert json.dumps(checks) == json.dumps(make_checks.make(load(path))), f"{name}: not the same twice"
                 found, _, st = run(path, checks)
+                assert not any(re.search(r"\.\d{10,}$", p) for p in [*st.paints, *st.nodes, st.colour("#FFFFFF", glow=0.05 * 3)]), "a name that crashes Blender"
                 assert (st.size, st.fps) == (size, fps)
                 wrong = [x[1:] for x in found if "no exact check" not in str(x)]
                 print(f"ok  {name}: {seconds} s a step, {size[0]}x{size[1]}, {fps} fps" + (f"; warns: {wrong[:3]}" if wrong else ""), flush=True)

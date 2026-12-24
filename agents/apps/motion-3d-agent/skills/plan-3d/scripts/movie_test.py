@@ -15,7 +15,7 @@ TEMPLATE = '''"""A template."""
 STEPS = [("FILL IN", "Ball")]
 # END
 def build(mute=False):
-    # CHANGE MARK: a hat; may be deleted
+    # CHANGE MARK: a hat, or only: hat = None
     hat = 1
     # END
     return STEPS
@@ -83,6 +83,7 @@ def selftest():
             p = os.path.join(d, "film")
             scene = os.path.join(p, "shots", "01", "scene.py")
             refused("a template that does not exist", "new", p, "--shots", "cube", "--size", "64x36", "--fps", "24", why="no template")
+            refused("a picture taller than wide", "new", p, "--shots", "ball", "--size", "36x64", "--fps", "24", why="taller than wide")
             ok("new", p, "--shots", "ball,ball", "--size", "64x36", "--fps", "24")
             refused("blanks in the plan", "check", p, "01", why="FILL IN")
             write(os.path.join(p, "plan.md"), "Goal: See both\nStills approved by: Alex\n")
@@ -128,8 +129,8 @@ def selftest():
             refused("a scene changed after its check", "stills", p, "01", why="changed after the last check")
             write(scene, TEMPLATE.replace("FILL IN", "new words").replace("return STEPS", "return []"))
             refused("a change outside the marked parts", "check", p, "01", why="outside its marked parts")
-            write(scene, TEMPLATE.replace("FILL IN", "new words").replace("    # CHANGE MARK: a hat; may be deleted\n    hat = 1\n    # END\n", ""))
-            ok("check", p, "01")  # that part may go
+            write(scene, TEMPLATE.replace("FILL IN", "new words").replace("    # CHANGE MARK: a hat, or only: hat = None\n    hat = 1\n    # END\n", ""))
+            refused("a marked part taken out", "check", p, "01", why="outside its marked parts")
 
             fault["on"] = True  # one discovery and three failed repairs
             for n in range(4):
@@ -144,6 +145,8 @@ def selftest():
                     ok("check", p, s)
                 ok("stills", p, s)
                 ok("look", p, f"{s}-stills-1", "4821", "no,yes" if s == "02" else "yes@3,yes")
+            refused("an approval that is only the placeholder", "approve", p, "<name>: <their words>", why="really said")
+            refused("an approval by somebody else", "approve", p, "Sam: fine", why="really said")
             ok("approve", p, "Alex: looks good")
             for s in ("01", "02"):
                 ok("render", p, s)

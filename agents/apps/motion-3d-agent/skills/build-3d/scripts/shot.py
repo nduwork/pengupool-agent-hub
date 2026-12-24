@@ -25,6 +25,7 @@ PLACES = ("outdoors", "indoors", "space", "underwater", "studio")
 NOTE, WORDS = 0.045, 0.05  # font sizes as shares of the height of a wide picture
 
 SHORTEST, LONGEST = 1.2, 25.0  # seconds a step may last
+LEAD = 0.12  # seconds a label shows before its word: measured word times can be about 0.1 s late
 
 
 def reading(text):
@@ -153,7 +154,7 @@ class Shot(Stage):
 
     def colour(self, colour, **paint):
         """The name of a paint in this colour, for X.flow and other calls that want one."""
-        key = colour + "".join(f" {k}{v}" for k, v in paint.items())
+        key = colour + "".join(f" {k}{v:g}" for k, v in paint.items())  # :g, for Blender crashes on a name that ends in a dot and ten digits or more
         if key not in self.paints:
             self.paint(key, colour, **paint)
         return key
@@ -232,9 +233,9 @@ class Shot(Stage):
             raise ValueError(f"the label {words!r} is too long: one to three words; the caption or the voice says the rest")
         f0, f1 = self.step(step)
         order = sum(1 for w in self.wanted if w["step"] == step)
-        start = self.word(words, f0 + 8 + 10 * order) - 3
+        start = self.word(words, f0 + 8 + 10 * order) - round(LEAD * self.fps)
         long = np.array([np.ptp(self.family_verts(part, f - self.first), axis=0).max() for f in range(f0, f1 + 1)])
-        if long[max(0, min(start + 3 - f0, f1 - f0))] < 0.5 * long.max():  # it grows in this step: name it when there is something to see
+        if long[max(0, min(start + round(LEAD * self.fps) - f0, f1 - f0))] < 0.5 * long.max():  # it grows in this step: name it when there is something to see
             start = max(start, f0 + int(np.argmax(long >= 0.5 * long.max())))
         end = self.step(until)[1] if until and until < len(self.spans) else self.last + 20
         self.wanted.append(dict(part=part, words=words, f0=start, f1=end, step=step, above=above))
@@ -247,7 +248,7 @@ class Shot(Stage):
                     self.label(p, step=n, until=None if stay else n)
         for n, (_, parts, _) in enumerate(self.steps, 1):
             for p in parts:
-                a = next(w["f0"] for w in self.wanted if w["part"] == p) + 3 if n == next(w["step"] for w in self.wanted if w["part"] == p) else self.step(n)[0]
+                a = next(w["f0"] for w in self.wanted if w["part"] == p) + round(LEAD * self.fps) if n == next(w["step"] for w in self.wanted if w["part"] == p) else self.step(n)[0]
                 b = self.step(n)[1]
                 on = track(self.frames, (a, 0), (a + 8, 1), (b - 4, 1), (b + 4, 0))
                 up = self.nodes[p].parent

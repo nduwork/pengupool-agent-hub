@@ -1,5 +1,8 @@
 # Scene library
 
+For a scene written by hand. With a template, read [templates.md](templates.md) instead: the camera, the labels and
+`checks.json` are made there by code.
+
 A scene is one file, `scene.py`, with `build(mute) -> Stage`. The Stage is plain data, so
 `preflight.py` checks it before anything is built; `to_blender.py` then builds it with `looks.py`
 and `eyes.py` and stops if Blender holds any part elsewhere than the checks saw it. Both commands are in

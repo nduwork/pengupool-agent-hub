@@ -39,6 +39,8 @@ scene.render.resolution_percentage = 100
 cam = bpy.data.objects.new("ViewsCamera", bpy.data.cameras.new("ViewsCamera"))
 scene.collection.objects.link(cam)
 cam.data.lens, scene.camera = 60, cam
+for o in scene.objects:
+    o.animation_data_clear()  # or a faded label switches itself on again at each render
 shown = [o for o in scene.objects if o.type in SHOWN and not o.hide_render]
 rows = []
 for name, front in zip(a.subjects, fronts):

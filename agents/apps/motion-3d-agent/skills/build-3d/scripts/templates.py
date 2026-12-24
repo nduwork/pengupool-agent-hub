@@ -149,7 +149,7 @@ def process(file, name, scenery, actions, steps, tall=1.9, cycle=True, arrows=()
             for c in ("x", "y", "z", "rx", "ry", "rz", "sx", "fade"):
                 v = st.channels.get((part, c))
                 if v is not None and st.nodes[part].role != "sign" and abs(v[-1] - v[0]) > 1e-6 and not (c[0] == "r" and abs(np.sin((v[-1] - v[0]) / 2)) < 1e-6):
-                    raise ValueError(f"process: a cycle must end as it began, but {part!r} does not come back ({c}: {v[0]:.3g} at the start, {v[-1]:.3g} at the end). Bring it back in the last step, or give cycle=False")
+                    raise ValueError(f"process: a cycle must end as it began, but {part!r} does not come back ({c}: {v[0]:.3g} at the start, {v[-1]:.3g} at the end). Bring it back in the last step, or write CYCLE = False")
         back = [p for p in st.family(name) if st.nodes[p].role != "sign" and any((p, c) in st.channels for c in ("x", "y", "z", "rx", "ry", "rz")) and p != name]
         st.offers["returns"] = {"kind": "returns", "names": back or [name]}
     st.plan["whole"] = [{"object": name, "apart": "parts of the setting stand apart"}]

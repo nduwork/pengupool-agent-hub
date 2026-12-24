@@ -23,14 +23,17 @@ What is explained must be right. A character beside it may be as cartoonish as y
 | What happens in which order, or a cycle | `process` |
 | How big things are beside each other | `sizes` |
 
-`new` prints the names it knows. More about each way of showing: [references/techniques.md](references/techniques.md).
+A template that `new` does not know is not ready: take another row that fits, or stop and report. More about each way of showing: [references/techniques.md](references/techniques.md).
 
 ## Write the fact sheet: `<movie>/shots/<shot>/facts.json`
+
+`new` put an example about another subject into `facts.json` and into the marked parts of `scene.py`. Write over all of it.
 
 1. List every claim of the shot: each number, order, direction and size, each label, and what the picture shows
    without words (how many parts, which one is on top, which way it turns).
 2. Find a page for each claim. Open it. Copy one sentence from it that says the same. Never write from memory.
-3. Write one row for each claim:
+3. Give each part of the thing a short name of letters only, such as `OuterCore`. Use the same name in `facts.json`, in
+   `STEPS` and in `PARTS`. Write one row for each claim:
 
 ```json
 [{"claim": "The outer core reaches about 3,480 km from the middle and is liquid",
@@ -42,10 +45,16 @@ What is explained must be right. A character beside it may be as cartoonish as y
 | --- | --- |
 | `shown` | `true`; `simplified` when something is left out or changed; `not to scale` when a size is wrong on purpose |
 | `note` | What differs from life. Needed unless `shown` is `true` |
-| `words` | The exact text of the label. Every text on the screen needs a row |
-| `part`, `measure`, `number`, `unit` | The size of a part. The same `measure` and `unit` in the whole sheet |
+| `quote` | At least three words, copied from the page |
+| `words` | The exact text on the screen: a caption of `STEPS`, or the label of `part`. Every text on the screen needs a row |
+| `part` | The part this row names. Its label shows `words`; without a row, it shows the part's own name |
+| `measure`, `number`, `unit` | The size of `part`. The same `measure` and `unit` in the whole sheet |
 | `drawn` | The size it is drawn at. Only with `not to scale` |
-| `check` | `"plain"` for a title that claims nothing: it needs only `words`. Leave it out otherwise |
+| `check` | `"plain"` for a title that claims nothing: it needs only `words`. For an order, a movement, a count or a cycle: the table in [templates.md](../build-3d/references/templates.md). Leave it out otherwise |
+
+   `number` is what the template needs, not always what the page says. For `layers` it is the distance from the middle to
+   the outside of that layer. A page that gives thicknesses: add them up from the middle, write the sum in `claim`, and
+   accept the warning of `sources` with that sum.
 
 4. No page says it? Delete the row and take the claim out of the scene and the spoken lines.
 5. Go back to step 8 of `plan-3d` if there is no voice yet. Then let the script open the pages:

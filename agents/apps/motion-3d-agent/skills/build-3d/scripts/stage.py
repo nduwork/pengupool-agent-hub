@@ -89,6 +89,7 @@ class Stage:
         self._cache.clear()
 
     def key(self, name, key, values):
+        """Move a part towards one of its keyed shapes, 0..1: one number or one value per frame."""
         if key not in self.nodes[name].keys:
             raise ValueError(f"{name!r} has no shape key {key!r}")
         self.channels[name, "#" + key] = np.broadcast_to(np.asarray(values, float), (len(self.frames),)).copy()

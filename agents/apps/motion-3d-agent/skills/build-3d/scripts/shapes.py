@@ -17,6 +17,7 @@ def mesh(v, f, m=None):
 
 # --- distance functions: points (N, 3) -> (N,) ---
 def ellipsoid(centre, radii):
+    """An egg or ball for union, cut and skin. centre (x, y, z), radii (along x, y, z)."""
     c, r = np.array(centre, float), np.array(radii, float)
 
     def f(p):
@@ -38,6 +39,7 @@ def capsule(a, b, ra, rb=None):
 
 
 def box(centre, half, soft=0.03):
+    """A box with soft edges for union, cut and skin. half: half its size along x, y, z."""
     c, h = np.array(centre, float), np.array(half, float) - soft
 
     def f(p):
@@ -47,6 +49,7 @@ def box(centre, half, soft=0.03):
 
 
 def cylinder(centre, radius, half, axis="Y", soft=0.01):
+    """A round bar for union, cut and skin. half: half its length along axis."""
     c, k = np.array(centre, float), "XYZ".index(axis)
 
     def f(p):
@@ -152,6 +155,10 @@ def skin(f, lo, hi, cell=0.03):
     move = np.linalg.solve(left, (rhs[at] - np.einsum("nij,nj->ni", fit[at], centre))[:, :, None])[:, :, 0]
     corner = lo + (cells - 1) * size
     v = np.clip(centre + move, corner, corner + size)
+    off = np.nonzero(np.abs(f(v)) > 0.01 * size.min())[0]  # the edge runs just outside their cell: let these few reach it
+    new = np.clip((centre + move)[off], corner[off] - size / 2, corner[off] + 1.5 * size)
+    better = np.abs(f(new)) < np.abs(f(v[off]))
+    v[off[better]] = new[better]
     index = np.full(shape, -1)
     index[at] = np.arange(len(cells))
     faces = []

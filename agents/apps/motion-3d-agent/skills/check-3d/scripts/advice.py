@@ -186,6 +186,23 @@ FAULTS = [
      SEE + "scene.py: look for a key on this one frame in track(), X.appear or st.move, and for two surfaces in the same place."),
 ]
 
+# In a template the camera, the labels and checks.json are made by code, so another change is needed there: (rule, pattern, change)
+WORDS = "Shorten its words, the same way in STEPS and in \"words\" in facts.json"
+IN_TEMPLATE = [
+    (15, r"belongs to no fact", 'facts.json: add its words to "words" of the row that proves them. A title that claims nothing gets its own row: {{"words": "<the title>", "check": "plain"}}.'),
+    (17, r"", "scene.py: move {a} towards the part beside it until they overlap by 0.02 m. If they are apart in life, stop and report."),
+    (20, r"^spans", "scene.py: make the parts that reach out farthest smaller, or move them less. The camera follows by itself."),
+    (20, r"^only|m tall, planned", "scene.py: if a part moves far away from the rest, move it less. If none does, stop and report."),
+    (20, r"^its .+ m from|drawn across|no start and end|never shown", "scene.py: in ARROWS, name two other parts, or another step."),
+    (21, r"its words need", WORDS + ', or give that step more time in lines.json: more spoken words, or a larger "after". Then run voice again.'),
+    (21, r"does not check", 'facts.json: write the name of the part that the label points at in "part" of that row, or name it in "check".'),
+    (21, r"a number its fact", 'Correct the number in STEPS and in "words". If the source gives this number, add it to "claim" of that row.'),
+    (21, r"outside the picture|hides that spot|never shown", "scene.py: in STEPS, name the part in a step in which it can be seen, or move what hides it."),
+    (21, r"contrast|letters are|safe area|covers|overlap or touch|its marker hides", WORDS + ", or name the part in another step."),
+    (23, r"", "scene.py: see whether everything is hidden on this frame: look at every fade in the marked parts."),
+]
+BY_HAND = r"X\.label|X\.arrow|X\.zoom|st\.fit|st\.camera|checks\.json"  # what no marked part of a template holds
+
 # (pattern in an error's text, likely cause, change to try)
 ERRORS = [
     (r"skin: the shape sticks out", "The box lo..hi of S.skin is smaller than the shape.", "Make lo smaller and hi larger by 0.1 on every side."),
@@ -248,7 +265,9 @@ ERRORS = [
     (r"^checks: .* missing", "checks.json is not complete.", "Add the key. Write [] when there is nothing to check: that is a decision."),
     (r"could not convert string", "Words stand where numbers belong: two values may be swapped.", "Compare the order of the values with the form below."),
     (r"^make_checks: ", "The template cannot use what the marked parts or facts.json say.",
-     "Make the one change that the message names, in that line of scene.py or that row of facts.json."),
+     "Make the one change that the message names, in a marked part of scene.py, in that row of facts.json or in lines.json."),
+    (r"stopped with exit", "Blender itself stopped. That is hardly ever a mistake in your files.",
+     "Give the same command once more. If it stops again, change nothing: stop and report this message with the log."),
     (r"could not decode", "A frame is damaged.", "Render again: broken frames are made anew."),
 ]
 
@@ -280,8 +299,9 @@ def lines(rule, what, frame, measured, checks=None):
     cause, change, where = row[2].format(**say), row[3].format(**say), origin(rule, what, checks)
     if where == "template":
         return [f"  cause:  {cause}", "  where:  made by the template itself, not by you", "  change: nothing. Stop and report this fault: it is a mistake in the helper."]
-    if where and "checks.json" in change:
-        change += " checks.json is made for you, so make that change through the place named in 'where'. If you cannot, stop and report."
+    if (checks or {}).get("parts"):
+        own = next((c for r, p, c in IN_TEMPLATE if r == row[0] and re.search(p, measured)), None)
+        change = own.format(**say) if own else "the template sets this by itself. Stop and report this fault." if re.search(BY_HAND, change) else change.replace("st.add(", "st.part(")
     return [f"  cause:  {cause}"] + [f"  where:  {where}"] * bool(where) + [f"  change: {change}"]
 
 
@@ -334,18 +354,20 @@ def scene_error(exc, path):
     if known and not isinstance(exc, KeyError):
         cause, change = known[1:]
     elif isinstance(exc, KeyError):
-        cause, change = f"Nothing is named {exc} yet.", "make the part with st.add, or the paint with st.paint, above this line, spelled the same."
+        cause, change = f"Nothing is named {exc} yet.", "write the name exactly as in the st.part(...) that makes it, and make the part before you move it."
     elif isinstance(exc, NameError):
-        cause = f"{exc.name!r} is not defined." + near(exc.name, ["st", "np", "S", "X", *vars(sys.modules.get("motion", sys))])
-        change = "import it at the top (from motion import ...; import shapes as S; import explain as X; import numpy as np), or correct the spelling."
+        cause = f"{exc.name!r} is not defined." + near(exc.name, [f"M.{n}" for n, v in vars(sys.modules.get("motion", sys)).items() if inspect.isfunction(v)])
+        change = "correct the spelling, or write its owner in front: st., S. for shapes, X. for explain, M. for motion, np. for numbers. Do not add an import. `movie.py calls` lists every call."
     elif isinstance(exc, AttributeError):
-        cause, change = f"There is no {exc.name!r} here.{near(exc.name, dir(exc.obj))}", "use a name from build-3d's references/library.md."
+        cause, change = f"There is no {exc.name!r} here.{near(exc.name, dir(exc.obj))}", "use a name from the list that `movie.py calls` prints."
     elif isinstance(exc, TypeError):
         cause, change = "The call has missing, extra or misplaced values.", "compare the call with the form below."
     elif isinstance(exc, ImportError):
         cause, change = "This module is not there.", "use only numpy, math, and the library modules stage, shapes, motion and explain."
     elif isinstance(exc, OSError):
         cause, change = "The file is not there.", "put the file beside scene.py and build its path from pathlib.Path(__file__).parent."
+    elif "ambiguous" in str(exc):
+        cause, change = "A list stands where one number belongs: two values may be swapped.", "compare the order of the values with the form below."
     elif isinstance(exc, (ValueError, IndexError)):
         cause, change = "A list has the wrong length.", "give one number, or exactly one value per frame: compute it from st.frames."
     return [head, f"  line:   {code}", f"  cause:  {cause}", f"  change: {change}"] + [f"  call:   {c}" for c in calls(whole)]
@@ -399,6 +421,11 @@ def selftest():
                         t = "make_checks: " + t
                     assert pick(ERRORS, t)[0], f"{place}: no advice for the error {t!r}"
                     errors += 1
+    made = {"parts": {"it": "scene.py, STEPS"}}
+    for number, pattern, _, change in FAULTS:  # an author of a template is never sent to a line that may not be changed
+        if re.search(BY_HAND, change):
+            measured = re.sub(r"\(\?P<o>.+?\)|\|.*|[\^$]", "", pattern).replace(".+", "x").replace("\\", "")
+            assert not re.search(BY_HAND, lines(f"{number} x", "it", 1, measured, made)[-1]), (number, pattern)
     assert faults > 80 and errors > 40, (faults, errors)
     assert "0.1200" in lines("1 support", "Cup", 3, "+0.1200 m from Table")[1]
     made = {"parts": {"Cup": "scene.py, PARTS", "Tray": "template"}, "facts": [{"id": "x", "from": "facts.json, row 3"}]}

@@ -13,8 +13,10 @@ import traceback
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "check-3d", "scripts")]
+import advice  # noqa: E402
 import sheet  # noqa: E402
 from physics import SECTIONS  # noqa: E402
+from shot import marked  # noqa: E402
 
 
 def make(shot):
@@ -61,8 +63,14 @@ def main():
         line = getattr(e, "lineno", None) if isinstance(e, SyntaxError) else where[-1].lineno if where else None
         if isinstance(e, NameError) and str(e.name).isupper():
             e = ValueError(f"{e.name} is missing. The template sets it in a marked part: put the line \"{e.name} = ...\" back")
-        kind = "" if isinstance(e, ValueError) else type(e).__name__ + ": "
+        last = traceback.extract_tb(e.__traceback__)[-1]
+        ours = os.path.dirname(os.path.abspath(last.filename)) == HERE and str(last.line).startswith(("raise ", "bad("))
+        kind = "" if isinstance(e, ValueError) and ours or isinstance(e, ValueError) and not where else type(e).__name__ + ": "
+        if line and not kind and not any(a <= line <= z for a, z, _ in marked(path).values()):
+            line = None  # the template's own line: the message names the marked part
         print(f"make_checks: {'scene.py line ' + str(line) + ': ' if line else ''}{kind}{e}", file=sys.stderr)
+        if kind and line:  # a slip in Python: say what is wrong with the call as well
+            print("\n".join(advice.scene_error(e, path)), file=sys.stderr)
         return 2
     rows = [f' "{k}": ' + ("[\n  " + ",\n  ".join(json.dumps(x, ensure_ascii=False) for x in v) + "\n ]" if v and isinstance(v[0] if isinstance(v, list) else None, dict)
                            else json.dumps(v, ensure_ascii=False)) for k, v in checks.items()]

@@ -27,12 +27,27 @@ Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its v
 | `st.step(n)` | First and last frame of step `n`, for `X.flow` and `X.appear` |
 | `st.colour("#E8483F", glow=0.5)` | A paint for `X.flow` |
 
+Recipes, inside a function of `ACTIONS` or `BUILD`, for step `n`:
+
+```python
+size = 0.02 + 0.98 * st.during(n, 0.05, 0.8)          # grow out of nothing; never use a size of 0
+st.move("Root", sz=size, fade=size < 0.05)            # it grows from the point (0, 0, 0) of its own mesh
+st.move("Lid", z=1.2 + 0.5 * st.during(n))            # x, y, z replace the place given in st.part: add to it
+st.move("Wheel", ry=6.28 * st.during(n))              # one turn; angles are radians here
+f0, f1 = st.step(n)                                   # beads along a path; NAME is the parent of the whole
+X.flow(st, "Water", [(-1, 0, 2), (0, 0, 1)], 5, 2.4, 0.06, st.colour("#4AA3E8"), f0 + 8, f1, NAME)
+```
+
+The camera looks from -Y: x is right, y is away from you, z is up. To show something inside a block, put it on the
+front face, half sunk in. Parts that belong together overlap by 0.02 or more.
+
 Never type a frame number: steps change length with the voice. A part name has letters only; `Pin.1`, `Pin.2` for equal ones.
 
 ## Limits
 
 - A step lasts 1.2 s, and 0.4 s more for each part it names, up to 25 s. The check says which line is too short or long.
 - The picture is at least as wide as it is high, such as 1280x720 or 1080x1080.
+- `layers`: five labels at most. When the inner layers are small, name only those that the line of a label can hit clearly.
 - A caption takes two lines at most; a label one to three words. `\n` breaks a label.
 - A layer thinner than 2% of the whole, or a thing smaller than 3% of the largest, cannot be seen: the check says what to do.
 

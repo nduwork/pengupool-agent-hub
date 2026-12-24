@@ -12,12 +12,14 @@
   movie.py approve <movie> "<name>: <their words>"
   movie.py render <movie> <shot>
   movie.py export <movie>
+  movie.py calls [<name>]                      every call for the marked parts of scene.py, with its values
   movie.py --selftest
 
 Exit 0: done. 1: a fault was found. 2: refused, with the reason and the next command. 5: still running, give the same command again.
 A movie folder holds plan.md, lines.json, voice.wav, words.json and shots/01, shots/02..., each with scene.py and facts.json.
 """
 import argparse
+import ast
 import contextlib
 import fcntl
 import glob
@@ -40,6 +42,8 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
 BUILD, CHECK = os.path.join(SKILLS, "build-3d", "scripts"), os.path.join(SKILLS, "check-3d", "scripts")
+IN_SHOT = ("part", "during", "step", "colour", "move", "eye", "key", "path")  # what marked parts may ask of st
+NOT_THERE = ("label", "arrow", "zoom", "focus", "layers", "explode", "to_scale", "pill", "path_length", "loudness", "mouth", "gradient", "mesh")  # the template does these
 TEMPLATES = os.path.join(SKILLS, "explain-3d", "templates")
 MAKE = os.path.join(BUILD, "make_checks.py")
 sys.path[:0] = [CHECK, HERE]
@@ -50,15 +54,17 @@ import sources  # noqa: E402
 BLANK = "FILL IN"
 WAIT = 90  # seconds a command waits before it says "still running"
 TRIES = 3  # failed repairs of one fault before the work stops
-MAY_GO = ("OUTSIDE", "MARK")  # marked parts that may be deleted whole
 PLAN = """# Plan
 
-Write your answer over every FILL IN. The checks do not start before.
+Write your answers over the capital words below. The checks do not start before.
+- Goal: one sentence, what the viewer knows afterwards. Viewer: who it is for, and what they know already.
+- Stills approved by: the name of the person who must say yes to the stills, or the word team.
+- Scene code may run on this machine, says: who gave that approval.
 
-Goal: FILL IN (one sentence: what the viewer knows afterwards)
-Viewer: FILL IN (who it is for, and what they know already)
-Stills approved by: FILL IN (the name of the person who must say yes to the stills, or the word team)
-Scene code may run on this machine, says: FILL IN (who gave that approval)
+Goal: FILL IN
+Viewer: FILL IN
+Stills approved by: FILL IN
+Scene code may run on this machine, says: FILL IN
 
 | Shot | What it shows |
 | --- | --- |
@@ -187,13 +193,11 @@ def marked(source):
 def outside(source, template):
     """What was changed outside the marked parts, or None."""
     mine, theirs = marked(source), marked(template)
-    k = 0
-    for _, text, name in theirs:
-        if k < len(mine) and mine[k][1] == text:
-            k += 1
-        elif name not in MAY_GO:
+    for k, (_, text, _) in enumerate(theirs):
+        if k >= len(mine) or mine[k][1] != text:
             where = f"line {mine[k][0]} is: {mine[k][1].strip() or '(empty)'}" if k < len(mine) else "the end is missing"
             return f"{where}\n  it must be: {text.strip() or '(empty)'}"
+    k = len(theirs)
     return f"line {mine[k][0]} is new: {mine[k][1].strip()}" if k < len(mine) else None
 
 
@@ -534,7 +538,11 @@ def do_stills(m, s, h):
     blend = os.path.join(d, "scene.blend")
 
     def shown(name):
-        return next((f for f in range(1, checks["frames"][1] + 1) if samples["frames"][str(f)]["show"].get(name, 1) > 0.5), 1)
+        """The last frame with the most parts in sight: what appears during the shot is looked at too."""
+        def parts(f):
+            show = samples["frames"][str(f)]["show"]
+            return (show.get(name, 1) > 0.5, sum(v > 0.5 for k, v in show.items() if k not in samples["labels"]), f)
+        return max(range(1, checks["frames"][1] + 1), key=parts)
     # -f takes a list; split over the workers
     n = min(workers(), len(picks))
     jobs = [blender(m, "-Y", blend, "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1", "-f", ",".join(map(str, picks[k::n]))) for k in range(n)]
@@ -689,8 +697,8 @@ def views_sheet(m, s, k, name, path, d):
     file = os.path.join(d, f"views-{k + 1}.png")
     code = sheet(file, [(path, 0)], 1, 1536, 384)
     return {"id": f"{s}-views-{k + 1}", "file": file, "code": code, "about": f"{name} from the front, three-quarter, side and back", "answers": None, "questions": [
-        ask(f"Does one of the four sides of {name} look flat, empty or unfinished?", "no", f"scene.py: finish that side of {name}"),
-        ask(f"Does a part of {name} hang in the air beside it?", "no", "scene.py: move the part until it overlaps its neighbour by 0.02 m"),
+        ask(f"Is {name} open or hollow on one of its four sides where it should be closed?", "no", f"scene.py: finish that side of {name}"),
+        ask(f"Does a part of {name} hang in the air that should be attached to it?", "no", "scene.py: move the part until it overlaps its neighbour by 0.02 m"),
         ask("Is there a dark hole or a torn edge in a surface?", "no", "scene.py: use a smaller cell in S.skin, or a wider k in S.union")]}
 
 
@@ -915,6 +923,8 @@ def do_new(a):
     size = re.fullmatch(r"(\d+)x(\d+)", a.size)
     if not size or int(size[1]) % 2 or int(size[2]) % 2 or not 1 <= a.fps <= 60:
         raise Refused("the size must be two even numbers such as 1280x720, and fps 1 to 60", "correct --size or --fps")
+    if int(size[1]) < int(size[2]):
+        raise Refused(f"{a.size} is taller than wide, and the templates cannot make upright pictures yet", "use a size such as 1280x720 or 1080x1080; if the request needs an upright video, stop and report that")
     if os.path.exists(os.path.join(folder, "movie.json")):
         raise Refused(f"{a.movie} is a movie already", f"{me()} status {folder}")
     if any(folder.startswith(os.path.realpath(p) + os.sep) for p in (SKILLS,)):
@@ -942,6 +952,24 @@ def do_new(a):
     return 0
 
 
+def do_calls(name):
+    """Read from the source, so the list is always the library as it is."""
+    found = 0
+    for owner, file, about in (("st", "shot", "the shot"), ("st", "stage", ""), ("S", "shapes", "shapes, in any units"), ("X", "explain", "showing an idea"), ("M", "motion", "numbers for st.move, one per frame")):
+        tree = ast.parse(data(os.path.join(BUILD, file + ".py")).decode())
+        body = tree.body if owner != "st" else next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in ("Shot", "Stage")).body
+        fns = [f for f in body if isinstance(f, ast.FunctionDef) and not f.name.startswith("_") and (f.name in IN_SHOT if owner == "st" else f.name not in NOT_THERE)]
+        fns = [f for f in fns if name.split(".")[-1].lower() in f.name.lower()]
+        if about and fns:
+            print(f"{owner}.  {about}")
+        for f in fns:
+            print(f"  {owner}.{f.name}({ast.unparse(f.args).replace('self, ', '')})" + "".join(f"\n      {x.strip()}" for x in (ast.get_docstring(f) or "").split("\n") if x.strip()))
+        found += len(fns)
+    if not found:
+        raise Refused(f"no call is named {name!r}", f"{me()} calls")
+    return 0
+
+
 def do_answer(m, a):
     reason = (a.reason or "").strip()
     again = f"{me()} answer {m.dir} {a.id} \"<why it is right as it is>\""
@@ -966,8 +994,11 @@ def do_answer(m, a):
 
 
 def do_approve(m, a):
-    if not re.match(r"[^:]{2,}: *\S+", a.words or ""):
-        raise Refused("write who approved it and what they said", f"{me()} approve {m.dir} \"<name>: <their words>\"")
+    who = re.search(r"^Stills approved by:\s*(.+)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
+    name = (a.words or "").split(":")[0].strip().lower()
+    if not re.match(r"[^:]{2,}: *\S+", a.words or "") or "<" in a.words or not who or name not in who.group(1).lower():
+        raise Refused("write the name from plan.md, a colon, and the words that this person really said; never write an approval you did not get",
+                      f"ask {who.group(1).strip() if who else 'the person named in plan.md'}, then: {me()} approve {m.dir} \"<name>: <their words>\"")
     for what, _, why, do in todo(m):
         if what in ("plan", "voice", "stop", "sources", "check", "stills", "look") and "rendered" not in why:
             raise Refused("there is nothing to approve yet: " + why, do)
@@ -1005,6 +1036,7 @@ def next_line(m):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="movie.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
+    sub.add_parser("calls").add_argument("name", nargs="?", default="")
     p = sub.add_parser("new")
     p.add_argument("movie")
     p.add_argument("--shots", required=True)
@@ -1021,6 +1053,8 @@ def main(argv=None):
             p.add_argument("--voice", default="Daniel")
     a = ap.parse_args(argv)
     try:
+        if a.command == "calls":
+            return do_calls(a.name)
         if a.command == "new":
             code = do_new(a)
             next_line(Movie(a.movie))

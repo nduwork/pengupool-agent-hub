@@ -15,8 +15,15 @@ Do this for one shot at a time.
 2. Find the marked parts. Each begins with `# CHANGE <NAME>:` and ends with `# END`. The text after the name says what
    to write.
 3. Change only the lines between those two. Leave every other line as it is: the check refuses the file otherwise.
-4. Write one step for each spoken line of this shot in `lines.json`, in the same order.
-5. Take part names, `st`, `S`, `X` and motion calls from [references/library.md](references/library.md). Do not invent one.
+4. Write one step for each spoken line of this shot in `lines.json`, in the same order. Replace every example value: none
+   of the example may stay.
+5. Read [references/templates.md](references/templates.md): what each part takes. This prints every call with its values. Do
+   not invent one, and do not add an import:
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py calls
+```
+
 6. Check the shot:
 
 ```bash
@@ -50,5 +57,5 @@ Also stop and report when a line says `made by the template itself` or `Report t
 - **PASS**: `check` printed `passed`. Go to `check-3d`.
 - **FAIL**: the stop rule holds. Report and wait.
 
-What the look may be, and why: [references/look.md](references/look.md). A subject no template has:
+A scene written by hand, without a template: [references/library.md](references/library.md). What the look may be, and why: [references/look.md](references/look.md). A subject no template has:
 [references/new-subject.md](references/new-subject.md). What `movie.py` runs: [references/stack.md](references/stack.md).
