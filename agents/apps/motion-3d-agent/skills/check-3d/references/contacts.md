@@ -30,6 +30,7 @@ Each entry may have `frames: [first, last]`; without it, it holds for the whole 
 - `whole`: a subject whose parts must all touch, with nothing hanging loose. List every character and
   every object of several parts. For an exploded view, give the `frames` when it is together. For a
   mechanism whose parts slide with a gap, write why instead: `{"object": "Lock", "apart": "the key and pins slide"}`.
+  When only some parts hang free, name them: `{"object": "Model", "free": ["Sun", "Cloud"]}`.
 - `in_frame`: stays in the picture by `margin` (share of the frame) and fills at least `least` of it. List every main
   subject. `tall` is its planned height in metres, decided before you build; a subject with neither `tall`
   nor a size fact warns.

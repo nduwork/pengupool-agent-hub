@@ -163,6 +163,8 @@ FAULTS = [
      'scene.py: move place=(across, up) of X.label(st, "{what}", ...) to an empty side of the picture.'),
     (21, r"^its marker hides (?P<o>.+), which", "{o} is so small that the dot of the label covers it.",
      "scene.py: bring the camera closer with X.zoom, or use a point beside {o}."),
+    (21, r"^its dot lies beside (?P<o>.+), not", "The line of the label ends in the air beside {o}.",
+     'scene.py: give X.label(st, "{what}", ...) a point that lies on the surface of the part, on the side that faces the camera.'),
     (21, r"outside the picture", "The label points at something that is not in the picture then.",
      'scene.py: show the label only while the thing is visible (f0, f1 of X.label(st, "{what}", ...)), or make the camera hold it with st.fit.'),
     (21, r"^covers the spot", "The label lies on top of the spot it points at.",
@@ -190,7 +192,7 @@ FAULTS = [
 WORDS = "Shorten its words, the same way in STEPS and in \"words\" in facts.json"
 IN_TEMPLATE = [
     (15, r"belongs to no fact", 'facts.json: add its words to "words" of the row that proves them. A title that claims nothing gets its own row: {{"words": "<the title>", "check": "plain"}}.'),
-    (17, r"", "scene.py: move {a} towards the part beside it until they overlap by 0.02 m. If they are apart in life, stop and report."),
+    (17, r"", 'scene.py: move {a} towards the part beside it until they overlap. If it hangs in the air, flies or falls in life, add "{a}" to FREE. If the template has no FREE, stop and report.'),
     (20, r"^spans", "scene.py: make the parts that reach out farthest smaller, or move them less. The camera follows by itself."),
     (20, r"^only|m tall, planned", "scene.py: if a part moves far away from the rest, move it less. If none does, stop and report."),
     (20, r"^its .+ m from|drawn across|no start and end|never shown", "scene.py: in ARROWS, name two other parts, or another step."),
@@ -198,7 +200,7 @@ IN_TEMPLATE = [
     (21, r"does not check", 'facts.json: write the name of the part that the label points at in "part" of that row, or name it in "check".'),
     (21, r"a number its fact", 'Correct the number in STEPS and in "words". If the source gives this number, add it to "claim" of that row.'),
     (21, r"outside the picture|hides that spot|never shown", "scene.py: in STEPS, name the part in a step in which it can be seen, or move what hides it."),
-    (21, r"contrast|letters are|safe area|covers|overlap or touch|its marker hides", WORDS + ", or name the part in another step."),
+    (21, r"contrast|letters are|safe area|covers|overlap or touch|its marker hides|its dot lies", WORDS + ", or name the part in another step."),
     (23, r"", "scene.py: see whether everything is hidden on this frame: look at every fade in the marked parts."),
 ]
 BY_HAND = r"X\.label|X\.arrow|X\.zoom|st\.fit|st\.camera|checks\.json"  # what no marked part of a template holds

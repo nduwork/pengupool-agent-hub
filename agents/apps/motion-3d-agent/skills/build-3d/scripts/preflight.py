@@ -223,6 +223,8 @@ def selftest():
         if plant == "tiny target":
             st.add("Speck", S.ball(0.02), "Red", "Hero", at=(0.4, 0, 0))
             st.nodes["Name"].points_at = ("Speck", (0.02, 0, 0))
+        if plant == "beside it":
+            st.nodes["Name"].points_at = ("Hero.hat", (0.6, 0, 0.6))
         if plant == "wrong part":
             label(st, "Fact", "The hat", (0.8, 0.8), "Hero.arm.L", (0.1, 0, 0))
         if plant == "wrong number":
@@ -238,7 +240,7 @@ def selftest():
     cases = {"hole": "16 mesh", "inside out": "16 mesh", "loose": "17 one piece", "lopsided": "18 left and right",
              "flicker": "19 flicker", "close": "20 framing", "edge": "21 labels", "tiny": "21 labels", "pale": "21 labels",
              "wordy": "21 labels", "crowded": "21 labels", "behind": "21 labels", "comes loose": "17 one piece",
-             "nobody holds it": "10 undeclared", "leaning": "20 framing", "turned away": "20 framing",
+             "nobody holds it": "10 undeclared", "leaning": "20 framing", "beside it": "21 labels", "turned away": "20 framing",
              "over a plain block": "21 labels", "wrong part": "21 labels", "tiny target": "21 labels", "over named scenery": "21 labels", "three times too big": "20 framing",
              "whole left empty": "10 undeclared", "faces turned over": "16 mesh", "extra face": "16 mesh", "no size given": "10 undeclared", "wrong number": "21 labels",
              "lamp shadow": "19 flicker", "slant": "20 framing", "adrift": "20 framing", "across": "20 framing"}
@@ -255,7 +257,7 @@ def selftest():
         found = audit.judge(scene(plant), c)
         hit = {r for _, r, *_ in found}
         want = {"three times too big": "planned", "over named scenery": "covers part of Map", "whole left empty": "whole does not name",
-                "no size given": "how big"}.get(plant, "")
+                "no size given": "how big", "beside it": "its dot lies beside"}.get(plant, "")
         assert any(want in m for *_, m in found), f"{plant}: {report(found)}"
         assert rule in hit and (hit == {rule} or plant in ("hole", "faces turned over", "extra face", "inside out", "close", "leaning", "comes loose", "across", "three times too big", "loose")), f"{plant}: wanted {rule}, got {hit}"
         print(f"ok  {rule}: caught {plant!r}")

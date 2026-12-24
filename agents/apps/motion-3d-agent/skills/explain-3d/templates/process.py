@@ -75,10 +75,14 @@ ACTIONS = [vapour_rises, cloud_forms, rain_falls, water_runs_back]
 ARROWS = [(2, "Cloud", "Snow"), (4, "Snow", "Sea")]
 # END
 
+# CHANGE FREE: parts that hang in the air, fly or fall. Every other part must touch the setting. None: FREE = []
+FREE = ["Sun", "Cloud"]
+# END
+
 # CHANGE PLACE: outdoors, indoors, space, underwater or studio
 PLACE = "studio"
 # END
 
 
 def build(mute=False):
-    return T.process(__file__, NAME, scenery, ACTIONS, STEPS, cycle=CYCLE, arrows=ARROWS, place=PLACE, mute=mute)
+    return T.process(__file__, NAME, scenery, ACTIONS, STEPS, cycle=CYCLE, arrows=ARROWS, free=FREE, place=PLACE, mute=mute)

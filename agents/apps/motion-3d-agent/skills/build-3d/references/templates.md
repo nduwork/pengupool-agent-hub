@@ -13,6 +13,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `THINGS` | `(name, mesh, colour)`, or `(name, make)` for a thing of several parts | sizes |
 | `BUILD` | A function that adds each part with `st.part` and moves it with `st.move` | mechanism, presenter |
 | `SCENERY`, `ACTIONS`, `ARROWS` | The setting; one function for each step; `(step, from part, to part)` | process |
+| `FREE` | Names of the parts that hang in the air, fly or fall. Any other loose part is a fault | process |
 | `OUTSIDE`, `MARK` | Extra details, or only `outside = None`, `mark = None`. Keep the name | layers, presenter |
 | `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio` | all |
 
@@ -50,7 +51,8 @@ Never type a frame number: steps change length with the voice. A part name has l
 
 - A step lasts 1.2 s, and 0.4 s more for each part it names, up to 25 s. The check says which line is too short or long.
 - The picture is at least as wide as it is high, such as 1280x720 or 1080x1080.
-- `layers`: five labels at most. When the inner layers are small, name only those that the line of a label can hit clearly.
+- `layers`: five labels at most. When the last steps name two or more small layers, under 0.3 of the whole, the camera
+  moves in on them and the outer labels leave. So name the layers from the outside in.
 - A caption takes two lines at most; a label one to three words. `\n` breaks a label.
 - A layer thinner than 2% of the whole, or a thing smaller than 3% of the largest, cannot be seen: the check says what to do.
 

@@ -163,8 +163,8 @@ def judge(st, checks):
             bad("10 undeclared", e["object"], 0, "nothing says how big it is: give tall, or a ratio fact", "WARN")
 
     # 17 one piece: declared subjects have no part hanging loose, at up to nine moments of their frames
-    def loose_parts(name, i):
-        fam = [st.nodes[k] for k in st.family(name) if st.nodes[k] in solid and not st.nodes[k].patch and seen(k, i)]
+    def loose_parts(name, i, free=()):
+        fam = [st.nodes[k] for k in st.family(name) if not any(k in st.family(x) for x in free) and st.nodes[k] in solid and st.nodes[k].role != "sign" and not st.nodes[k].patch and seen(k, i)]
         world = {p.name: st.verts(p.name, i) for p in fam}
 
         def apart(a, b):
@@ -188,7 +188,7 @@ def judge(st, checks):
             root = np.linalg.inv(st.world(name, i))
             now = np.array([[*(root @ st.world(k, i)).ravel(), st.value(k, "fade", i)] for k in st.family(name)])
             if was is None or np.abs(now - was).max() > 1e-6:  # nothing moved within it: same answer as before
-                found, was = loose_parts(name, i), now
+                found, was = loose_parts(name, i, e.get("free", ())), now
             for o, level in sorted(found.items()):
                 bad("17 one piece", f"{o} of {name}", i, "does not touch the rest", level)
 
@@ -332,9 +332,14 @@ def judge(st, checks):
         need = max(1.0, 0.5 + 0.3 * len(text.text.split()))
         if len(on) / st.fps < need:
             bad("21 labels", p.name, on[0], f"shown {len(on) / st.fps:.1f} s; its words need {need:.1f} s", "WARN")
-        for i in {on[len(on) // 4], on[len(on) // 2], on[3 * len(on) // 4]}:
+        moments, full = {on[len(on) // 4], on[len(on) // 2], on[3 * len(on) // 4]}, set()
+        for o in solid:  # the camera moves in until this reaches from edge to edge: no place is free of it
+            for q, far in (project(st, st.verts(o.name, i), i) for i in moments):
+                if far.min() > 0 and ((q.min(axis=0) < 0) & (q.max(axis=0) > 1)).any():
+                    full.add(o.name)
+        for i in moments:
             for o in solid:
-                if (o.role not in ("set", "backdrop") or named(o)) and seen(o.name, i):
+                if o.name not in full and (o.role not in ("set", "backdrop") or named(o)) and seen(o.name, i):
                     v = st.verts(o.name, i)
                     q, far = project(st, v, i)
                     if far.min() > 0 and ((q.max(axis=0) < lo) | (q.min(axis=0) > hi)).any():
@@ -358,6 +363,12 @@ def judge(st, checks):
                     bad("21 labels", p.name, i, f"points at {part} outside the picture")
                 elif (lo < t2[0]).all() and (t2[0] < hi).all():
                     bad("21 labels", p.name, i, f"covers the spot on {part} it points at", "WARN")
+                own = [corners(Mesh(st.verts(x, i), st.nodes[x].mesh.f, st.nodes[x].mesh.m)) for x in st.family(part) if st.nodes[x].mesh is not None]
+                dot = 0.2 * text.fit[0] / k * np.array([st.size[1] / st.size[0], 1])  # half as wide as the marker
+                eye = st.world("Camera", i)
+                if own and all(first_hit(eye[:3, 3], eye[:3, 3] + eye[:3, :3] @ ray(st, t2[0] + dot * d), tri) is None
+                               for tri in own for d in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))):
+                    bad("21 labels", p.name, i, f"its dot lies beside {part}, not on it", "WARN")
                 eye = st.world("Camera", i)[:3, 3]
                 for o in solid:
                     if (o.name != part or any(point)) and seen(o.name, i) and not any(st.paints[k]["shell"] for k in o.paint):

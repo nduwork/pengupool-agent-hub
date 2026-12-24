@@ -62,7 +62,21 @@ def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1
     st.put(name, on, tall=1.65)
     if on == "space":
         st.move(name, z=1.0)
-    return _done(st, name, 1.65)
+    size = {p: st.sheet.size(p, measure) for p, _ in parts}
+    small = [p for p in size if size[p] < 0.3 * max(size.values())]
+    named = [(n, p) for n, (_, ps, _) in enumerate(st.steps, 1) for p in ps]
+    n = next((n for n, p in named if p in small), 1)
+    if n == 1 or len({p for _, p in named if p in small}) < 2 or any(p not in small for m, p in named if m >= n):
+        return _done(st, name, 1.65)
+    # several small parts at the end: move in on them, or their labels would point at one spot
+    for m, p in named:
+        if m < n and not any(w["part"] == p for w in st.wanted):
+            st.label(p, step=m, until=n - 1)
+    near = next(p for p in size if p in small)
+    _done(st, name, 1.65, close=(n, [near]), fill=0.6)
+    st.plan["in_frame"][-1]["frames"] = [st.first, st.step(n)[0]]
+    st.plan["in_frame"].append({"object": near, "margin": 0.02, "tall": round(float(np.ptp(st.family_verts(near, 0)[:, 2])), 3), "frames": [st.step(n)[0], st.last]})
+    return st
 
 
 def _stand(st, name):
@@ -142,15 +156,16 @@ def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, pl
     return st
 
 
-def process(file, name, scenery, actions, steps, tall=1.9, cycle=True, arrows=(), place="studio", mute=False):
+def process(file, name, scenery, actions, steps, tall=1.9, cycle=True, arrows=(), free=(), place="studio", mute=False):
     """What happens next: one setting, one action per step. scenery(st, name) adds the parts under `name`;
     actions: one function per step, do(st, n), that moves or shows parts during step n.
-    arrows: [(step, from part, to part)]. cycle: the last step ends as the first began."""
+    arrows: [(step, from part, to part)]. free: parts that hang in the air; every other part must touch the setting. cycle: the last step ends as the first began."""
     st = Shot(file, steps, place, mute)
     if len(actions) != len(steps):
         raise ValueError(f"process: {len(steps)} steps, but {len(actions)} actions: give one function per step")
     st.add(name)
     scenery(st, name)
+    st._known(*free)
     st.put(name, tall=tall)
     for n, do in enumerate(actions, 1):
         if do:
@@ -165,7 +180,7 @@ def process(file, name, scenery, actions, steps, tall=1.9, cycle=True, arrows=()
                     raise ValueError(f"process: a cycle must end as it began, but {part!r} does not come back ({c}: {v[0]:.3g} at the start, {v[-1]:.3g} at the end). Bring it back in the last step, or write CYCLE = False")
         back = [p for p in st.family(name) if st.nodes[p].role != "sign" and any((p, c) in st.channels for c in ("x", "y", "z", "rx", "ry", "rz")) and p != name]
         st.offers["returns"] = {"kind": "returns", "names": back or [name]}
-    st.plan["whole"] = [{"object": name, "apart": "parts of the setting stand apart"}]
+    st.plan["whole"] = [{"object": name, "free": list(free)}]
     return _done(st, name, None, dim=0)
 
 

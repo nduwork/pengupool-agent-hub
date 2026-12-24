@@ -17,7 +17,7 @@ import explain as X
 import places
 import shapes as S
 import sheet
-from audit import project, raster, ray
+from audit import Mesh, corners, first_hit, project, raster, ray
 from motion import smooth, track
 from stage import Stage
 
@@ -314,12 +314,16 @@ class Shot(Stage):
         for a, b in sorted(zip(*np.nonzero(own)), key=lambda c: (-level[c], abs(c[0] - grid * 0.62) + abs(c[1] - grid / 2))):
             spot = spots[a, b]
             out.append(eye[:3, 3] + depth[a, b] * eye[:3, :3] @ ray(self, spot))
+        tri = [np.concatenate(t) for t in zip(*(corners(Mesh(self.verts(n, i), self.nodes[n].mesh.f, self.nodes[n].mesh.m)) for n in fam))]
+        hits = [(p, first_hit(eye[:3, 3], p, tri)) for p in out]  # a cell can hold a sliver of the part and have its middle beside it
+        out = [eye[:3, 3] + t * (p - eye[:3, 3]) for p, t in hits if t is not None] or out
         if not out:
             raise ValueError(f"the camera never sees {part!r} when its label shows: something covers it. Show it in another step, or move what hides it")
         return i, out
 
-    def finish(self, close=None, step=None, above=8.0, sides=("left", "right")):
-        """Place the camera and every label, on these sides of the picture. close=[parts], step=n: move in on those parts during step n."""
+    def finish(self, close=None, step=None, above=8.0, sides=("left", "right"), fill=1.0):
+        """Place the camera and every label, on these sides of the picture. close=[parts], step=n: move in on those parts during step n,
+        until they fill this share of their room."""
         if self.done:
             raise ValueError("finish() was called twice")
         if not self.subjects:
@@ -365,7 +369,8 @@ class Shot(Stage):
         if close:
             self._known(*close)
             f0, f1 = self.step(step)
-            X.zoom(self, wide, self._frame(close, room, above, [f1]), f0, f0 + 0.6 * (f1 - f0), self.lens)
+            (a, b), (c, d) = ((m - fill * h, m + fill * h) for m, h in (((room[0] + room[1]) / 2, (room[1] - room[0]) / 2), ((room[2] + room[3]) / 2, (room[3] - room[2]) / 2)))
+            X.zoom(self, wide, self._frame(close, (a, b, c, d), above, [f1]), f0, f0 + 0.6 * (f1 - f0), self.lens)
         else:  # closer with every step that names a part; the last one fills the room, the first stands back
             moves = [n for n, (_, parts, _) in enumerate(self.steps, 1) if parts and n > 1] or [None]
             back = np.zeros(len(self.frames))

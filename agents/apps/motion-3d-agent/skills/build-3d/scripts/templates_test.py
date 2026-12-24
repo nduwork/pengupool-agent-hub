@@ -76,6 +76,17 @@ def main():
             refused(f"{name}: a step that names no part", d, re.sub(r"(?m)^STEPS = \[\(\"([^\"]*)\", None\)", r'STEPS = [("\1", "Nobody")', source, count=1), rows, "Nobody")
             refused(f"{name}: a line too short to show", d, source, rows, "lasts", seconds=1)
             refused(f"{name}: a picture higher than wide", d, source, rows, "at least as wide", size=(720, 1280))
+            if name == "process":  # a part that is not named in FREE may not hang loose
+                path = shot(d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Sun"]'), rows, 4)
+                found = run(path, make_checks.make(load(path)))[0]
+                assert any(x[0] == "FAIL" and x[1] == "17 one piece" and "Cloud" in x[2] for x in found), found
+                print("ok  caught: process: a loose part")
+            if name == "layers":  # small layers at the end: the camera moves in, and nothing is wrong
+                path = shot(d, source, [{**r, "number": {70: 28, 25: 12}.get(r["number"], r["number"])} if "number" in r else r for r in rows], 4)
+                checks = make_checks.make(load(path))
+                found = run(path, checks)[0]
+                assert len(checks["in_frame"]) == 2 and not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
+                print("ok  layers: moves in on small layers")
             refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^PLACE\b.*\n", "", source), rows, "not defined")
     print("templates selftest: every template builds at every length and size")
     return 0
