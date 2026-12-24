@@ -9,6 +9,7 @@ Each is one shot of any length its steps or its voice give it. Worked copies to 
 explain-3d's templates/. Every call returns the finished Shot; `build` in scene.py returns that.
 """
 import math
+import re
 
 import numpy as np
 
@@ -97,9 +98,10 @@ def _stand(st, name):
     st.nodes[name + ".stand"].parent = name
 
 
-def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None, place="studio", mute=False):
+def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None, joints=(), place="studio", mute=False):
     """How it works: the whole thing, then its front fades away and the parts move. build(st, name) adds
-    the parts under `name` and moves them with st.during(step, a, b). front: parts that fade in step 1."""
+    the parts under `name` and moves them with st.during(step, a, b). front: parts that fade in step 1.
+    joints: points where two parts stay together, see Shot.join."""
     st = Shot(file, steps, place, mute)
     st.lively = True
     if len(steps) < 2:
@@ -113,6 +115,7 @@ def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None,
     moving = [n for n in st.family(name) if any((n, c) in st.channels for c in ("x", "y", "z", "rx", "ry", "rz"))]
     if not moving:
         raise ValueError("mechanism: nothing moves. In build(), give a part a motion, such as st.move(\"Crank\", ry=6.28 * st.during(2))")
+    st.join(joints, round(0.01 * tall, 4))
     st.put(name, tall=tall)
     st.plan["whole"] = [{"object": name, "apart": "its parts slide and turn with small gaps"}]
     st.move(name, rz=np.radians(turn) * (1 - st.during(1, 0.3, 1.0)))
@@ -298,6 +301,17 @@ AT = {"sunrise": 270, "morning": 315, "noon": 0, "afternoon": 45, "sunset": 90, 
       "last quarter": 270, "summer": 0, "autumn": 90, "winter": 180, "spring": 270}
 BY_DAY, EARLY, LATE = ("morning", "noon", "afternoon"), ("sunrise", "morning"), ("afternoon", "sunset")
 LOOKS = ("sun", "earth", "moon")
+SAID = {"moon": {k: rf"\b{k} moon\b|\bmoon is (?:now )?{k}\b" for k in ("new", "full")} | {"first quarter": r"\bfirst quarter\b", "last quarter": r"\b(?:last|third) quarter\b"},
+        "place": {k: rf"\b{k}\b" for k in ("sunrise", "morning", "noon", "afternoon", "sunset", "midnight", "night")},
+        "season": {k: rf"\b{k}\b" for k in ("spring", "summer", "autumn", "winter")}}
+
+
+def _other_event(text, kind, what):
+    """The event that these words name when it is not `what`, or None. `new` or `full` alone name nothing; nor does `day and night`."""
+    text = re.sub(r"\bday and night\b|\bnight and day\b", " ", " ".join(text.lower().replace("*", "").split()))
+    named = [k for k, words in SAID[kind].items() if re.search(words, text)]
+    fine = {what, {"midnight": "night", "sunrise": "morning"}.get(what)}
+    return named[0] if named and not fine & set(named) else None
 
 
 def turning(file, bodies, steps, events, places=(), lean=None, halves=None, seen=None, eclipse=False, name="Model", mute=False):
@@ -391,6 +405,10 @@ def turning(file, bodies, steps, events, places=(), lean=None, halves=None, seen
             st_events[n] = {"kind": "reaches", "object": body + ".turn.north", "around": body, "from": sun, "equals": (360 - degrees) % 360}
         elif rows[body][3] != sun:
             st_events[n] = {"kind": "reaches", "object": body, "around": rows[body][3], "from": sun, "equals": degrees % 360}
+        spoken = st.voice["lines"][n - 1][2] if st.voice else ""
+        other = _other_event(f"{st.steps[n - 1][0]} . {spoken}", "place" if who in spots else "season" if rows[body][3] == sun else "moon", what) if isinstance(what, str) else None
+        if other:
+            st.odd.append({"object": f"Step{n}", "says": other, "event": what, "frames": [f0, f1], "from": f"scene.py, EVENTS, step {n}"})
     if not knots:
         raise ValueError("turning: EVENTS is empty: name what a step must show, such as {2: (\"Home\", \"sunrise\")}")
     angle = {key: np.radians(_through(st.frames, path, 40 if central else 150)) for key, path in knots.items()}

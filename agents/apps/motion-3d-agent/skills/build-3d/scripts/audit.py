@@ -14,7 +14,7 @@ import numpy as np
 from meshes import winding
 from physics import span
 from shapes import Mesh
-from stage import tris
+from stage import rotation, tris
 
 
 def corners(m: Mesh):
@@ -455,6 +455,9 @@ def judge(st, checks):
             if fault:
                 bad("20 framing", e["object"], i, fault)
                 break
+    # 15 the words name one event and the picture shows another; a warning, because a line may speak of two
+    for e in checks.get("odd", []):
+        bad("15 facts", e["object"], e["frames"][0] - st.first, f"its words say {e['says']!r}, but EVENTS shows {e['event']!r} in this step", "WARN")
     # 20 a step in which only the camera and the words move explains nothing
     for e in checks.get("lively", []):
         f0, f1 = (f - st.first for f in e["frames"])
@@ -471,6 +474,22 @@ def judge(st, checks):
             return any(np.abs(b - a).max() > 0.01 * wide for a, b in zip(v, v[1:]))
         if not any(lives(k, True) for k in parts) and not any(lives(k, False) for k in flows):
             bad("20 framing", e["object"], f0, "nothing but the camera moves in this step", "WARN")
+    # 12 two parts share a point on every frame, or the machine has come apart
+    for e in checks.get("joined", []):
+        gap = np.array([np.linalg.norm((st.world(e["part"], i) @ [*e["at"], 1] - st.world(e["to"], i) @ [*e["there"], 1])[:3]) for i in range(n)])
+        if gap.max() > e["within"]:
+            i = int(gap.argmax())
+            bad("12 joints", f"{e['part']} and {e['to']}", i, f"the joint opens by {gap[i]:.3f} m; at its best it is {gap.min():.3f} m")
+    # 20 a wheel that makes more than half a turn keeps its axle still, or it tumbles like a thrown coin
+    for p in solid if checks.get("lively") else []:
+        turn = np.array([st.value(p.name, c, slice(None)) * np.ones(n) for c in ("rx", "ry", "rz")]).T
+        _, size, ways = np.linalg.svd(p.mesh.v - p.mesh.v.mean(axis=0), full_matrices=False)
+        if np.ptp(turn, axis=0).max() < math.tau / 2 or size[1] < 0.98 * size[0] or size[2] > 0.7 * size[0]:
+            continue  # it hardly turns, or it is not flat and round
+        axle = np.array([rotation(*t) @ ways[2] for t in turn])
+        off = np.degrees(np.arccos(np.clip(np.abs(axle @ axle[0]), 0, 1)))
+        if off.max() > 20:
+            bad("20 framing", p.name, int(off.argmax()), f"tumbles: its axle swings by {off.max():.0f} degrees while it turns", "WARN")
     return out
 
 

@@ -19,6 +19,7 @@ import audit  # noqa: E402
 import make_checks  # noqa: E402
 import shapes  # noqa: E402
 import sheet  # noqa: E402
+import templates as T  # noqa: E402
 from preflight import load, run  # noqa: E402
 from stage import Stage  # noqa: E402
 
@@ -113,7 +114,7 @@ def swapped(source, bodies, lean, halves, steps):
                     *({"words": p, "check": "plain", **({} if p in ("Day", "Night") else {"part": p})} for p in names), *([{"words": "Seen from\nEarth", "check": "plain"}] if '"Moon", "Earth"' in halves else [])]
 
 
-def turning_swaps(folder, source):
+def turning_swaps(folder, source, rows):
     for name, swap in SWAPS.items():
         found = run(*(lambda path: (path, make_checks.make(load(path))))(shot(folder, *swapped(source, *swap), 4)))[0]
         wrong = [x[1:] for x in found if "no exact check" not in str(x) and "nothing says how big" not in str(x)]
@@ -130,10 +131,63 @@ def turning_swaps(folder, source):
         plant(checks)
         assert any(x[0] == "FAIL" and words in str(x) for x in run(path, checks)[0]), words
         print(f"ok  caught: turning: {words}")
+    # planted: two events in each other's place; and words that only sound like an event
+    def odd(text):
+        path = shot(folder, text, rows, 4)
+        return [str(x) for x in run(path, make_checks.make(load(path)))[0] if "its words say" in str(x)]
+    mixed = re.sub(r"(?m)^EVENTS = .*$", lambda _: 'EVENTS = {2: ("Moon", "first quarter"), 3: ("Moon", "new"), 4: ("Moon", "full")}', source)
+    assert not odd(source) and [w in x for w, x in zip(("'new', but EVENTS shows 'first quarter'", "'first quarter', but EVENTS shows 'new'"), odd(mixed))] == [True, True], odd(mixed)
+    print("ok  warned: turning: two events in each other's place")
+    for text, kind, what, other in (("A full turn brings a new day", "moon", "first quarter", None), ("We see the full lit side", "moon", "new", None), ("Now the *Moon* is full", "moon", "new", "full"),
+                                    ("Why do we have day and night?", "place", "morning", None), ("Then it is night", "place", "morning", "night"), ("Deep in the night", "place", "midnight", None),
+                                    ("After the night comes sunrise", "place", "sunrise", None), ("Half a year later: winter", "season", "summer", "winter")):
+        assert T._other_event(text, kind, what) == other, (text, T._other_event(text, kind, what))
     st = load(path)
     st.move("Step2", fade=0.5)
     assert any("half see-through" in str(x) for x in audit.judge(st, make_checks.make(load(path))))
     print("ok  caught: a card that is half see-through")
+
+
+CRANK = """NAME, FRONT = "Engine", []
+R, L = 0.3, 0.95  # crank radius, rod length
+JOINTS = [("Rod", (0, 0, -L / 2), "Pin", (0, -0.22, 0)), ("Rod", (0, 0, L / 2), "Piston", (0, -0.02, 0))]
+
+
+def build_thing(st, name):
+    st.part("Base", S.block((1.5, 1.0, 0.14), 0.04), "#7A5C46", name, (0, 0, 0.07))
+    st.part("Post", S.block((0.9, 0.12, 2.3), 0.03), "#6C7891", name, (0, 0.34, 1.27))
+    turns = st.during(2, 0.1, 0.9) + 2 * st.during(3, 0.05, 0.95)
+    st.part("Crank", S.lathe([(0, -0.05), (0.42, -0.05), (0.42, 0.05), (0, 0.05)], axis="Y"), "#F2B632", name, (0, 0.2, 0.62))
+    st.part("Pin", S.lathe([(0, 0), (0.06, 0), (0.06, 0.3), (0, 0.3)], 24, "Y"), "#E8483F", "Crank", (0, 0, R))
+    st.spin("Crank", turns)
+    px, pz = R * np.sin(M.TAU * turns), 0.62 + R * np.cos(M.TAU * turns)
+    top = pz + np.sqrt(L ** 2 - px ** 2)
+    st.part("Piston", S.lathe([(0, -0.16), (0.3, -0.16), (0.3, 0.16), (0, 0.16)]), "#2F86D6", name)
+    st.move("Piston", z=top)
+    st.part("Rod", S.block((0.1, 0.06, L), 0.02), "#2FB7A8", name)
+    st.move("Rod", x=px / 2, y=-0.02, z=(pz + top) / 2, ry=np.arctan2(-px, top - pz))
+"""
+
+
+def crank_and_piston(folder, source):
+    """Another subject of `mechanism`: it passes; a wheel that tumbles and a rod off its pin do not."""
+    source = re.sub(r"(?ms)^STEPS = .*?(?=^# END)", lambda _: 'STEPS = [("Line a", None), ("Line b", "Crank"), ("Line c", ["Rod", "Piston"])]\n', source)
+    source = re.sub(r"(?ms)^NAME, FRONT = .*?(?=^# END)", lambda _: CRANK, source)
+    source = re.sub(r"(?m)^PLACE, TURN, CLOSE = .*$", 'PLACE, TURN, CLOSE = "indoors", 20, None', source)
+    proof = {"claim": "a test", "source": "https://example.org", "title": "Test", "quote": "a test, not a source", "shown": "true"}
+    rows = [{**proof, "words": w} for w in ("Line a", "Line b", "Line c")] + [{"words": p, "check": "plain", "part": p} for p in ("Crank", "Rod", "Piston")]
+    swap = lambda a, b: source.replace(a, b) if a in source else 1 / 0  # noqa: E731
+    laid = swap('(0, 0.05)], axis="Y"), "#F2B632", name, (0, 0.2, 0.62))', '(0, 0.05)]), "#F2B632", name, (0, 0.2, 0.62), (M.TAU / 4, 0, 0))')
+    for what, text, level, say in (("the crank and piston", source, "FAIL", None), ("a wheel that tumbles", laid.replace('st.spin("Crank", turns)', 'st.move("Crank", ry=M.TAU * turns)'), "WARN", "tumbles"),
+                                   ("a rod off its pin", swap("x=px / 2, y", "x=px / 3, y"), "FAIL", "the joint opens"), ("a wrong point in JOINTS", swap("(0, 0, -L / 2)", "(0, 0, -L / 3)"), "FAIL", "at its best it is 0.1")):
+        path = shot(folder, text, rows, 4)
+        found = run(path, make_checks.make(load(path)))[0]
+        got = [x for x in found if x[0] == level and (say or "") in str(x)]
+        assert bool(got) == bool(say), (what, found)
+        print(f"ok  {'caught' if say else 'passes'}: mechanism: {what}" + (f": {got[0][1:]}" if say else ""))
+    refused("mechanism: st.spin on a wheel that is laid down with a turn", folder, laid, rows, "does not lie along Y")
+    refused("mechanism: st.spin on a wheel whose mesh lies another way", folder, laid.replace(", (M.TAU / 4, 0, 0))", ")"), rows, "does not lie along Y")
+    refused("mechanism: JOINTS left out", folder, re.sub(r"(?m)^JOINTS = .*\n", "", source), rows, "JOINTS")
 
 
 def main():
@@ -176,13 +230,15 @@ def main():
                 assert any("nothing but the camera" in str(x) for x in run(path, checks)[0])
                 print("ok  warned: process: a step in which nothing moves")
                 refused("process: FREE of another scene", d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Kite"]'), rows, "FREE names")
+            if name == "mechanism":
+                crank_and_piston(d, source)
             if name == "process":  # a part that is not named in FREE may not hang loose
                 path = shot(d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Sun"]'), rows, 4)
                 found = run(path, make_checks.make(load(path)))[0]
                 assert any(x[0] == "FAIL" and x[1] == "17 one piece" and "Cloud" in x[2] for x in found), found
                 print("ok  caught: process: a loose part")
             if name == "turning":
-                turning_swaps(d, source)
+                turning_swaps(d, source, rows)
             if name == "turning":  # what a line says must happen while it is spoken
                 path = shot(d, source, rows, 4)
                 checks = make_checks.make(load(path))

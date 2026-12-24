@@ -92,7 +92,7 @@ class Shot(Stage):
         self.quiet = mute or self.voice is None
         self.place_name, self.done = place, False
         self.plan = {k: [] for k in ("support", "wheels", "vehicles", "talking", "attached", "solids", "may_touch", "feet", "joints", "whole", "in_frame")}
-        self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows = {}, {}, [], [], [], {}, [], False, []
+        self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd = {}, {}, [], [], [], {}, [], False, [], [], []
         if place == "studio":
             self.paint("Studio", colours.get("floor", "#F2D9A6"), rough=0.95)
             self.paint("StudioWall", colours.get("wall", "#8CCDEA"))
@@ -155,6 +155,28 @@ class Shot(Stage):
             raise ValueError(f"{name!r}: this mesh has {max(mesh.m) + 1} colours: give [\"#base\", \"#pattern\"]")
         paint = {k: more.pop(k) for k in ("rough", "glow", "shell", "flat") if k in more}
         return self.add(name, mesh, [self.colour(c, **paint) for c in colours] or None, parent, at, turn, **more)
+
+    def spin(self, name, turns, axis="Y"):
+        """Turn a part about its own axis, through the point (0, 0, 0) of its mesh. turns: 1 is once round, such as 2 * st.during(3).
+        Y points away from the camera: the part turns like the hand of a clock. Z: like a top. X: like a roller seen from the front."""
+        self._known(name)
+        if axis not in ("X", "Y", "Z"):
+            raise ValueError(f"spin: axis must be X, Y or Z, not {axis!r}")
+        before = {"X": ("ry",), "Y": (), "Z": ("rx", "ry")}[axis]  # a part turns about Y first, then X, then Z
+        laid = any(abs(self.nodes[name].rest[c]) > 1e-6 or (name, c) in self.channels for c in before)
+        _, size, ways = np.linalg.svd(self.nodes[name].mesh.v - self.nodes[name].mesh.v.mean(axis=0), full_matrices=False) if self.nodes[name].mesh else (0, (1, 0, 0), np.eye(3))
+        flat = size[1] > 0.98 * size[0] and size[2] < 0.7 * size[0] and abs(ways[2]["XYZ".index(axis)]) < 0.9  # a wheel that lies another way
+        if laid or flat:
+            raise ValueError(f"spin: {name!r} does not lie along {axis}, so it would tumble. Give it no turn in st.part and make its mesh lie that way, such as S.lathe(profile, axis={axis!r})")
+        self.move(name, **{"r" + axis.lower(): self.nodes[name].rest["r" + axis.lower()] + math.tau * np.asarray(turns, float)})
+
+    def join(self, joints, within):
+        """Points that two parts share, whatever moves: [(part, (x, y, z), other part, (x, y, z))], each point in its own part's mesh."""
+        for j in joints:
+            if len(j) != 4 or len(j[1]) != 3 or len(j[3]) != 3:
+                raise ValueError(f"JOINTS: write (\"Rod\", (x, y, z), \"Pin\", (x, y, z)), not {j}")
+            self._known(j[0], j[2])
+            self.joined.append({"part": j[0], "at": [float(v) for v in j[1]], "to": j[2], "there": [float(v) for v in j[3]], "within": within, "from": "scene.py, BUILD (JOINTS)"})
 
     def colour(self, colour, **paint):
         """The name of a paint in this colour, for X.flow and other calls that want one."""

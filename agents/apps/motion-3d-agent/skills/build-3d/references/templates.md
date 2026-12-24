@@ -12,6 +12,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `PARTS` | `(name, mesh, colour, how far it sinks into the part below)` from the bottom up | exploded |
 | `THINGS` | `(name, mesh, colour)`, or `(name, make)` for a thing of several parts | sizes |
 | `BUILD` | A function that adds each part with `st.part` and moves it with `st.move` | mechanism, presenter |
+| `JOINTS` | Points where two moving parts are held together, or `[]` | mechanism |
 | `SCENERY`, `ACTIONS`, `ARROWS` | The setting; one function for each step; `(step, from part, to part)` | process |
 | `FREE` | Names of the parts that hang in the air, fly or fall. Any other loose part is a fault | process |
 | `BODIES` | `(name, look, radius, what it goes round, distance)`; the last two only for a body that goes round another | turning |
@@ -35,7 +36,7 @@ In `turning`, the light comes from the Sun by itself, with a soft edge between d
 | Any | `turn`, once round in that step; or degrees from the side of the Sun | `{2: ("Mars", "turn")}` |
 
 Give the row of an event's caption no `check`: it is then checked by itself. The thing gets there in the first third
-of the step and stays until the step ends, so the caption must speak of that event and of nothing later. `morning` and `night` show a place best: in the light,
+of the step and stays until the step ends, so the caption must speak of that event and of nothing later: name it, such as "New Moon", and a mix-up is found. `morning` and `night` show a place best: in the light,
 then in the dark. Seasons: `summer` and `winter` show the lean best; at `spring` and `autumn` the Earth is behind or in front of the Sun.
 Eclipses: `ECLIPSE = True` with the Moon at `full` and `SEEN = None` shows an eclipse of the Moon. An eclipse of the Sun cannot be shown: the small shadow falls on the edge of the
 globe, where nobody sees it.
@@ -46,6 +47,7 @@ globe, where nobody sees it.
 | --- | --- |
 | `st.part(name, mesh, "#E8483F", parent, (x, y, z), (rx, ry, rz))` | A part. Any units: the whole is sized for you. `glow=0.4` shines, `rough=0.9` is dull |
 | `st.during(n, a, b)` | 0 before, 1 after, and a smooth change between the shares `a` and `b` of step `n`: `st.move("Lid", z=0.5 * st.during(2))` |
+| `st.spin(name, turns)` | The only way to turn a wheel, a gear or a crank. `axis="Z"`: like a top; `"X"`: a roller across the picture |
 | `st.step(n)` | First and last frame of step `n`, for `X.flow` and `X.appear` |
 | `st.colour("#E8483F", glow=0.5)` | A paint for `X.flow` |
 
@@ -85,13 +87,17 @@ Recipes, inside a function of `ACTIONS` or `BUILD`, for step `n`:
 size = 0.02 + 0.98 * st.during(n, 0.05, 0.8)          # grow out of nothing; never use a size of 0
 st.move("Root", sz=size, fade=size < 0.05)            # it grows from the point (0, 0, 0) of its own mesh
 st.move("Lid", z=1.2 + 0.5 * st.during(n))            # x, y, z replace the place given in st.part: add to it
-st.move("Wheel", ry=6.28 * st.during(n))              # one turn; angles are radians here
+st.spin("Wheel", 2 * st.during(n))                    # two turns, clockwise. Its mesh faces us: S.lathe(profile, axis="Y")
 f0, f1 = st.step(n)                                   # beads along a path; NAME is the parent of the whole
 X.flow(st, "Water", [(-1, 0, 2), (0, 0, 1)], 5, 2.4, 0.06, st.colour("#4AA3E8"), f0 + 8, f1, NAME)
 ```
 
 The camera looks from -Y: x is right, y is away from you, z is up. To show something inside a block, put it on the
 front face, half sunk in. Parts that belong together overlap by 0.02 or more.
+
+What two moving parts share, such as a rod and the pin that pushes it, goes into `JOINTS`: the same point, once in the mesh of each. The check
+follows it on every frame, and a joint that opens is a fault. A pin on a wheel is a child of the wheel. If it starts above the middle, it moves with
+`x + R * np.sin(M.TAU * turns)`, `z + R * np.cos(M.TAU * turns)`.
 
 Never type a frame number: steps change length with the voice. A part name has letters only; `Pin.1`, `Pin.2` for equal ones.
 

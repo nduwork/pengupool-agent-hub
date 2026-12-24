@@ -15,8 +15,10 @@ STEPS = [("A pin tumbler lock", None), ("No key: blue pins block the shear line"
 # END
 
 # CHANGE BUILD: every part goes under `name`, in any units, facing -Y. Move parts with st.during(step, from, to), which
-# runs 0..1 between two shares of that step, whatever its length. FRONT: parts that fade away in step 1
+# runs 0..1 between two shares of that step, whatever its length. Turn a wheel with st.spin(part, turns). FRONT: parts that fade away in step 1
+# JOINTS: every point where two moving parts are held together: [("Rod", (x, y, z), "Pin", (x, y, z))], each point in its own mesh. None: []
 NAME, FRONT = "Lock", ["Case.front", "Plug.front"]
+JOINTS = []  # pins and key only slide past each other
 PINS = [-0.56, -0.28, 0.0, 0.28, 0.56]
 CUTS = [0.02, 0.12, -0.02, 0.09, 0.05]  # height of the key under each pin
 SHEAR, FLOOR, TOP = 0.30, -0.10, 1.00  # where plug meets housing; bottom and top of the pin holes
@@ -63,7 +65,7 @@ def build_thing(st, name):
     st.part("Key.bow", bow, TEAL, "Key")
     slide = -2.1 * (1 - st.during(3, 0, 0.6))
     st.move("Key", x=slide)
-    st.move("Turn", rx=np.radians(32) * st.during(4, 0.1, 0.7))
+    st.spin("Turn", 32 / 360 * st.during(4, 0.1, 0.7), axis="X")
     coil = np.linspace(0, 1, 150)
     turns = 7 * M.TAU * coil
     helix = S.tube(np.stack([0.042 * np.cos(turns), 0.042 * np.sin(turns), -coil], axis=1), 0.009, 8)
@@ -90,4 +92,4 @@ PLACE, TURN, CLOSE = "studio", 24, (3, ["Case", "Base", "Key"])
 
 
 def build(mute=False):
-    return T.mechanism(__file__, NAME, build_thing, STEPS, front=FRONT, turn=TURN, close=CLOSE, place=PLACE, mute=mute)
+    return T.mechanism(__file__, NAME, build_thing, STEPS, front=FRONT, joints=JOINTS, turn=TURN, close=CLOSE, place=PLACE, mute=mute)
