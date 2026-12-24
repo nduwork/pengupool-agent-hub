@@ -10,7 +10,7 @@ triggers:
 # Check before showing
 
 First the exact rules by script, then a fresh reviewer on the frames. Reading the scene runs the
-engine, so the Isolation row of `build-3d`'s `references/stack.md` applies.
+engine, so `build-3d`'s `references/stack.md` decides where it may run and what `<blender>` is.
 
 ## 1. Exact rules: may block
 

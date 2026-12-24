@@ -18,27 +18,52 @@ If neither fits, stop and say what is missing. Do not mix them in one video.
 | --- | --- |
 | Version | 5.2 LTS. Another version means re-checking every command here |
 | Driving it | A script run with `blender -b`. No live connection to an open Blender |
-| Isolation for generated scene code | OPEN: the owner decides. Until then, run it only in a VM or container; if there is none, stop and say so |
+| Isolation for generated scene code | See "Where scene code may run" below |
 | Renderer | EEVEE. It needs a GPU |
-| Cartoon look | Toon materials: Shader to RGB into a colour ramp with constant steps. This node works in EEVEE only. Standard view transform, so colours match the palette |
+| Cartoon look | The `round` preset in [look.md](look.md), unless the brief asks for `ink` |
 | Characters | Built from code: few smooth parts on one root |
 | Rig | One root empty, or a small armature. A full rig only for a character that walks |
 | Face | Shape keys: mouth open, blink, brows, smile |
 | Mouth | The loudness curve below |
 | Frames | PNG, five-digit absolute frame numbers |
 
-`<blender>` is the path to the Blender program. Keep the options in this order: Blender applies them
-left to right. Give `-o` an absolute path. `-Y` stops scripts stored inside the file from running.
+## Where scene code may run
+
+- **Directly on the Mac**, only when all of this holds: the owner has approved direct runs, the agent
+  wrote the script itself, and it runs through `scripts/blender_sandbox.sh`. The wrapper blocks the
+  network and other programs, and allows writes only in temp folders.
+- **Otherwise** in a VM or container. If there is none, stop and say so.
+- Never run a downloaded scene, add-on or script directly, sandbox or not.
+- Never loosen `scripts/blender.sb` to make a scene work. Report the error instead.
+
+Run the probe once per session, before the first scene. Continue only on `PROBE PASSED`:
+
+```bash
+<skill folder>/scripts/blender_sandbox.sh <scratch> --probe
+```
+
+## Commands
+
+`<scratch>` is a folder inside a temp folder; scenes and frames go there. `<blender>` in every skill
+means `<skill folder>/scripts/blender_sandbox.sh <scratch>` for a direct run, or the Blender program
+in a VM or container. Set `BLENDER` when Blender is not in the Applications folder. Keep the options
+in this order: Blender applies them left to right. Give `-o` an absolute path. `-Y` stops scripts
+stored inside the file from running.
 
 ```bash
 # build the scene; the second run leaves the voice out, for check-3d rule 6
 <blender> -b --factory-startup --python-exit-code 3 -P build_scene.py -- --out <scene>.blend
 <blender> -b --factory-startup --python-exit-code 3 -P build_scene.py -- --out <scene-muted>.blend --mute
+# four views of each subject, by the name of its root object, and one sheet: views.png
+<blender> -b -Y <scene>.blend --python-exit-code 3 -P <skill folder>/scripts/views.py -- <scratch>/views <Subject> <Subject>
 # still of one frame; a list such as 1,90,150 also works
 <blender> -b -Y <scene>.blend -o <scratch>/stills/##### -F PNG -x 1 -f <frame>
 # PNG frames for one block
 <blender> -b -Y <scene>.blend -o <scratch>/frames/##### -F PNG -x 1 -s <first> -e <last> -a
 ```
+
+A subject is taken to face -Y before its root turns; for another side add `--front=+X`, or one per
+subject, such as `--front=-Y,+X`.
 
 `build_scene.py` is yours to write per video; it must accept `--out` and `--mute`.
 

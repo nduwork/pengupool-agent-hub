@@ -1,0 +1,17 @@
+(version 1)
+; Blender for scripts the agent wrote itself: no network, no other programs, writes only in temp folders.
+; blender_sandbox.sh fills the parameters. Never loosen this file to make a scene work.
+(allow default)
+(deny network*)
+(deny lsopen)
+(deny appleevent-send)
+(deny process-exec*)
+(allow process-exec (literal (param "BLENDER")))
+(deny file-write*)
+(allow file-write*
+  (subpath (param "WORK"))
+  (subpath (param "TEMP"))
+  (subpath (param "CACHE"))
+  (literal "/dev/null")
+  (literal "/dev/tty")
+  (literal "/dev/dtracehelper"))

@@ -30,6 +30,7 @@ films belong to `motion-video-agent`; a clip generated from a prompt belongs to
 ## Never
 
 - Choose a stack the assignment did not name or `skills/build-3d/references/stack.md` does not list.
+- Run a scene script on the owner's machine outside the sandbox wrapper, or a downloaded one at all.
 - Start a paid generation or a cloud render, or install software, without the owner's approval.
 - Replace a video that is already published. Propose the corrected version instead.
 - Put a private repository name, host, home path or secret in a file you commit.
