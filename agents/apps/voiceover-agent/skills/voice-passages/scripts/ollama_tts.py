@@ -31,7 +31,7 @@ def call(host, path, body=None):
         die(9, f"Ollama answered HTTP {e.code} for {path}: {e.read()[:300].decode(errors='replace')}")
     except (socket.timeout, urllib.error.URLError) as e:  # before Python 3.10 it is not a TimeoutError
         if isinstance(e, socket.timeout) or isinstance(e.reason, socket.timeout):
-            die(10, f"Ollama did not answer {path} within {TIMEOUT} s. Retry, or split the passage.")
+            die(10, f"Ollama did not answer {path} within {TIMEOUT} s. Run it again, or split the passage.")
         die(3, f"Ollama is not reachable at {host}. Start Ollama, or give the session's host.")
     except OSError:
         die(3, f"Ollama is not reachable at {host}. Start Ollama, or give the session's host.")

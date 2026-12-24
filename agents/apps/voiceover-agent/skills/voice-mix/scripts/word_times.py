@@ -8,7 +8,7 @@ A word with "estimated": true shares one heard word with its neighbours ("twenty
 Whisper finds the words; where a word starts or ends at a pause, the time is moved to the sound itself.
 Exit: 0 written, 1 the file does not say the script (nothing written), 2 bad input or setup.
 """
-import argparse, json, os, subprocess, sys, tempfile
+import argparse, json, os, re, subprocess, sys, tempfile
 
 sys.dont_write_bytecode = True  # this folder is read-only once installed
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "voice-check", "scripts"))
@@ -70,10 +70,13 @@ def spoken(script):
 def match(script, words, hard=()):
     """Give every script word its heard time. `hard`: names and terms that Whisper misspells.
     -> [{"word", "start", "end"}] or a list of what differs"""
-    words = respell(script, words, hard)
+    # "5 mm" stands in two words, and "mm" alone is a hum; the number of words stays the same
+    units = lambda texts: re.sub(r"(?i)(?<=\d) mm\b", " millimeters", " ".join(texts)).split(" ")  # noqa: E731
+    words = respell(script, [(t, *w[1:]) for t, w in zip(units([w[0] for w in words]), words)], hard)
     norm = lambda t: "".join(c.normal(t))  # noqa: E731
     either = lambda t: (norm(t), "".join(p for p in c.normal(t) if p not in c.FILLERS))  # noqa: E731  Whisper may leave out an "um"
-    said, i, j, out = spoken(script), 0, 0, []
+    shown, i, j, out = spoken(script), 0, 0, []
+    said = units(shown)
     while i < len(said):
         # the smallest group of script words that equals a group of heard words
         found = next(((m, n) for size in range(2, 16) for m in range(1, size) for n in [size - m]
@@ -85,7 +88,7 @@ def match(script, words, hard=()):
         a, b = words[j][1], words[j + n - 1][2]
         share = np.cumsum([0] + [len(w) for w in said[i:i + m]]) / sum(len(w) for w in said[i:i + m])
         for k in range(m):
-            out.append({"word": said[i + k], "start": a + (b - a) * share[k], "end": a + (b - a) * share[k + 1], **({"estimated": True} if m > 1 else {})})
+            out.append({"word": shown[i + k], "start": a + (b - a) * share[k], "end": a + (b - a) * share[k + 1], **({"estimated": True} if m > 1 else {})})
         i, j = i + m, j + n
     return (out, "") if j == len(words) else ([], f"extra words at the end: {' '.join(w[0] for w in words[j:])!r}")
 
@@ -138,6 +141,9 @@ def selftest():
     out, _ = match("The whale (a mammal) swims & dives.", w("The", "whale,", "a", "mammal,", "swims", "and", "dives."))
     assert [o["start"] for o in out] == list(range(7)) and match("The whale (a mammal) swims.", w("The", "whale", "swims."))[1]
     assert len(match("Um, wait here.", w("Wait", "here."))[0]) == 3 and match("Wait here.", w("Um,", "wait", "here."))[1]
+    for heard in (("5mm",), ("five", "millimeters"), ("5", "mm")):
+        out, wrong = match("It is 5 mm long.", w("It", "is", *heard, "long."))
+        assert [o["word"] for o in out] == ["It", "is", "5", "mm", "long."], (heard, out, wrong)
     out, _ = match("It has twenty-five birds - yes.", w("It", "has", "25", "birds", "yes."))
     assert [o["word"] for o in out] == ["It", "has", "twenty-five", "birds", "yes."] and out[3]["start"] == 3
     out, _ = match("About six thousand birds.", w("About", "6,000", "birds."))

@@ -57,7 +57,8 @@ missing, misspelt or wrong key.
   | `channels` | 1 | One voice needs one channel. Use 2 only when the place it goes to asks for stereo |
 
   If a clean take misses one of these, tell the session the measured value and ask; do not widen the limit yourself.
-- The word check is for English only. In another language a person must compare every take with the script.
+- The word check is for English only. For another language do not use this runner: use `check_take.py --no-words`,
+  and a person compares every take with the script.
 - `hard_words` lists names and rare terms. `[]` when there are none. Do not list an ordinary word to get a take through:
   a wrong ordinary word is a wrong fact. Exception: a word that sounds exactly like another, such as "hare" and "hair" or
   "plain" and "plane". Whisper may write the other one although the voice is right; then list the script's word.
@@ -91,15 +92,16 @@ Gate: the session names the voice. Write it into `voice`. Never pick it yourself
 python3 skills/voice-passages/scripts/voice_run.py record <job.json>
 ```
 
-The runner keeps its takes. After a change of `loudness`, `true_peak`, `rate`, `channels`, `max_gap`, `hard_words`, `after` or
-`disclosure`, `record` redoes only the later steps with the same reading. It never replaces a finished `voice.wav` by another
-reading: for a new text or voice, set another `out`. To move a finished recording, move the folder, then change `out`.
+The runner keeps its takes and uses them again, also after a run that was cut off. After a change of `loudness`, `true_peak`,
+`rate`, `channels`, `max_gap`, `hard_words`, `after` or `disclosure`, `record` redoes only the later steps with the same reading.
+So one `out` gives one reading. For a new text or voice, or when the session refuses a place it heard, set another `out` and
+run `status`: that makes new takes, and the finished recording stays. To move a recording, move the folder, then change `out`.
 
 | Exit | Meaning | Do |
 | --- | --- | --- |
 | 0 | Done, every check clean | Go to step 6 |
 | 1 | A passage failed every take, one word keeps failing, or the finished file missed a target | Run `status` and do what it says. For a missed pace or a word that keeps failing it says to ask the session, not to record again |
-| 2 | Bad job, missing tool, or Ollama not reachable | Read the printed line; ask the session or the owner for what is missing |
+| 2 | Bad job, a tool that is missing or failed, or Ollama not reachable | Read the printed line; ask the session or the owner for what is missing |
 | 3 | Done, but `listen` in `report.json` is not empty | Send the listed places to the session; not finished until a person has heard them |
 | 4 to 10 | The engine | Run `status`; `ollama-phonon.md` explains the number. The takes made so far are kept |
 

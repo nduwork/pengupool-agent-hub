@@ -23,7 +23,7 @@ It never pulls. Exit codes:
 | 7 | Passage over 4096 characters | Split it in `voice-passages` |
 | 8 | Reply is not a WAV file | Treat the take as FAIL; re-voice |
 | 9 | Ollama answered an HTTP error | Report the printed status and body |
-| 10 | No answer in time | Retry once, or split the passage |
+| 10 | No answer in time | Tell the session; then run it again, or split the passage |
 
 After 3, 4, 5 or 9, offer the session's other engine or stop; do not fall back by yourself.
 

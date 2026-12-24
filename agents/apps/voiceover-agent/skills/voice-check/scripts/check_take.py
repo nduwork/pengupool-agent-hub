@@ -11,7 +11,7 @@ Give three or more takes of the same text by the same voice in one call: each is
 these, so a wrong word there is LISTEN. The word check is for English only. Whisper must already be installed with that model file; nothing is downloaded.
 Exit: 0 all PASS, 1 any FAIL, 2 bad input or setup, 3 no FAIL but some LISTEN.
 """
-import argparse, functools, hashlib, importlib.util, io, json, math, os, re, shutil, struct, subprocess, sys, tempfile
+import argparse, functools, hashlib, importlib.util, io, json, math, os, re, shutil, struct, subprocess, sys, tempfile, unicodedata
 
 try:
     import numpy as np
@@ -38,7 +38,9 @@ def grid(sr):
 
 def stop(why):
     print(why, file=sys.stderr)
-    sys.exit(2)
+    end = SystemExit(2)
+    end.why = why  # for the report of voice_run.py
+    raise end
 
 
 def use_whisper_python():
@@ -432,6 +434,11 @@ def normal(text):
     return [part for w in _plain(text).replace("cannot", "can not").split() for part in UNITS.get(w, w).split()]
 
 
+def unspoken(script):
+    """The signs of a script that the word check cannot see, such as "\u2248": a take without them would pass."""
+    return sorted({ch for ch in script if ch in "^\u00a7\u00b6" or unicodedata.category(ch) in ("Sm", "So") and ch not in "+=<>\u00b0\u00d7\u00f7\u2212"})
+
+
 def bones(words):
     """The consonants of some words as they sound: "Okafor" and "ockeffer" give the same."""
     w = re.sub(r"[^a-z]", "", "".join(words).lower())
@@ -613,17 +620,26 @@ def whisper_file(name):
     return os.path.join(os.getenv("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "whisper", name + ".pt")
 
 
-def load_whisper(name):
+def whisper_fault(name):
+    """Why this Whisper model cannot be used, or nothing. Whisper itself would replace a damaged file by a download."""
     try:
         import whisper
     except ImportError:
-        stop("check_take: the openai-whisper command is not installed; ask the owner, do not install it")
+        return "the openai-whisper command is not installed; ask the owner, do not install it"
     if not os.path.exists(whisper_file(name)):
-        stop(f"check_take: Whisper model {name} is not installed at the usual place; ask the owner, do not download it")
-    with open(whisper_file(name), "rb") as f:  # Whisper itself would replace a damaged file by a download
+        return f"Whisper model {name} is not installed at the usual place; ask the owner, do not download it"
+    with open(whisper_file(name), "rb") as f:
         found = hashlib.sha256(f.read()).hexdigest()
     if whisper._MODELS.get(name, "").split("/")[-2:-1] != [found]:
-        stop(f"check_take: the file of Whisper model {name} is damaged or not the one Whisper expects; tell the owner, do not download it")
+        return f"the file of Whisper model {name} is damaged or not the one Whisper expects; tell the owner, do not download it"
+    return ""
+
+
+def load_whisper(name):
+    fault = whisper_fault(name)
+    if fault:
+        stop(f"check_take: {fault}")
+    import whisper
     return whisper.load_model(name)
 
 
@@ -705,6 +721,9 @@ def selftest():
         silences = gaps(x, rate, 0.3)
         assert len(silences) == 98 and max(abs(g[2] - t) for g, t in zip(silences, at[1:])) < 0.02, (rate, silences[-1], at[-1])
         assert abs(after_last(x, rate, at[-2] + 0.5, "sea")[0][1] - at[-1]) < 0.02, rate
+        x[rate * 60:rate * 60 + rate // 10] = np.random.default_rng(2).normal(0, 0.12, rate // 10)
+        burst = [h for h in sound_hits(x[:rate * 61], rate) if h[0] == "noise-burst"]
+        assert len(burst) == 1 and abs((burst[0][1] + burst[0][2]) / 2 - 60.04) < 0.03, (rate, burst)
         band, level, f0 = picture(x, rate)
         assert abs(np.flatnonzero(level > -20)[-1] - np.flatnonzero(f0)[-1]) < 6 and abs(np.flatnonzero(f0)[-1] * 2 * grid(rate)[1] - at[-1] - 0.45) < 0.06, rate
     gap = rng.normal(0, 1e-4, sr // 4)
@@ -857,6 +876,7 @@ def selftest():
                                  ("It was -5 degrees.", "It was minus five degrees.", "It was five degrees."), ("Turn 90\u00b0 left.", "Turn 90 degrees left.", "Turn 90 left."),
                                  ("Rule #1 is this.", "Rule number one is this.", "Rule one is this."), ("2 + 2 = 4", "Two plus two equals four.", "Two two four.")):
         assert not [k for k in heard(right, script) if k != "unclear-word"] and set(heard(short, script)) & FAIL, (script, heard(right, script), heard(short, script))
+    assert unspoken("About \u2248 5 \u00b1 1, ~2 ^ 3") == ["^", "~", "\u00b1", "\u2248"] and not unspoken("A \u201cb\u201d (c) \u2014 -5 \u00b0C, 2 + 2 = 4 & 50% \u20ac3 *d*.")
     assert not heard("Um, wait.", "Um, wait.") and heard("Wait.", "Um, wait.") == ["unclear-word"] and heard("Um, wait.", "Wait.") == ["extra-word"]
     assert not heard("It ran at 70 mph.", "It ran at seventy miles per hour.") and heard("It ran at 70.", "It ran at 70 mph.") == ["missing-word"]
     late = np.r_[base, rng.normal(0, 1e-4, sr)]  # Whisper writes a word into the quiet after the end
@@ -906,6 +926,8 @@ def main():
         stop(f"check_take: cannot use this file: {e}")
     if not a.no_words and not script.strip():
         stop(f"check_take: {a.script} is empty")
+    if unspoken(script):
+        stop(f"check_take: write these signs in {a.script} the way they are spoken, or leave them out: {' '.join(unspoken(script))}")
     pair = other_voice(sounds)
     if pair:
         print(f"WARNING: {a.takes[pair[0]]} and {a.takes[pair[1]]} sound like two voices, or one is damaged. Give takes of one voice "
