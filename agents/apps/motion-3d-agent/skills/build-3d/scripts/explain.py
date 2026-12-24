@@ -83,6 +83,36 @@ def flow(st, name, points, count, seconds, size, paint, f0=None, f1=None, parent
     return names
 
 
+def rays(st, name, start, end, r0, r1, seconds=2.4, rows=3, colour="#FFE27A", parent=None, into=0.0):
+    """Light or heat that goes from one place to another: a soft beam, r0 wide at the start and r1 at the end, with arrows gliding along it.
+    into: how much farther the beam alone goes on, so that it ends inside the thing it lights."""
+    a, b = np.array(start, float), np.array(end, float)
+    long = np.linalg.norm(b - a)
+    way = (b - a) / long
+    side = np.cross(way, (0, 1, 0) if abs(way[1]) < 0.9 else (1, 0, 0))
+    side /= np.linalg.norm(side)
+    turn = np.stack([side, np.cross(way, side), way], axis=1)
+    if name + " beam" not in st.paints:
+        st.paint(name + " beam", colour, halo=(0.14, "XYZ"[int(np.abs(way).argmax())], float(np.sign(way[np.abs(way).argmax()]))))
+        st.paint(name + " arrow", colour, flat=True)
+    deep = long + into
+    cone = shapes.lathe([(0, 0), (r0, 0), *[(r0 + (r1 - r0) * k / 8, deep * k / 8) for k in range(1, 8)], (r1, deep), (0, deep)], 48)
+    st.add(name + ".beam", shapes.mesh(cone.v @ turn.T, cone.f), name + " beam", parent, tuple(a), line=0, shadow=False, role="sign")
+    size = min(0.4 * long, 0.6)
+    arrow_ = shapes.tube([(0, 0, 0), tuple(way * size)], 0.055 * size, 12, head=0.36 * size)
+    names = [name + ".beam"]
+    for i in range(rows):
+        for k in range(2):
+            t = ((st.frames - st.first) / st.fps / seconds + k / 2 + i * 0.17) % 1
+            off = (i - (rows - 1) / 2) / max(1, rows - 1) * 1.3
+            at = a + side * off * (r0 + (r1 - r0) * t)[:, None] + way * (t * (long - size))[:, None]
+            grow = np.maximum(1e-2, np.minimum(1, np.minimum(t, 1 - t) * 7))
+            n = st.add(f"{name}.{i}{k}", arrow_, name + " arrow", parent, line=0, shadow=False, role="sign")
+            st.move(n, x=at[:, 0], y=at[:, 1], z=at[:, 2], sx=grow, sy=grow, sz=grow)
+            names.append(n)
+    return names
+
+
 def path_length(points):
     """Length of the smooth curve that motion.along follows."""
     lo, hi = 0.0, 1.0
@@ -154,12 +184,13 @@ def pill(w, h, radius, half):
 
 
 def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, height=0.05, step=None,
-          plate="#FFFFFF", ink="#26304A", accent="#E8483F"):
+          plate="#FFFFFF", ink="#26304A", accent="#E8483F", hide=None):
     """Words on a small round-ended plate, fixed on the screen, with a line that follows a point of a
     part. Set the camera first. One short line; step puts a number in a coloured disc before it.
 
-    place: (across, up) of the middle of the plate, 0..1 of the frame, moved in from the edge if needed.
-    point: in the part's own axes. height: font size as a share of the frame height."""
+    place: (across, up) of the middle of the plate, 0..1 of the frame, each one number or one per frame, moved in from the edge if needed.
+    point: in the part's own axes. height: font size as a share of the frame height.
+    hide: 0 shown .. 1 hidden, one per frame, for a label whose thing goes out of sight."""
     w = DEPTH * 36 / st.lens
     h = w * st.size[1] / st.size[0]
     em, lines = height * h, text.split("\n")
@@ -171,16 +202,25 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
     if size[0] > 0.9 * w:
         raise ValueError(f"label {name!r} is wider than the picture: break the line or shorten it")
     # kept inside the safe area, 5% from each edge
-    x, y = (np.clip((p - 0.5) * full, -0.449 * full + own / 2, 0.449 * full - own / 2) for p, full, own in zip(place, (w, h), size))
+    places_ = [np.clip((np.asarray(p, float) - 0.5) * full, -0.449 * full + own / 2, 0.449 * full - own / 2) for p, full, own in zip(place, (w, h), size)]
+    x, y = (float(np.ravel(p)[0]) for p in places_)
     on = np.ones(len(st.frames))
     if f0 is not None:
         on = np.minimum(on, smooth((st.frames - f0) / 8))
     if f1 is not None:
         on = np.minimum(on, smooth((f1 - st.frames) / 8))
 
+    if hide is not None:
+        on = np.minimum(on, 1 - hide)
+
+    moving = any(np.ndim(p) for p in places_)
+    grow = 0.8 + 0.2 * on  # never see-through: half a fade is grey grain over a dark place, and nobody can read it
+
     def put(suffix, mesh, paint, z, dx=0.0, dy=0.0, solid=1.0, **more):
         n = st.add(name + suffix, mesh, "Label." + paint, "Camera", ((x + dx) * z, (y + dy) * z, -DEPTH * z), role="label", **more)
-        st.move(n, fade=1 - on * solid)
+        st.move(n, fade=1 - (on > 0) * solid, sx=grow, sy=grow)
+        if moving or dx or dy:
+            st.move(n, x=(places_[0] + dx * grow) * z, y=(places_[1] + dy * grow) * z)
         return n
     curve = min(size[1] / 2, em * 0.85) * 0.999
     put("", pill(*size, curve, em * 0.01), "plate", 1.0)
@@ -204,7 +244,7 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
         run = np.linalg.norm(gap, axis=1)
         for suffix, paint, thick, z in ((".halo", "plate", 0.15, 1.02), (".line", "ink", 0.06, 1.01)):
             n = put(suffix, shapes.block((1, em * thick, em * 0.004), em * 0.001, 1), paint, z)
-            st.move(n, x=(x + gap[:, 0] / 2) * z, y=(y + gap[:, 1] / 2) * z, rz=np.arctan2(gap[:, 1], gap[:, 0]), sx=np.maximum(run * z, 1e-5))
+            st.move(n, x=(x + gap[:, 0] / 2) * z, y=(y + gap[:, 1] / 2) * z, rz=np.arctan2(gap[:, 1], gap[:, 0]), sx=np.maximum(run * z, 1e-5), sy=1)
         for suffix, paint, r, z in ((".ring", "plate", 0.21, 1.0), (".dot", "accent", 0.13, 0.995)):
             n = put(suffix, shapes.lathe([(0, -em * 0.004), (em * r, -em * 0.004), (em * r, em * 0.004), (0, em * 0.004)], 24), paint, z)
             st.move(n, x=tip[:, 0] * z, y=tip[:, 1] * z)

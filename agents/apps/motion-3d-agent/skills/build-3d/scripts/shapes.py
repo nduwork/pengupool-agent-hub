@@ -416,7 +416,11 @@ def stripes(wide, axis="X", wobble=0.3, seed=1):
 
 def painted(f, pattern, lo, hi, cell=0.03):
     """`skin` in two colours: the second where the pattern is below 0. Give st.part two colours: ["#base", "#pattern"]."""
-    m = skin(f, lo, hi, cell)
+    return recolour(skin(f, lo, hi, cell), pattern)
+
+
+def recolour(m, pattern):
+    """Any mesh in two colours, as `painted` does it."""
     d, v, new = pattern(m.v), m.v.tolist(), {}
 
     def border(a, b):  # the one point on this edge where the colour changes; both faces beside it share it

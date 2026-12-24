@@ -42,6 +42,8 @@ def make(shot):
     origins = {k: sorted({source(n.split("#")[0]) for n in shot.plan[k]}) for k in ("solids", "talking") if shot.plan.get(k)}
     return {"frames": [shot.first, shot.last], "tolerance": {"metres": 0.004, "degrees": 1.0},
             **{k: shot.plan.get(k, []) for k in SECTIONS}, "facts": facts, "plain_labels": plain,
+            "lively": [{"object": f"Step{n}", "frames": list(shot.step(n)), "from": f"scene.py, STEPS, step {n}"} for n in range(1, len(shot.steps) + 1)] if shot.lively else [],
+            "shows": shot.shows,
             "origins": origins, "parts": {n: source(n) for n in shot.nodes}}
 
 

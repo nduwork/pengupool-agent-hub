@@ -22,6 +22,7 @@ What is explained must be right. A character beside it may be as cartoonish as y
 | How a mechanism works | `mechanism` |
 | What happens in which order, or a cycle | `process` |
 | How big things are beside each other | `sizes` |
+| What spins or goes round something: day and night, moon phases, orbits, seasons, an eclipse of the Moon. Bodies in the light of a Sun; parts that drive each other, such as gears, are `mechanism` | `turning` |
 
 A template that `new` does not know is not ready: take another row that fits, or stop and report. More about each way of showing: [references/techniques.md](references/techniques.md).
 

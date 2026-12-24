@@ -14,13 +14,31 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `BUILD` | A function that adds each part with `st.part` and moves it with `st.move` | mechanism, presenter |
 | `SCENERY`, `ACTIONS`, `ARROWS` | The setting; one function for each step; `(step, from part, to part)` | process |
 | `FREE` | Names of the parts that hang in the air, fly or fall. Any other loose part is a fault | process |
+| `BODIES` | `(name, look, radius, what it goes round, distance)`; the last two only for a body that goes round another | turning |
+| `EVENTS` | `{step: (who, what)}`: what that step shows. The motion is timed to it, whatever the length of the voice | turning |
+| `LEAN`, `PLACES`, `HALVES`, `SEEN`, `ECLIPSE` | A leaning axis; a house or pin on a globe; "Day" and "Night" under its halves; how a moon looks from a planet; the shadow of the Earth on the Moon | turning |
 | `OUTSIDE`, `MARK` | Extra details, or only `outside = None`, `mark = None`. Keep the name | layers, presenter |
-| `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio` | all |
+| `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio` | all but turning, which is in space |
 
 Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its value only.
 
 In `presenter`, the character points at each part you name in `STEPS`: the whole arm, one smooth move for each step, back
 to rest after the last. The voice never drives it: it moves the mouth only. `WING = False` keeps the arm down.
+
+In `turning`, the light comes from the Sun by itself, with a soft edge between day and night. The events:
+
+| Who | Events | Example |
+| --- | --- | --- |
+| A place on a globe | `morning`, `night`; also `sunrise`, `noon`, `midnight`; or `afternoon`, `sunset` with the Sun on the left | Day and night: `LEAN = {"Earth": 23.4}`, `PLACES = [("Home", "Earth", 48, 10, "house")]`, `HALVES = ("Earth", "Day", "Night")`, `EVENTS = {4: ("Earth", "turn"), 5: ("Home", "morning"), 6: ("Home", "night")}` |
+| A moon | `new`, `first quarter`, `full`, `last quarter` | The template itself |
+| A leaning globe that goes round the Sun | `spring`, `summer`, `autumn`, `winter`, in the north | Seasons: `("Earth", "earth", 0.9, "Sun", 2.1)`, `EVENTS = {3: ("Earth", "summer"), 4: ("Earth", "winter")}` |
+| Any | `turn`, once round in that step; or degrees from the side of the Sun | `{2: ("Mars", "turn")}` |
+
+Give the row of an event's caption no `check`: it is then checked by itself. The thing gets there in the first third
+of the step and stays until the step ends, so the caption must speak of that event and of nothing later. `morning` and `night` show a place best: in the light,
+then in the dark. Seasons: `summer` and `winter` show the lean best; at `spring` and `autumn` the Earth is behind or in front of the Sun.
+Eclipses: `ECLIPSE = True` with the Moon at `full` and `SEEN = None` shows an eclipse of the Moon. An eclipse of the Sun cannot be shown: the small shadow falls on the edge of the
+globe, where nobody sees it.
 
 ## Calls inside the marked parts
 
@@ -41,6 +59,11 @@ In `BUILD` and `SCENERY`: `P.house(st, "House", name, (1, 0, 0))`.
 | `P.animal` | `Dog`, `Cat`, `Horse`, `Zebra`, `Cow`, `Giraffe`, `Elephant`: the name says which, or `kind="cow"`. Another coat: `coat=`, `pattern=` |
 | `P.person`, `P.door`, `P.house` | For a size comparison, or a setting |
 | `P.mountain` | `top="#F7FBFF"` is snow. A volcano: `crater=0.2`, and `open_front=True` to look inside |
+
+| `P.globe`, `P.moon`, `P.sun` | The Earth with its continents, `radius=`, `axis=True`; the Moon; a Sun that glows |
+| `P.pin` | Marks a place |
+| `st.sunlight("Sun", "Earth")` | Lights everything under `Earth` from where `Sun` is, wherever that moves. Call it last |
+| `X.rays(st, "Light", (2, 0, 0), (0, 0, 0), 0.4, 0.6, parent=NAME)` | Light or heat: a soft beam with arrows, from one place to another, with its width at both ends. Beads (`X.flow`) are for things that flow |
 
 A thing of your own looks bare in one smooth colour. Add detail in this order:
 

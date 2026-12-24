@@ -69,7 +69,7 @@ def build(st):
     effects = {k for n in st.nodes.values() for k in n.paint if any((n.name, c) in st.channels for c in SHOWN)}
     mats, objs = {}, {}
     for name, p in st.paints.items():
-        m = look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
+        m = look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
         if name in effects or p["shell"] is not None:
             see_through(m, p["shell"], st.sky, p["base"])
         mats[name] = m
@@ -120,6 +120,10 @@ def build(st):
             look.finish(o, line=n.line)
         if n.role == "label" and n.name + ".text" in st.nodes:
             o["label"] = st.nodes[n.name + ".text"].text
+    for name, p in st.paints.items():
+        if p["lamp"] and not p["halo"]:
+            lamp, body, others = p["lamp"]
+            look.aim_lit(mats[name], p["base"], objs[lamp], objs[body], [(objs[k], r) for k, r in others])
     cam = objs["Camera"]
     scene.camera, cam.data.lens, cam.data.sensor_fit = cam, st.lens, "HORIZONTAL"
     cam.data.clip_start, cam.data.clip_end = 0.05, 400

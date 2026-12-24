@@ -45,10 +45,11 @@ class Stage:
         self.lens, self.key_from, self.focus, self.floor, self._cache = 50, (-4, -5, 6), None, None, {}
 
     # --- building ---
-    def paint(self, name, base, rough=0.45, glow=0.0, flat=False, shell=None, shade=None, light=None):
+    def paint(self, name, base, rough=0.45, glow=0.0, flat=False, shell=None, shade=None, light=None, lamp=None, halo=None):
         """A paint. flat: the exact colour, unlit. glow: gives light of its own. shell 0..1: see-through,
-        that opaque in the middle and solid at the rim, so what is inside shows. shade, light: ink look steps."""
-        self.paints[name] = dict(base=base, rough=rough, glow=glow, flat=flat, shell=shell, shade=shade, light=light)
+        that opaque in the middle and solid at the rim, so what is inside shows. shade, light: ink look steps.
+        lamp: (lamp part, body part, [(other body, its radius)]), set by sunlight(). halo: a soft glow, this strong; (strength, "X", 1) dies away towards that end."""
+        self.paints[name] = dict(base=base, rough=rough, glow=glow, flat=flat, shell=shell, shade=shade, light=light, lamp=lamp, halo=halo)
         return name
 
     def add(self, name, mesh=None, paint=None, parent=None, at=(0, 0, 0), turn=(0, 0, 0), line=None,
@@ -87,6 +88,22 @@ class Stage:
             self.channels[name, ch] = v
         self.nodes[name]
         self._cache.clear()
+
+    def sunlight(self, lamp, body, blockers=()):
+        """Light `body`, and all it carries, from the part `lamp`, wherever the two move: a day side, a night side and a
+        soft edge between them. blockers: [(part, radius)] that can throw their shadow on it. Do not turn or scale
+        `lamp` and `body` themselves: turn a pivot below the body."""
+        for n in self.family(body):
+            node = self.nodes[n]
+            if node.mesh is None or node.role != "":
+                continue
+            new = []
+            for p in node.paint:
+                key = f"{p} in {body}"
+                if key not in self.paints:
+                    self.paints[key] = {**self.paints[p], "lamp": (lamp, body, list(blockers))}
+                new.append(key)
+            node.paint = new
 
     def key(self, name, key, values):
         """Move a part towards one of its keyed shapes, 0..1: one number or one value per frame."""

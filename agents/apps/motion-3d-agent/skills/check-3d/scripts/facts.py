@@ -19,7 +19,8 @@ KINDS = {"count": ("match equals", "", "frame frames"), "order": ("names", "alon
          "ratio": ("of equals", "", "size from tolerance frame frames"), "inside": ("inner outer", "", "opening frame frames"),
          "crosses": ("names at along", "", "equals frame frames"), "moves": ("object", "way towards", "frames"),
          "turns": ("object about sense", "", "frames"), "orbits": ("object around about sense", "", "frames"),
-         "rate": ("of about equals", "", "around tolerance frames"), "sequence": ("names", "", "on"), "returns": ("names", "", "")}
+         "rate": ("of about equals", "", "around tolerance frames"), "sequence": ("names", "", "on"), "returns": ("names", "", ""),
+         "reaches": ("object around from equals", "", "about frames within")}
 
 
 def turned(look, name, about, frames):
@@ -171,6 +172,18 @@ def judge(checks, samples):
                 t = turn(c["object"])
                 if t * c["sense"] <= 1e-3:
                     bad(f"{c['object']} turns {math.degrees(t):+.0f} degrees, the wrong way or not at all")
+        elif kind == "reaches":
+            way = unit(c.get("about", [0, 0, 1]))
+
+            def off(g):  # degrees past the wanted place, seen from the middle, counted from the direction of "from"
+                hub = column(look(g, "pose", c["around"]), 3)
+                a, b = (sub(v, [dot(v, way) * w for w in way]) for v in (sub(column(look(g, "pose", c[k]), 3), hub) for k in ("from", "object")))
+                return math.degrees(wrap(math.atan2(dot(cross(a, b), way), dot(a, b)) - math.radians(c["equals"])))
+            frames = span(c, checks, 2)
+            late = {g: off(g) for g in range((frames[0] + frames[-1]) // 2, frames[-1] + 1)}
+            worst = max(late, key=lambda g: abs(late[g]))
+            if abs(late[worst]) > c.get("within", 10):
+                bad(f"{c['object']} reaches {c['equals']:g} degrees too late or leaves too early: {abs(late[worst]):.0f} degrees off on frame {worst}, before the step ends", worst)
         elif kind == "sequence":
             began = []
             for n in c["names"]:
@@ -253,6 +266,7 @@ def good_scene():
         fact("near to far", {"kind": "order", "names": ["Planet.a", "Planet.b"], "from": "Sun"}),
         fact("three times as wide", {"kind": "ratio", "of": ["Sun", "Planet.a"], "equals": 3}),
         fact("counter-clockwise", {"kind": "orbits", "object": "Planet.a", "around": "Sun", "about": [0, 0, 1], "sense": 1}),
+        fact("a quarter round in time", {"kind": "reaches", "object": "Planet.a", "around": "Sun", "from": "Lid", "equals": 135, "within": 16, "frames": [11, 14]}),
         fact("gears", {"kind": "rate", "of": ["Small", "Big"], "about": [0, 1, 0], "equals": -2}),
         fact("the ball drops first", {"kind": "sequence", "names": ["Ball", "Lid"]}),
         fact("down", {"kind": "moves", "object": "Ball", "way": [0, 0, -1]}),
@@ -300,9 +314,10 @@ def selftest():
              ("steps out of order", late, "not after"),
              ("a ball that rises", lambda c, s: s["frames"]["25"]["mesh"]["Ball"].update(solid(0, 9, 8)), "wrong way"),
              ("a core that pokes out", each(lambda x: x["held"][0].update(out=3)), "outside Sun"),
-             ("a core beside an open bowl", lambda c, s: (c["facts"][7]["check"].update(opening=True), each(lambda x: x["mesh"]["Core"].update(solid(5, 0, 1, 1)))(c, s)), "not inside"),
+             ("a core beside an open bowl", lambda c, s: (c["facts"][8]["check"].update(opening=True), each(lambda x: x["mesh"]["Core"].update(solid(5, 0, 1, 1)))(c, s)), "not inside"),
              ("a sun squashed flat, all sides checked", lambda c, s: (c["facts"][2]["check"].update(size="all"), each(lambda x: x["mesh"]["Sun"].update(box=[[-1.5, -1.5, 0.9], [1.5, 1.5, 2.1]]))(c, s)), "along Z"),
              ("a part that should cross a line", each(lambda x: x["mesh"]["Sun"].update(solid(0, 0, 1.6, 3))), "o"),
+             ("a place reached after its step", lambda c, s: c["facts"][4]["check"].update(frames=[12, 22]), "leaves too early"),
              ("a cycle that does not close", lambda c, s: s["frames"]["25"]["pose"].update({"Planet.a": matrix(3, 0, 1.5)}), "end where it began"),
              ("a simplification with no note", lambda c, s: c["facts"][-1].pop("note"), "note does not say"),
              ("'not to scale' missing on screen", lambda c, s: [x["show"].update(Note=0) for x in fr(s)], "no label"),

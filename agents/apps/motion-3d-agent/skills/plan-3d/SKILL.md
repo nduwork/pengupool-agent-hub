@@ -35,6 +35,7 @@ Every command prints `NEXT:` with the command that follows. Give that command. D
 | `mechanism` | 2 to 6: whole, then one for each movement |
 | `process` | 2 to 6: one for each thing that happens |
 | `sizes` | 2 to 6: all together, then one for each comparison |
+| `turning` | 3 to 6: the question, then one for each thing that happens, such as a sunrise |
 
 4. Make the folder, with the templates in the order of the shots. Add `--silent` if there is no voice.
 

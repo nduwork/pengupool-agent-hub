@@ -5,6 +5,7 @@ Exact rules may FAIL; estimates only WARN. The rules are listed in check-3d's re
 """
 import fnmatch
 import json
+import math
 import re
 from collections import Counter
 
@@ -113,6 +114,37 @@ def contrast(a, b):
         return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
     x, y = sorted((lum(a), lum(b)))
     return (y + 0.05) / (x + 0.05)
+
+
+def behind(st, part, hub, radius, i):
+    """Whether the round thing `hub` hides this part, which stands on it or goes round it, on frame index i."""
+    eye, c, p = (st.world(n, i)[:3, 3] for n in ("Camera", hub, part))
+    p = c + (p - c) * 1.06  # a little above the ground it stands on
+    way = p - eye
+    t = np.clip((c - eye) @ way / (way @ way), 0, 1)
+    return bool(np.linalg.norm(eye + t * way - c) < radius and t < 1)
+
+
+def crossed(st, start, tip, part, i):
+    """The part whose picture the line of a label runs over on its way to `part`, and for how long (a share of the picture's width).
+    What encloses the target does not count: its line has to cross that."""
+    eye, spots = st.world("Camera", i), np.linspace(start, tip, 26)[1:-1]
+    own, best = set(st.family(part)), (None, 0.0)
+    long = math.hypot(tip[0] - start[0], (tip[1] - start[1]) * st.size[1] / st.size[0])
+    for o in st.nodes.values():
+        if o.mesh is None or o.patch or o.name in own or o.name == "Floor" or o.role in ("label", "eye", "set", "backdrop", "sign") or st.value(o.name, "fade", i) > 0.5:
+            continue
+        v = st.verts(o.name, i)
+        q, far = project(st, v, i)
+        lo, hi = q.min(axis=0), q.max(axis=0)
+        if far.min() <= 0 or ((lo <= tip) & (tip <= hi)).all():
+            continue
+        near = [p for p in spots if ((lo <= p) & (p <= hi)).all()]
+        if len(near) * long / 25 > best[1]:
+            tri = corners(Mesh(v, o.mesh.f, o.mesh.m))
+            over = sum(first_hit(eye[:3, 3], eye[:3, 3] + 1e4 * eye[:3, :3] @ ray(st, p), tri) is not None for p in near) * long / 25
+            best = max(best, (o.name, over), key=lambda b: b[1])
+    return best
 
 
 def judge(st, checks):
@@ -318,7 +350,7 @@ def judge(st, checks):
         if not on:
             bad("21 labels", p.name, 0, "never shown")
             continue
-        uv, _ = project(st, st.verts(p.name, on[0]), on[0])
+        uv, _ = project(st, st.verts(p.name, on[len(on) // 2]), on[len(on) // 2])  # it grows a little when it comes
         lo, hi = uv.min(axis=0), uv.max(axis=0)
         boxes[p.name] = (lo, hi, set(on))
         if lo.min() < 0.05 or hi.max() > 0.95:
@@ -339,7 +371,7 @@ def judge(st, checks):
                     full.add(o.name)
         for i in moments:
             for o in solid:
-                if o.name not in full and (o.role not in ("set", "backdrop") or named(o)) and seen(o.name, i):
+                if o.name not in full and (o.role not in ("set", "backdrop") or named(o)) and o.name not in getattr(p, "over", ()) and seen(o.name, i):
                     v = st.verts(o.name, i)
                     q, far = project(st, v, i)
                     if far.min() > 0 and ((q.max(axis=0) < lo) | (q.min(axis=0) > hi)).any():
@@ -351,6 +383,12 @@ def judge(st, checks):
                         bad("21 labels", p.name, i, f"covers part of {o.name}", "WARN")
         if hasattr(p, "points_at"):
             part, point = p.points_at
+            i = on[len(on) // 2]
+            m = st.world(part, i)
+            t2 = project(st, (m[:3, :3] @ point + m[:3, 3])[None], i)[0][0]
+            other, share = crossed(st, np.clip(t2, lo, hi), t2, part, i)
+            if share > 0.06:
+                bad("21 labels", p.name, i, f"its line runs across {other} on the way to {part}", "WARN")
             if any(st.nodes[x].mesh is not None for x in st.family(part)):
                 q, _ = project(st, st.family_verts(part, on[len(on) // 2]), on[len(on) // 2])
                 if np.ptp(q, axis=0).max() < 0.6 * text.fit[0] / k:  # the marker is 0.4 of a letter's height wide
@@ -392,8 +430,47 @@ def judge(st, checks):
     for k, a in enumerate(names):
         for b in names[k + 1:]:
             (la, ha, oa), (lb, hb, ob) = boxes[a], boxes[b]
-            if oa & ob and (np.minimum(ha, hb) + 0.01 > np.maximum(la, lb)).all():
-                bad("21 labels", f"{a} and {b}", min(oa & ob), "overlap or touch")
+            both = sorted(oa & ob)
+            slide = [k for k in (a, b) if np.ptp(st.path(k), axis=0).max() > 1e-6]  # some labels go along with their part
+            for i in both[::max(1, len(both) // 12)] if slide else both[:1]:
+                if slide:
+                    (la, ha), (lb, hb) = ((q.min(axis=0), q.max(axis=0)) for q in (project(st, st.verts(k, i), i)[0] for k in (a, b)))
+                if (np.minimum(ha, hb) + 0.01 > np.maximum(la, lb)).all():
+                    bad("21 labels", f"{a} and {b}", i, "overlap or touch")
+                    break
+    for p in labels:
+        for part in (p.name, p.name + ".text"):
+            half = [i for i in range(n) if 0.01 < st.value(part, "fade", i) < 0.99]
+            if half:
+                bad("21 labels", p.name, half[0], f"is half see-through on {len(half)} frames: that is grain, not words")
+                break
+    # 20 a place that a step speaks of can be seen, by day or by night as the step says
+    for e in checks.get("shows", []):
+        for i in np.linspace(*(f - st.first for f in e["frames"]), 6).astype(int):
+            up, sun = (st.world(n, i)[:3, 3] - st.world(e["around"], i)[:3, 3] for n in (e["object"], e["lamp"]))
+            high = up @ sun / np.linalg.norm(up) / np.linalg.norm(sun)
+            fault = (f"is behind {e['around']} while its step speaks of it" if behind(st, e["object"], e["around"], e["radius"], i) else
+                     "is in the dark, but its event is by day" if e["state"] == "day" and high < 0.15 else
+                     "is in the light, but its event is by night" if e["state"] == "night" and high > -0.1 else None)
+            if fault:
+                bad("20 framing", e["object"], i, fault)
+                break
+    # 20 a step in which only the camera and the words move explains nothing
+    for e in checks.get("lively", []):
+        f0, f1 = (f - st.first for f in e["frames"])
+        look = (f0 + (f1 - f0) * np.array([0, 0.13, 0.31, 0.57, 0.83, 1])).astype(int)  # uneven: beads come round again at even times
+        flows = [p.name for p in solid if p.role == "sign"]
+        parts = [p.name for p in solid if p.role not in ("sign", "set", "backdrop")]
+        wide = np.ptp(np.concatenate([st.verts(k, f0) for k in parts]), axis=0).max()
+
+        def lives(k, part):
+            shown = [i for i in look if st.value(k, "fade", i) < 0.5]
+            if part and 0 < len(shown) < len(look):
+                return True
+            v = [st.verts(k, i) for i in shown]
+            return any(np.abs(b - a).max() > 0.01 * wide for a, b in zip(v, v[1:]))
+        if not any(lives(k, True) for k in parts) and not any(lives(k, False) for k in flows):
+            bad("20 framing", e["object"], f0, "nothing but the camera moves in this step", "WARN")
     return out
 
 

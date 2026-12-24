@@ -20,6 +20,7 @@ Names are part names of the scene. The one-word checks, such as `"order"` and `"
 | `moves` | `object`, `way: [x,y,z]` or `towards: name` | It goes that way, within 45 degrees |
 | `turns` | `object`, `about: [x,y,z]`, `sense` 1 or -1 | It turns that way; 1 is counter-clockwise seen from the tip of `about` |
 | `orbits` | as `turns`, with `around: name` | It goes round `name` that way |
+| `reaches` | `object`, `around`, `from: name`, `equals` in degrees, `about` (up) | From the middle of that step until its end it is at that place, give or take `within` (10): so many degrees round `around`, counter-clockwise from the side of `from` |
 | `rate` | `of: [a, b]`, `about`, `equals`, `around`; `tolerance` | a turns that many times as fast as b; negative means the other way |
 | `sequence` | `names`, `on: name` when a larger thing carries them all | Each first moves, or first appears, after the one before |
 | `returns` | `names` | Each ends exactly where it began |

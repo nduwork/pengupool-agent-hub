@@ -15,10 +15,12 @@ KINDS = {  # what each kind of check needs, and what it may have; the meaning is
     "count": ({"match", "equals"}, set()), "order": ({"names"}, {"along", "from", "size"}), "ratio": ({"of", "equals"}, {"size", "from", "tolerance"}),
     "inside": ({"inner", "outer"}, {"opening"}), "crosses": ({"names", "at", "along"}, {"equals"}), "moves": ({"object"}, {"way", "towards"}),
     "turns": ({"object", "about", "sense"}, set()), "orbits": ({"object", "about", "sense", "around"}, set()),
-    "rate": ({"of", "about", "equals"}, {"around", "tolerance"}), "sequence": ({"names"}, {"on"}), "returns": ({"names"}, set())}
+    "rate": ({"of", "about", "equals"}, {"around", "tolerance"}), "sequence": ({"names"}, {"on"}), "reaches": ({"object", "around", "from", "equals"}, {"about"}), "returns": ({"names"}, set())}
 
 
 class Sheet:
+    captions = ()  # the texts of STEPS, set by the shot
+
     def __init__(self, path):
         self.path = path
         try:
@@ -83,10 +85,11 @@ class Sheet:
         return rows[part].get("drawn", rows[part]["number"])
 
     def words(self, part):
-        """The words on this part's label: the row's 'words', or the part's own name."""
+        """The words on this part's label: the row's 'words' that are not a caption or a note, or the part's own name."""
         for r in self.rows:
-            if r.get("part") == part and r.get("words"):
-                return r["words"] if isinstance(r["words"], str) else r["words"][0]
+            for w in ([r["words"]] if isinstance(r.get("words"), str) else r.get("words", [])) if r.get("part") == part else ():
+                if w not in self.captions and "to scale" not in w:
+                    return w
         return part
 
 
@@ -192,6 +195,9 @@ def facts(sheet, shot):
             if other and other in shot.nodes:
                 a, b = (sized[p].get("drawn", sized[p]["number"]) for p in (r["part"], other))
                 check = {"kind": "ratio", "of": [r["part"], other], "equals": round(a / b, 5), "size": shot.axes.get(r["measure"], AXIS[r["measure"]]), "tolerance": 0.03}
+        event = next((c for w in words for c, (said, _, _) in zip(range(1, 99), shot.steps) if said == w and c in shot.events), None)
+        if check in (None, "event") and event:
+            check = {**shot.events[event], "step": event}
         if isinstance(check, str) and check not in ("look", "note"):
             if check not in shot.offers:
                 raise ValueError(f"facts.json, row {n}: check {check!r} is not known here. This template offers: {', '.join(shot.offers) or 'none'}; or 'look'")
@@ -203,7 +209,7 @@ def facts(sheet, shot):
         if isinstance(check, dict) and "step" in check:  # steps change length with the voice; frames follow them
             f0, f1 = shot.step(check["step"])
             check = {k: v for k, v in check.items() if k != "step"}
-            check.update({"frames": [f0, f1]} if check["kind"] in ("moves", "turns", "orbits", "rate") else {"frame": f1 - 6})
+            check.update({"frames": [f0, f1]} if check["kind"] in ("moves", "turns", "orbits", "rate", "reaches") else {"frame": f1 - 6})
         doubt = next((d for w in words for d in [compared(w, sheet, [p for c, parts, _ in shot.steps if c == w for p in parts])] if d), None)
         fact = {"id": f"row {n}", "from": f"facts.json, row {n}", "claim": r.get("claim", r.get("note")), "shown": r["shown"]}
         if check != "note":

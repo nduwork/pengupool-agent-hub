@@ -42,7 +42,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
 BUILD, CHECK = os.path.join(SKILLS, "build-3d", "scripts"), os.path.join(SKILLS, "check-3d", "scripts")
-IN_SHOT = ("part", "during", "step", "colour", "move", "eye", "key", "path")  # what marked parts may ask of st
+IN_SHOT = ("part", "sunlight", "during", "step", "colour", "move", "eye", "key", "path")  # what marked parts may ask of st
 MORE = {  # what a **name in a call may hold
     "st.part": """
       more: rough 0..1 (0.1 glossy, 0.9 dull), glow 0..3 (gives light of its own), flat=True (the exact colour, no light or shade),

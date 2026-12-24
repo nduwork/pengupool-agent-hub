@@ -165,7 +165,7 @@ def door(st, name, parent=None, at=(0, 0, 0), turn=0.0, colour="#B5623A", frame=
 def house(st, name, parent=None, at=(0, 0, 0), turn=0.0, wall="#F6E7C8", roof="#C4523A", size=(6.0, 5.0, 2.8)):
     """A house with a gable roof, a chimney, a door and windows with frames. size: width, depth, height of the walls."""
     (w, d, h), root = size, _root(st, name, parent, at, turn)
-    st.part(name + ".walls", S.prism([(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (0, h / 2 + 0.36 * w), (-w / 2, h / 2)], d / 2), wall, root, (0, 0, h / 2), rough=0.9)
+    st.part(name + ".walls", S.prism([(-w / 2, 0.01 - h / 2), (w / 2, 0.01 - h / 2), (w / 2, h / 2), (0, h / 2 + 0.36 * w), (-w / 2, h / 2)], d / 2), wall, root, (0, 0, h / 2), rough=0.9)
     st.part(name + ".foot", S.block((w + 0.16, d + 0.16, 0.3), 0.03), "#A59C90", root, (0, 0, 0.15), rough=0.95)
     slope, long = math.atan2(0.36 * w, w / 2), math.hypot(w / 2, 0.36 * w) + 0.45
     for s, side in SIDES:
@@ -208,4 +208,102 @@ def mountain(st, name, parent=None, at=(0, 0, 0), turn=0.0, tall=1.3, wide=1.3, 
         if set(edges.values()) == {2}:
             break
     st.part(name + ".rock", m, [rock, top], root, rough=0.95)
+    return name
+
+
+LAND = [  # rough coastlines (longitude, latitude), drawn by hand: recognisable, not a map
+    [(-168, 66), (-156, 71), (-128, 70), (-95, 72), (-82, 73), (-94, 60), (-82, 55), (-77, 62), (-65, 59), (-56, 52), (-70, 43), (-81, 31),
+     (-80, 25), (-84, 30), (-97, 27), (-97, 19), (-87, 21), (-83, 9), (-95, 16), (-105, 20), (-117, 33), (-124, 40), (-135, 58), (-162, 56)],
+    [(-78, 8), (-72, 12), (-62, 10), (-50, 0), (-35, -6), (-39, -14), (-48, -26), (-58, -38), (-66, -48), (-69, -54), (-74, -52), (-71, -30), (-70, -18), (-81, -5)],
+    [(-6, 35), (10, 37), (32, 31), (43, 12), (51, 12), (40, -3), (40, -15), (35, -25), (25, -34), (18, -34), (12, -16), (9, 4), (-8, 4), (-17, 14), (-17, 21)],
+    [(-9, 43), (-9, 37), (3, 42), (18, 40), (23, 37), (36, 36), (43, 13), (59, 23), (67, 25), (77, 8), (88, 22), (103, 2), (109, 12), (121, 29), (126, 38),
+     (141, 52), (163, 59), (180, 66), (140, 73), (80, 73), (41, 66), (28, 71), (5, 61), (12, 56), (24, 60), (8, 54), (-4, 48)],
+    [(114, -22), (130, -12), (140, -17), (142, -11), (153, -27), (144, -39), (130, -32), (116, -35)],
+    [(-72, 78), (-30, 83), (-20, 75), (-45, 60)],
+    [(-180, -78), (-75, -73), (-60, -64), (-30, -78), (50, -67), (110, -66), (180, -78), (180, -91), (-180, -91)]]
+
+
+def _coast():
+    """How far inside a coast each degree of the globe is, -0.5 sea .. 0.5 land, softened."""
+    lon, lat = np.meshgrid(np.arange(-180, 180), np.arange(-90, 91))
+    dry = np.zeros(lon.shape, bool)
+    for shape in LAND:
+        for (x0, y0), (x1, y1) in zip(shape, shape[1:] + shape[:1]):
+            if y0 != y1:
+                dry ^= ((y0 > lat) != (y1 > lat)) & (lon < (x1 - x0) * (lat - y0) / (y1 - y0) + x0)
+    m = dry.astype(float)
+    for _ in range(12):
+        m = (np.roll(m, 1, 1) + np.roll(m, -1, 1) + np.vstack([m[:1], m[:-1]]) + np.vstack([m[1:], m[-1:]]) + 2 * m) / 6
+    return m - 0.5
+
+
+def _inland(middle):
+    """How far inside a coast a point of a ball is; `middle` is the longitude that looks to -Y."""
+    field = _coast()
+
+    def f(p):
+        r = np.linalg.norm(p, axis=-1)
+        across = (np.degrees(np.arctan2(p[..., 1], p[..., 0])) + 90 + middle + 180) % 360
+        up = np.degrees(np.arcsin(np.clip(p[..., 2] / np.maximum(r, 1e-9), -1, 1))) + 90
+        i, j = np.minimum(up.astype(int), 179), across.astype(int) % 360
+        a, b, k = up - i, across - np.floor(across), (j + 1) % 360
+        return (field[i, j] * (1 - b) + field[i, k] * b) * (1 - a) + (field[i + 1, j] * (1 - b) + field[i + 1, k] * b) * a
+    return f
+
+
+def land(st, name, parent, opening=None, middle=-20, colour="#63B75A"):
+    """The continents, for a globe of radius 1. middle: the longitude that faces the camera at rest; opening: a cut to leave free."""
+    inland = _inland(middle)
+
+    def dry(p):
+        r, inside = np.linalg.norm(p, axis=-1), inland(p)
+        return S.cut(lambda _: np.maximum(r - 1.014, 0.90 - r), lambda _: inside * 0.17, k=0.04)(p)  # rounded coasts
+    m = S.skin(S.cut(dry, lambda p: opening(p) - 0.017, k=0) if opening else dry, (-1.1,) * 3, (1.1,) * 3, 0.0195)
+    return st.part(name, m, colour, parent, rough=0.7, line=0)
+
+
+def globe(st, name, parent=None, at=(0, 0, 0), radius=1.0, axis=False):
+    """The Earth: sea, continents and, with axis=True, a rod through its poles with a knob, `name`.north, on top. Longitude 0 looks to -Y."""
+    root = _root(st, name, parent, at, 0)
+    inland, m = _inland(0), S.ball(1, seg=192)
+    high = np.clip(inland(m.v) / 0.12, 0, 1)
+    m = S.mesh(m.v * (1 + 0.006 * high * high * (3 - 2 * high))[:, None], m.f)  # the land stands a little out of the sea
+    m = S.recolour(m, lambda p: -inland(p))
+    st.part(name + ".ground", S.mesh(m.v * radius, m.f, m.m), ["#2F86D6", "#63B75A"], root, rough=0.7, line=0)
+    if axis:  # a number: how far it reaches, in radii
+        far = 1.16 if axis is True else axis
+        rod = S.lathe([(0, -far), (0.03, -far), (0.03, far), (0, far)], 16)
+        st.part(name + ".rod", S.mesh(rod.v * radius, rod.f), "#F4F1E8", root, flat=True, line=0)
+        st.part(name + ".north", S.ball(0.06 * radius, seg=20), "#E8483F", root, (0, 0, far * radius), flat=True, line=0)
+    return name
+
+
+def moon(st, name, parent=None, at=(0, 0, 0), radius=1.0):
+    """The Moon: grey, with darker plains and a few craters."""
+    root = _root(st, name, parent, at, 0)
+    f = S.ellipsoid((0, 0, 0), (1, 1, 1))
+    ways = np.random.default_rng(3).normal(size=(16, 3))
+    for k, w in enumerate(ways / np.linalg.norm(ways, axis=1)[:, None]):
+        r = 0.09 + 0.09 * ((k * 7) % 5) / 4
+        f = S.cut(f, S.ellipsoid(tuple(w * 1.02), (r, r, r)), k=0.05)
+    m = S.painted(f, S.patches(0.62, 8, 0.12), (-1.1,) * 3, (1.1,) * 3, 0.0475)
+    st.part(name + ".ground", S.mesh(m.v * radius, m.f, m.m), ["#D8D6CE", "#A3A4A8"], root, rough=0.95, line=0)
+    return name
+
+
+def sun(st, name, parent=None, at=(0, 0, 0), radius=1.0, colour="#FFC531"):
+    """The Sun, or a lamp: it shines, with a soft glow, `name`Glow, around it. To light other things with it: st.sunlight(name, "Earth")."""
+    root = _root(st, name, parent, at, 0)
+    st.part(name + ".ball", S.ball(radius, seg=56), colour, root, line=0, flat=True)
+    if name + "Halo" not in st.paints:
+        st.paint(name + "Halo", "#FFE27A", halo=0.45)
+    st.add(name + "Glow", S.ball(radius * 2.0, seg=48), name + "Halo", parent, at, line=0, shadow=False, role="backdrop")
+    return name
+
+
+def pin(st, name, parent=None, at=(0, 0, 0), turn=0.0, colour="#E8483F"):
+    """A map pin, 1 high, its point at `at`."""
+    root = _root(st, name, parent, at, turn)
+    st.part(name + ".pin", S.lathe([(0, 0), (0.03, 0.02), (0.16, 0.45), (0.27, 0.62), (0.3, 0.76), (0.24, 0.92), (0.12, 0.99), (0, 1)], 28), colour, root, rough=0.4)
+    st.part(name + ".eye", S.ball(0.31, 0.31, 0.1), "#FFFFFF", root, (0, 0, 0.77))
     return name

@@ -114,6 +114,97 @@ class Look:
         _link(t, (e.outputs[0], out.inputs[0]))
         return m
 
+    def lit(self, name, colour, rough=0.6):
+        """A surface lit by one lamp of the scene. aim_lit() names the lamp once every object is there."""
+        m = bpy.data.materials.new(name)
+        t = _nodes(m)
+        e, out = t.nodes.new("ShaderNodeEmission"), t.nodes.new("ShaderNodeOutputMaterial")
+        _link(t, (e.outputs[0], out.inputs[0]))
+        return m
+
+    def aim_lit(self, m, colour, lamp, body, blockers=(), rough=0.6):
+        """Day and night from the true place of the lamp: this needs no lamp object, so nothing else in the scene is lit by it."""
+        t = m.node_tree
+        e = next(n for n in t.nodes if n.type == "EMISSION")
+
+        def num(op, a, b=0.0, c=0.0):
+            n = t.nodes.new("ShaderNodeMath")
+            n.operation = op
+            for k, v in enumerate((a, b, c)):
+                if hasattr(v, "node"):
+                    t.links.new(v, n.inputs[k])
+                else:
+                    n.inputs[k].default_value = v
+            return n.outputs[0]
+
+        def vec(op, a, b=None, scale=None):
+            n = t.nodes.new("ShaderNodeVectorMath")
+            n.operation = op
+            for k, v in enumerate((a, b)):
+                if v is not None:
+                    t.links.new(v, n.inputs[k])
+            if scale is not None:
+                t.links.new(scale, n.inputs["Scale"])
+            return n.outputs["Value" if op in ("DOT_PRODUCT", "LENGTH") else "Vector"]
+
+        def soft(x, lo, hi, a=0.0, b=1.0):
+            n = t.nodes.new("ShaderNodeMapRange")
+            n.interpolation_type = "SMOOTHSTEP"
+            t.links.new(x, n.inputs[0])
+            for k, v in enumerate((lo, hi, a, b)):
+                n.inputs[k + 1].default_value = v
+            return n.outputs[0]
+
+        def seen_from(obj):  # this point of the surface, measured from the middle of a part
+            n = t.nodes.new("ShaderNodeTexCoord")
+            n.object = obj
+            return n.outputs["Object"]
+        zero = t.nodes.new("ShaderNodeCombineXYZ").outputs[0]
+        to_lamp = vec("NORMALIZE", vec("SUBTRACT", zero, seen_from(lamp)))
+        normal = t.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
+        side = vec("DOT_PRODUCT", vec("NORMALIZE", seen_from(body)), to_lamp)
+        face = vec("DOT_PRODUCT", normal, to_lamp)
+        day = soft(side, -0.10, 0.20)
+        for other, radius in blockers:
+            away = vec("SUBTRACT", zero, seen_from(other))
+            along = vec("DOT_PRODUCT", away, to_lamp)
+            miss = vec("LENGTH", vec("SUBTRACT", away, vec("SCALE", to_lamp, scale=along)))
+            shade = num("MULTIPLY", soft(miss, radius * 0.75, radius * 1.15, 1.0, 0.0), num("GREATER_THAN", along, 0.0))
+            day = num("MULTIPLY", day, num("SUBTRACT", 1.0, shade))
+        bright = num("MULTIPLY", day, soft(face, -0.35, 1.0, 0.45, 1.05))
+        base = rgb(colour)
+        night = [0.10 * c + n for c, n in zip(base, (0.004, 0.007, 0.022))] + [1.0]
+        x = t.nodes.new("ShaderNodeMix")
+        x.data_type = "RGBA"
+        x.clamp_factor = False
+        colours = [s for s in x.inputs if s.type == "RGBA"]
+        colours[0].default_value, colours[1].default_value = night, base
+        t.links.new(bright, x.inputs[0])
+        t.links.new(next(s for s in x.outputs if s.type == "RGBA"), e.inputs[0])
+
+    def halo(self, name, colour, strength, fade=None, end=1):
+        """A glow on a ball around a lamp: strongest in the middle, nothing at the rim, from every side. It only adds light.
+        fade "X", end 1: it dies away towards that end of its own box, for a beam."""
+        m = self.flat(name, colour, 1.0)
+        m.surface_render_method = "BLENDED"  # the other way is grainy
+        t = m.node_tree
+        e, out = (next(n for n in t.nodes if n.type == k) for k in ("EMISSION", "OUTPUT_MATERIAL"))
+        edge, turn, curve, much, clear, add = (t.nodes.new(n) for n in ("ShaderNodeLayerWeight", "ShaderNodeMath", "ShaderNodeMath", "ShaderNodeMath", "ShaderNodeBsdfTransparent", "ShaderNodeAddShader"))
+        edge.inputs["Blend"].default_value = 0.5
+        turn.operation, turn.inputs[0].default_value = "SUBTRACT", 1.0
+        curve.operation, curve.inputs[1].default_value = "POWER", 1.6 if fade else 3.2
+        much.operation, much.inputs[1].default_value = "MULTIPLY", strength
+        _link(t, (edge.outputs["Facing"], turn.inputs[1]), (turn.outputs[0], curve.inputs[0]), (curve.outputs[0], much.inputs[0]))
+        power = much.outputs[0]
+        if fade:
+            box, split, ramp, both = (t.nodes.new(n) for n in ("ShaderNodeTexCoord", "ShaderNodeSeparateXYZ", "ShaderNodeMapRange", "ShaderNodeMath"))
+            both.operation, ramp.interpolation_type = "MULTIPLY", "SMOOTHSTEP"
+            ramp.inputs[3].default_value, ramp.inputs[4].default_value = (1.0, 0.0) if end > 0 else (0.0, 1.0)
+            _link(t, (box.outputs["Generated"], split.inputs[0]), (split.outputs["XYZ".index(fade)], ramp.inputs[0]), (ramp.outputs[0], both.inputs[0]), (power, both.inputs[1]))
+            power = both.outputs[0]
+        _link(t, (power, e.inputs[1]), (e.outputs[0], add.inputs[0]), (clear.outputs[0], add.inputs[1]), (add.outputs[0], out.inputs[0]))
+        return m
+
     def finish(self, obj, material=None, bevel=0.0, line=0.012):
         """Material, smooth shading, rounded edges, and in the ink look the outline (line=0: none)."""
         if material:

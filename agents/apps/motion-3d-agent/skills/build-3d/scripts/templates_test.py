@@ -13,9 +13,14 @@ import tempfile
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "check-3d", "scripts")]
+import numpy as np  # noqa: E402
+
+import audit  # noqa: E402
 import make_checks  # noqa: E402
+import shapes  # noqa: E402
 import sheet  # noqa: E402
 from preflight import load, run  # noqa: E402
+from stage import Stage  # noqa: E402
 
 TEMPLATES = os.path.join(HERE, "..", "..", "explain-3d", "templates")
 
@@ -72,6 +77,63 @@ def ready_parts(folder):
     for text in ("Almost as tall as three doors", "More than twice as tall as a door", "2.75 times as tall as a door", "How tall is a giraffe?", "Three doors", "Three times as heavy as a door"):
         assert not sheet.compared(text, numbers, ["Giraffe"]), text
     print("ok  parts: comparisons in captions")
+    st = Stage(1, 24, size=(1280, 720))
+    st.paint("Red", "#E8483F")
+    for part, x in (("Near", 0.0), ("Between", 1.5), ("Aside", 1.5)):
+        st.add(part, shapes.ball(0.4, seg=16), "Red", at=(x, 0, 2.0 if part == "Aside" else 0.0))
+    st.camera((0, -12, 0), (0, 0, 0))
+    tip = audit.project(st, np.zeros((1, 3)), 0)[0][0]
+    assert audit.crossed(st, tip + (0.4, 0), tip, "Near", 0)[0] == "Between" and audit.crossed(st, tip - (0.4, 0), tip, "Near", 0)[0] is None
+    print("ok  parts: a label's line across another part")
+
+
+HOME = '{"Earth": 23.4}, [("Home", "Earth", 48, 10, "house")]'
+SWAPS = {  # other subjects of `turning`: BODIES after the Sun, LEAN and PLACES, HALVES to ECLIPSE, and for each step (the names in it, its event)
+    "last quarter": (None, "{}, []", 'None, ("Moon", "Earth"), False', [(["Earth", "Moon"], None), ("Moon", "full"), ("Moon", "last quarter"), ("Moon", "new")]),
+    "day and night": ('("Earth", "earth", 1.0)', HOME, '("Earth", "Day", "Night"), None, False', [(["Sun", "Earth"], None), (["Day", "Night"], None), ("Home", "sunrise"), ("Home", "morning"), ("Home", "night")]),
+    "noon, midnight": ('("Earth", "earth", 0.5)', HOME, '("Earth", "Day", "Night"), None, False', [("Sun", None), ("Home", "noon"), ("Home", "midnight")]),
+    "sunset": ('("Earth", "earth", 0.5)', HOME, '("Earth", "Day", "Night"), None, False', [(["Sun", "Earth"], None), ("Home", "afternoon"), ("Home", "sunset"), ("Home", "night")]),
+    "eclipse": (None, "{}, []", "None, None, True", [(["Earth", "Moon"], None), ("Moon", "new"), ("Moon", "full")]),
+    "seasons": ('("Earth", "earth", 0.55, "Sun", 2.4)', '{"Earth": 23.4}, []', "None, None, False", [(["Sun", "Earth"], None), ("Earth", "summer"), ("Earth", "autumn"), ("Earth", "winter")]),
+    "a moon on the way round the Sun": ('("Earth", "earth", 0.4, "Sun", 3.0), ("Moon", "moon", 0.15, "Earth", 0.8)', "{}, []", "None, None, False", [(["Earth", "Moon"], None), ("Moon", "full"), ("Moon", "new")])}
+
+
+def swapped(source, bodies, lean, halves, steps):
+    """(scene.py, facts.json) of another subject: only marked parts change."""
+    said = [f"Line {'abcdef'[n]}" for n in range(len(steps))]
+    if bodies:
+        source = re.sub(r"(?m)^BODIES = .*$", lambda _: f'BODIES = [("Sun", "sun", 0.5), {bodies}]', source)
+    source = re.sub(r"(?m)^LEAN, PLACES = .*$", lambda _: "LEAN, PLACES = " + lean, source)
+    source = re.sub(r"(?m)^HALVES, SEEN, ECLIPSE = .*$", lambda _: "HALVES, SEEN, ECLIPSE = " + halves, source)
+    source = re.sub(r"(?ms)^STEPS = .*?(?=^# END)", lambda _: f"STEPS = {[(w, p) for w, (p, _) in zip(said, steps)]}\n", source)
+    source = re.sub(r"(?m)^EVENTS = .*$", lambda _: f"EVENTS = { {n: (p, what) for n, (p, what) in enumerate(steps, 1) if what} }", source)
+    proof = {"source": "https://example.org", "title": "Test", "quote": "a test, not a source"}
+    names = list(dict.fromkeys(p for ps, _ in steps for p in ([ps] if isinstance(ps, str) else ps)))
+    return source, [*({**proof, "claim": w, "words": w, "shown": "true"} for w in said), {**proof, "claim": "a model", "words": "Model, not to scale", "shown": "not to scale", "note": "drawn nearer"},
+                    *({"words": p, "check": "plain", **({} if p in ("Day", "Night") else {"part": p})} for p in names), *([{"words": "Seen from\nEarth", "check": "plain"}] if '"Moon", "Earth"' in halves else [])]
+
+
+def turning_swaps(folder, source):
+    for name, swap in SWAPS.items():
+        found = run(*(lambda path: (path, make_checks.make(load(path))))(shot(folder, *swapped(source, *swap), 4)))[0]
+        wrong = [x[1:] for x in found if "no exact check" not in str(x) and "nothing says how big" not in str(x)]
+        print(f"{'BAD' if any(x[0] == 'FAIL' for x in found) else 'ok '} turning: {name}" + (f"; warns: {wrong[:4]}" if wrong else ""), flush=True)
+        assert not any(x[0] == "FAIL" for x in found), name
+    moon, day = SWAPS["last quarter"], SWAPS["day and night"]
+    for swap, word in (((*moon[:2], 'None, ("Moon", "Earth"), True', moon[3]), "SEEN together with ECLIPSE"), ((*day[:3], [(["Sun"], None), ("Home", "morning"), ("Home", "sunset")]), "different sides")):
+        refused("turning: " + word, folder, *swapped(source, *swap), word)
+    # planted: a moon that is late, a place on the far side, a card that fades
+    path = shot(folder, *swapped(source, *day), 4)
+    for plant, words in ((lambda c: c["facts"][3]["check"].update(equals=300), "leaves too early"), (lambda c: c["shows"][0].update(frames=[330, 400]), "is behind"),
+                         (lambda c: c["shows"][-1].update(state="day"), "is in the dark")):
+        checks = make_checks.make(load(path))
+        plant(checks)
+        assert any(x[0] == "FAIL" and words in str(x) for x in run(path, checks)[0]), words
+        print(f"ok  caught: turning: {words}")
+    st = load(path)
+    st.move("Step2", fade=0.5)
+    assert any("half see-through" in str(x) for x in audit.judge(st, make_checks.make(load(path))))
+    print("ok  caught: a card that is half see-through")
 
 
 def main():
@@ -104,21 +166,37 @@ def main():
             refused(f"{name}: a claim passed off as a note", d, source, [*rows, {"shown": "simplified", "note": "Seen from above", "words": "9 km wide", "check": "note"}], "makes no claim")
             refused(f"{name}: words that no label says", d, source, [*rows, {"words": "Nobody says this", "check": "plain"}], "Nobody says this")
             refused(f"{name}: words on the screen without a row", d, source, [{k: v for k, v in r.items() if k != "words"} for r in rows if r.get("check") != "plain"], "no row of facts.json")
-            refused(f"{name}: a step that names no part", d, re.sub(r"(?m)^STEPS = \[\(\"([^\"]*)\", None\)", r'STEPS = [("\1", "Nobody")', source, count=1), rows, "Nobody")
+            refused(f"{name}: a step that names no part", d, re.sub(r"(?m)^STEPS = \[\(\"([^\"]*)\", (?:None|\[[^\]]*\])\)", r'STEPS = [("\1", "Nobody")', source, count=1), rows, "Nobody")
             refused(f"{name}: a line too short to show", d, source, rows, "lasts", seconds=1)
             refused(f"{name}: a picture higher than wide", d, source, rows, "at least as wide", size=(720, 1280))
+            if name == "process":
+                path = shot(d, source, rows, 4)
+                checks = make_checks.make(load(path))
+                checks["lively"] = [{"object": "Step2", "frames": [100, 101]}]  # nothing gets anywhere in one frame
+                assert any("nothing but the camera" in str(x) for x in run(path, checks)[0])
+                print("ok  warned: process: a step in which nothing moves")
+                refused("process: FREE of another scene", d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Kite"]'), rows, "FREE names")
             if name == "process":  # a part that is not named in FREE may not hang loose
                 path = shot(d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Sun"]'), rows, 4)
                 found = run(path, make_checks.make(load(path)))[0]
                 assert any(x[0] == "FAIL" and x[1] == "17 one piece" and "Cloud" in x[2] for x in found), found
                 print("ok  caught: process: a loose part")
+            if name == "turning":
+                turning_swaps(d, source)
+            if name == "turning":  # what a line says must happen while it is spoken
+                path = shot(d, source, rows, 4)
+                checks = make_checks.make(load(path))
+                assert sum(e["check"].get("kind") == "reaches" for e in checks["facts"] if isinstance(e["check"], dict)) == 3
+                for old, new, word in (("full\")}", "blue\")}", "no event"), ("1.4)", "0.5)", "would hit"), ('"moon", 0.3', '"cheese", 0.3', "the look of"), ('"sun", 0.5)', '"#FFFFFF", 0.5)', "0 suns")):
+                    assert old in source, old
+                    refused(f"turning: {word}", d, source.replace(old, new), rows, word)
             if name == "layers":  # small layers at the end: the camera moves in, and nothing is wrong
                 path = shot(d, source, [{**r, "number": {70: 28, 25: 12}.get(r["number"], r["number"])} if "number" in r else r for r in rows], 4)
                 checks = make_checks.make(load(path))
                 found = run(path, checks)[0]
                 assert len(checks["in_frame"]) == 2 and not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
                 print("ok  layers: moves in on small layers")
-            refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^PLACE\b.*\n", "", source), rows, "not defined")
+            refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^(PLACE|EVENTS)\b.*\n", "", source), rows, "not defined")
     print("templates selftest: every template builds at every length and size")
     return 0
 
