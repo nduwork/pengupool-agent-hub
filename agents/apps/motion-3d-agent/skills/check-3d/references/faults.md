@@ -50,7 +50,7 @@
 | Fault | Found by | Fix |
 | --- | --- | --- |
 | Subject cut off, tiny, or the camera inside it | 20, exact; size is a hint | `st.fit` |
-| Horizon slants or the picture leans | 20, hint | Rule 11 of `build-3d`'s `references/look.md`; set the camera only with `st.camera` or `X.zoom` |
+| Horizon slants by more than 1 degree, or the picture leans | 20, hint | Rule 11 of `build-3d`'s `references/look.md`; set the camera only with `st.camera` or `X.zoom` |
 | Shadow or part of a thing enters before the thing should | Eye: first frame | Start further out: a shadow counts as in the picture |
 | Label off the safe area, touching another, pale, tiny, too short, over the subject, or pointing at something hidden | 21, exact or hint | Move it, shorten it, show it longer |
 | Scene washed out or one flat colour | Eye: first still | Check dim and glow are 0; use `looks.py`'s light |
@@ -59,6 +59,9 @@
 | Invisible part leaves black marks | Eye: a still during each fade | Hide it once wholly clear; `to_blender.py` does |
 | Missing, cut-off or odd-sized frame | 22, exact | Render that frame again |
 | Blank frame | 23, exact | Check the camera, the range and the light |
+| Dark spot under a sun, lamp or label that casts no shadow | Eye: shiny surfaces | It is a mirror image: a rougher surface. `to_blender.py` keeps labels out |
+| A light, symbol, arrow or bead casts a shadow | 19, hint | Leave `shadow` unset in `st.add`; it decides |
+| Arrow starts or ends beside what it describes, or crosses it | 20, hint | Give `ends`; show it before the thing moves along it |
 | Magenta, burnt out or black areas | 24, hint | Missing image or shader; lower the light |
 | Frozen frames | 25, hint | Expected in a hold: pass `--still` |
 | One frame flashes | 26, hint | Look for flicker (19) or a part with one bad key |

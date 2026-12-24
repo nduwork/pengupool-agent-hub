@@ -69,7 +69,7 @@ def build(st):
     effects = {k for n in st.nodes.values() for k in n.paint if any((n.name, c) in st.channels for c in SHOWN)}
     mats, objs = {}, {}
     for name, p in st.paints.items():
-        m = look.flat(name, p["base"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
+        m = look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
         if name in effects or p["shell"] is not None:
             see_through(m, p["shell"], st.sky, p["base"])
         mats[name] = m
@@ -88,6 +88,7 @@ def build(st):
         if n.text:
             data = bpy.data.curves.new(n.name, "FONT")
             data.body, data.size, data.align_x, data.align_y = n.text, n.fit[0], "CENTER", "CENTER"
+            data.offset = n.fit[0] * 0.012  # a little bolder, for small screens
             data.materials.append(mats[n.paint[0]])
         elif n.mesh is not None:
             data = bpy.data.meshes.new(n.name)
@@ -113,6 +114,8 @@ def build(st):
                 o.shape_key_add(name="Basis")
                 for k, v in n.keys.items():
                     b = o.shape_key_add(name=k)
+                    b.value = 0.0  # Blender starts a new key at 1: a mouth nobody drives would stand open
+                    b.slider_min = -1.0  # a wave needs a key that swings both ways
                     b.points.foreach_set("co", v.astype(np.float32).ravel())
             look.finish(o, line=n.line)
         if n.role == "label" and n.name + ".text" in st.nodes:
@@ -123,6 +126,9 @@ def build(st):
     if st.focus and look.round:
         cam.data.dof.use_dof, cam.data.dof.focus_object, cam.data.dof.aperture_fstop = True, objs[st.focus], 0.45
     look.lights(st.key_from)
+    if look.round and any(n.role == "label" for n in st.nodes.values()):
+        # screen tracing would mirror the labels in every shiny surface behind them
+        scene.eevee.ray_tracing_options.trace_max_roughness = 0.0
     r = scene.render
     (r.resolution_x, r.resolution_y), r.fps = st.size, st.fps
     scene.frame_start, scene.frame_end = st.first, st.last
@@ -162,6 +168,8 @@ def prove(st, scene, objs):
             if st.nodes[name].role == "eye":
                 continue
             gap = np.abs(np.array(o.evaluated_get(dg).matrix_world) - st.world(name, i)).max()
+            for k in st.nodes[name].keys:
+                gap = max(gap, abs(o.data.shape_keys.key_blocks[k].value - st.value(name, "#" + k, i)))
             if gap > 1e-3:
                 raise RuntimeError(f"{name!r} is {gap:.4f} off the checked scene at frame {st.frames[i]}")
 

@@ -26,7 +26,7 @@ listed in `plain_labels` (a title, a name).
 | `turns` | `object`, `about: [x,y,z]`, `sense` 1 or -1, `frames` | It turns that way; 1 is counter-clockwise seen from the tip of `about` |
 | `orbits` | as `turns`, with `around: name` | It goes round `name` that way |
 | `rate` | `of: [a, b]`, `about`, `equals`, `around`; `tolerance`, `frames` | a turns that many times as fast as b; negative means the other way |
-| `sequence` | `names` | Each first moves, or first appears, after the one before |
+| `sequence` | `names`, `on: name` when a larger thing carries them all | Each first moves, or first appears, after the one before |
 | `returns` | `names` | Each ends exactly where it began |
 
 A fact holds on every frame of its `frames: [first, last]`, or of the whole shot. When the picture

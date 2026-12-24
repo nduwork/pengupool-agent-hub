@@ -38,6 +38,8 @@ def judge(checks, samples):
             if f in covered.setdefault(thing, set()):
                 raise BadInput(f"checks: {thing!r} has two supports at frame {f}")
             covered[thing].add(f)
+            if on == "hangs" and not e.get("why"):
+                raise BadInput(f"checks: {thing!r} hangs in the air: say why, or give it a support")
             if on in FREE:
                 continue
             m = look(f, "mesh", thing)

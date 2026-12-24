@@ -17,7 +17,8 @@ Each entry may have `frames: [first, last]`; without it, it holds for the whole 
 
 - `support`: what holds the object up on every frame. `on` is a height, the name of what is under it, or
   a reason why nothing is: `flies`, `swims`, `floats`, `space`, `hangs`, `jumps`, `thrown`, or `feet` for
-  a body whose feet rule 11 checks. A frame without an entry fails. `thrown` must follow a falling curve;
+  a body whose feet rule 11 checks. A frame without an entry fails. `hangs` also needs a `why`: it is
+  an exception, not a way round the rule. `thrown` must follow a falling curve;
   where and when it lands is `falling`, in checks.md. Everything that stands free gets an entry:
   preflight names what has none.
 - `feet`: `gait` is `walk` (one foot always down), `run` (all may be up) or `stand` (all down). A foot

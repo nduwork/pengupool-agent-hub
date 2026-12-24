@@ -42,7 +42,9 @@ eye.pose(frame, look=(0.5, 0.1), blink=0.0)
    say so in the report and the video's description.
 10. Labels hang just in front of the lens, so lens blur would soften them: leave `focus` out in a shot
     with labels, and get depth from size, overlap and paler far things instead.
-11. Keep the camera within 25 degrees of the back wall, or the horizon slants. To see a subject from the
-    side, turn the subject.
-12. Give inner parts and cut faces strong, plain colours and the surroundings quiet ones, so the eye
+11. Look straight at the back wall, or the horizon slants. To see a subject from the side, turn the
+    subject; to add life, slide the camera and its aim together.
+12. Calm water, glass and polish mirror bright things and labels as odd spots. Keep them at `rough` 0.5
+    or more unless the mirror image is wanted.
+13. Give inner parts and cut faces strong, plain colours and the surroundings quiet ones, so the eye
     goes to what is explained.

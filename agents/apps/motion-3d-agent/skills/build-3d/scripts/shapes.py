@@ -229,6 +229,12 @@ def limb(length, r0, r1, seg=28):
     return lathe([(0, down[0][1])] + down[1:] + up[:-1] + [(0, r0)], seg)
 
 
+def capsule_mesh(length, r0, r1, seg=20):
+    """A rounded limb standing up from its own pivot at the origin to z = length."""
+    m = limb(length, r0, r1, seg)
+    return mesh(m.v * (1, -1, -1), m.f)
+
+
 def block(size, soft=0.04, seg=4):
     """A box with rounded edges, centred on the origin."""
     h = np.array(size, float) / 2

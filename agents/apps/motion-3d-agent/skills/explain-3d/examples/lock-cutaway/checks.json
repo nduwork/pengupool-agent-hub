@@ -1,19 +1,19 @@
 {
   "frames": [1, 344],
   "tolerance": {"metres": 0.003, "degrees": 1.0},
-  "support": [{"object": "Lock", "on": 0.0}],
+  "support": [{"object": "Lock", "on": 0.0}, {"object": "Key", "on": "hangs", "why": "Deliberate: the key is shown without a hand so that nothing hides it. Do not copy this where a hand or a table could hold it"}],
   "wheels": [],
   "vehicles": [],
   "falling": [],
   "liquid": [],
   "talking": [],
   "attached": [
-    {"part": "KeyPin.1", "carrier": "Turn", "frames": [180, 344]},
-    {"part": "KeyPin.2", "carrier": "Turn", "frames": [180, 344]},
-    {"part": "KeyPin.3", "carrier": "Turn", "frames": [180, 344]},
-    {"part": "KeyPin.4", "carrier": "Turn", "frames": [180, 344]},
-    {"part": "KeyPin.5", "carrier": "Turn", "frames": [180, 344]},
-    {"part": "Key", "carrier": "Turn", "frames": [180, 344]}
+    {"part": "KeyPin.1", "carrier": "Turn", "frames": [190, 344]},
+    {"part": "KeyPin.2", "carrier": "Turn", "frames": [190, 344]},
+    {"part": "KeyPin.3", "carrier": "Turn", "frames": [190, 344]},
+    {"part": "KeyPin.4", "carrier": "Turn", "frames": [190, 344]},
+    {"part": "KeyPin.5", "carrier": "Turn", "frames": [190, 344]},
+    {"part": "Key", "carrier": "Turn", "frames": [190, 344]}
   ],
   "solids": [],
   "may_touch": [],
@@ -24,13 +24,13 @@
   "in_frame": [{"object": "Case", "margin": 0.03}],
   "plain_labels": [],
   "facts": [
-    {"id": "pin pairs", "claim": "Each chamber holds a key pin with a driver pin above it", "source": {"title": "Pin tumbler lock", "url": "https://en.wikipedia.org/wiki/Pin_tumbler_lock"}, "shown": "true", "check": {"kind": "count", "match": "Driver.*", "equals": 5, "frame": 100}, "labels": ["L.driver"]},
-    {"id": "key pins", "claim": "One key pin per driver pin", "source": {"title": "Pin tumbler lock", "url": "https://en.wikipedia.org/wiki/Pin_tumbler_lock"}, "shown": "true", "check": {"kind": "count", "match": "KeyPin.*", "equals": 5, "frame": 100}, "labels": ["L.keypin"]},
-    {"id": "stack", "claim": "Key pin below, driver pin above it, spring on top", "source": {"title": "Pin tumbler lock", "url": "https://en.wikipedia.org/wiki/Pin_tumbler_lock"}, "shown": "true", "check": {"kind": "order", "names": ["KeyPin.1", "Driver.1", "Spring.1"], "along": [0, 0, 1], "frame": 100}},
-    {"id": "blocked", "claim": "Without the key the driver pins cross the shear line, so the plug cannot turn", "source": {"title": "Pin tumbler lock", "url": "https://en.wikipedia.org/wiki/Pin_tumbler_lock"}, "shown": "true", "check": {"kind": "crosses", "names": ["Driver.1", "Driver.2", "Driver.3", "Driver.4", "Driver.5"], "at": "ShearLine", "along": [0, 0, 1], "frame": 100}, "labels": ["L.step1", "L.shear"]},
-    {"id": "lifted", "claim": "The right key lifts every pin pair so that the gap sits at the shear line", "source": {"title": "Pin tumbler lock", "url": "https://en.wikipedia.org/wiki/Pin_tumbler_lock"}, "shown": "true", "check": {"kind": "crosses", "names": ["Driver.1", "Driver.2", "Driver.3", "Driver.4", "Driver.5", "KeyPin.1", "KeyPin.2", "KeyPin.3", "KeyPin.4", "KeyPin.5"], "at": "ShearLine", "along": [0, 0, 1], "equals": false, "frame": 200}, "labels": ["L.step2"]},
-    {"id": "turns after", "claim": "The plug turns only after the key has lifted the pins", "source": {"title": "Pin tumbler lock", "url": "https://en.wikipedia.org/wiki/Pin_tumbler_lock"}, "shown": "true", "check": {"kind": "sequence", "names": ["Key", "KeyPin.1", "Turn"]}, "labels": ["L.step3"]},
-    {"id": "key lifts", "claim": "The key pushes the pins up against their springs", "source": {"title": "Pin tumbler lock", "url": "https://en.wikipedia.org/wiki/Pin_tumbler_lock"}, "shown": "true", "check": {"kind": "moves", "object": "Driver.5", "way": [0, 0, 1], "frames": [100, 200]}},
-    {"id": "teaching model", "claim": "A real plug turns inside a closed case", "source": {"title": "Pin tumbler lock", "url": "https://en.wikipedia.org/wiki/Pin_tumbler_lock"}, "shown": "simplified", "check": "eye", "note": "The front half is cut away, the parts are enlarged and evenly coloured, and the turn is stopped at 32 degrees"}
+    {"id": "pin pairs", "claim": "Each chamber holds a key pin with a driver pin above it", "source": [{"title": "US patent 8,082,766 (2011), background section", "url": "https://patents.google.com/patent/US8082766B1/en"}], "shown": "true", "check": {"kind": "count", "match": "Driver.*", "equals": 5, "frame": 100}, "labels": ["L.driver"]},
+    {"id": "key pins", "claim": "One key pin per driver pin", "source": [{"title": "US patent 8,082,766 (2011), background section", "url": "https://patents.google.com/patent/US8082766B1/en"}], "shown": "true", "check": {"kind": "count", "match": "KeyPin.*", "equals": 5, "frame": 100}, "labels": ["L.keypin"]},
+    {"id": "stack", "claim": "Key pin below, driver pin above it, spring on top", "source": [{"title": "US patent 8,082,766 (2011), background section", "url": "https://patents.google.com/patent/US8082766B1/en"}, {"title": "Linus Yale, US patent 31,278 (1861)", "url": "https://patents.google.com/patent/US31278A/en"}], "shown": "true", "check": {"kind": "order", "names": ["KeyPin.1", "Driver.1", "Spring.1"], "along": [0, 0, 1], "frame": 100}},
+    {"id": "blocked", "claim": "Without the key the driver pins cross the shear line, so the plug cannot turn", "source": [{"title": "US patent 8,082,766 (2011), background section", "url": "https://patents.google.com/patent/US8082766B1/en"}, {"title": "Linus Yale, US patent 31,278 (1861)", "url": "https://patents.google.com/patent/US31278A/en"}], "shown": "true", "check": {"kind": "crosses", "names": ["Driver.1", "Driver.2", "Driver.3", "Driver.4", "Driver.5"], "at": "ShearLine", "along": [0, 0, 1], "frame": 100}, "labels": ["L.step1", "L.shear"]},
+    {"id": "lifted", "claim": "The right key lifts every pin pair so that the gap sits at the shear line", "source": [{"title": "US patent 8,082,766 (2011), background section", "url": "https://patents.google.com/patent/US8082766B1/en"}, {"title": "Linus Yale, US patent 31,278 (1861)", "url": "https://patents.google.com/patent/US31278A/en"}], "shown": "true", "check": {"kind": "crosses", "names": ["Driver.1", "Driver.2", "Driver.3", "Driver.4", "Driver.5", "KeyPin.1", "KeyPin.2", "KeyPin.3", "KeyPin.4", "KeyPin.5"], "at": "ShearLine", "along": [0, 0, 1], "equals": false, "frame": 200}, "labels": ["L.step2"]},
+    {"id": "turns after", "claim": "The plug turns only after the key has lifted the pins", "source": [{"title": "US patent 8,082,766 (2011), background section", "url": "https://patents.google.com/patent/US8082766B1/en"}, {"title": "Linus Yale, US patent 31,278 (1861)", "url": "https://patents.google.com/patent/US31278A/en"}], "shown": "true", "check": {"kind": "sequence", "names": ["Key", "KeyPin.1", "Turn"], "on": "Lock"}, "labels": ["L.step3"]},
+    {"id": "key lifts", "claim": "The key pushes the pins up against their springs", "source": [{"title": "US patent 8,082,766 (2011), background section", "url": "https://patents.google.com/patent/US8082766B1/en"}, {"title": "Linus Yale, US patent 31,278 (1861)", "url": "https://patents.google.com/patent/US31278A/en"}], "shown": "true", "check": {"kind": "moves", "object": "Driver.5", "way": [0, 0, 1], "frames": [100, 200]}},
+    {"id": "teaching model", "claim": "A real plug turns inside a closed case", "source": [{"title": "US patent 8,082,766 (2011), background section", "url": "https://patents.google.com/patent/US8082766B1/en"}, {"title": "Linus Yale, US patent 31,278 (1861)", "url": "https://patents.google.com/patent/US31278A/en"}], "shown": "simplified", "check": "eye", "note": "The front half is cut away, the parts are enlarged and evenly coloured, and the turn is stopped at 32 degrees"}
   ]
 }

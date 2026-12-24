@@ -10,7 +10,7 @@ import math
 import sys
 
 from contacts import solid
-from physics import AXES, BadInput, column, cross, dot, matrix, reader, report, span, sub, unit, wrap
+from physics import AXES, BadInput, column, cross, dot, matrix, reader, relative, report, span, sub, unit, wrap
 
 SHOWN = ("true", "simplified", "not to scale")
 
@@ -138,7 +138,7 @@ def judge(checks, samples):
             for n in c["names"]:
                 def state(g, n=n):
                     fr = samples["frames"][str(g)]
-                    return (*look(g, "pose", n), 5 * fr.get("show", {}).get(n, 1),
+                    return (*(sum(map(list, relative(look(g, "pose", c["on"]), look(g, "pose", n))), []) if "on" in c else look(g, "pose", n)), 5 * fr.get("show", {}).get(n, 1),
                             *(v for k, v in sorted(fr.get("keys", {}).items()) if k.startswith(n + "#")))
                 if not visible(n, first):  # a part that appears begins when it is seen
                     began.append(next((g for g in range(first, last + 1) if visible(n, g)), None))

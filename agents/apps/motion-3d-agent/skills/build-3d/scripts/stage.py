@@ -52,22 +52,29 @@ class Stage:
         return name
 
     def add(self, name, mesh=None, paint=None, parent=None, at=(0, 0, 0), turn=(0, 0, 0), line=None,
-            shadow=True, keys=None, patch=False, role="", text=""):
+            shadow=None, keys=None, patch=False, role="", text=""):
         """A part, or an empty pivot when mesh is None. line: outline width; None is 1.2 cm, 0 is none.
+        shadow: None decides: a lamp, a sun, a sign, a flat symbol, far scenery and labels cast none.
         role: "" solid, "set" fixed scenery, "backdrop" far scenery that nothing touches, "label" on-screen, "sign" an arrow or bead, "eye" see eye()."""
         if name in self.nodes:
             raise ValueError(f"two parts are named {name!r}")
         if parent is not None and parent not in self.nodes:
             raise ValueError(f"{name!r}: no parent {parent!r}")
         line = (0 if mesh is None or patch or role in ("backdrop", "label") else 0.012) if line is None else line
-        node = Node(name, parent, mesh, paint, at, turn, line, shadow and not patch and role not in ("backdrop", "label"), keys, patch, role, text)
+        node = Node(name, parent, mesh, paint, at, turn, line, shadow, keys, patch, role, text)
         for p in node.paint if mesh is not None else ():
             if p not in self.paints:
                 raise ValueError(f"{name!r}: no paint {p!r}")
         if mesh is not None and max(mesh.m) >= len(node.paint):
             raise ValueError(f"{name!r}: a face uses a paint slot that is not given")
+        if shadow is None:
+            node.shadow = not (patch or role in ("backdrop", "label", "sign") or self.shines(node))
         self.nodes[name] = node
         return name
+
+    def shines(self, node):
+        """Is every paint of this part a light of its own, or unlit?"""
+        return bool(node.paint) and all(self.paints[p]["flat"] or self.paints[p]["glow"] >= 0.5 for p in node.paint)
 
     def move(self, name, **values):
         """Set channels (x y z rx ry rz sx sy sz, or fade dim glow) to one number or one value per frame."""

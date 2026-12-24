@@ -102,11 +102,15 @@ def path_length(points):
     return lo
 
 
-def arrow(st, name, points, radius, paint, f0=None, f1=None, parent=None):
-    """An arrow along a smooth path. With f0 it appears then; with f1 it is gone by then."""
+def arrow(st, name, points, radius, paint, ends=None, f0=None, f1=None, near=0.35):
+    """An arrow along a smooth path. ends=(from, to): the parts it leaves and reaches; preflight checks
+    that it does, within `near` metres, and that it is not drawn across them. f0, f1: when it shows."""
     p = np.array(points, float)
     curve = along(p, np.linspace(0, path_length(p), 40))[0]
-    st.add(name, shapes.tube(curve, radius, head=radius * 7), paint, parent, line=0, shadow=False, role="sign")
+    st.add(name, shapes.tube(curve, radius, head=radius * 7), paint, line=0, shadow=False, role="sign")
+    if not hasattr(st, "arrows"):
+        st.arrows = {}
+    st.arrows[name] = (ends, curve, near)
     appear(st, name, f0, f1)
     return name
 
@@ -142,31 +146,54 @@ def zoom(st, start, end, f0, f1, lens=50):
     st.camera(aim + way * d[:, None], aim, lens)
 
 
-def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, height=0.06,
-          plate="#FFFFFF", ink="#1D2233"):
-    """Words fixed on the screen, with a line that follows a point of a part. Set the camera first.
+def pill(w, h, radius, half):
+    """A flat plate with round ends or corners, facing the camera."""
+    a = np.arange(9) * TAU / 32
+    pts = [(cx + radius * np.cos(t + q), cy + radius * np.sin(t + q)) for cx, cy, q in (
+        (w / 2 - radius, h / 2 - radius, 0), (radius - w / 2, h / 2 - radius, TAU / 4),
+        (radius - w / 2, radius - h / 2, TAU / 2), (w / 2 - radius, radius - h / 2, 3 * TAU / 4)) for t in a]
+    return shapes.prism(pts, half, axis="Z")
 
-    place: (across, up) of the middle of the plate, 0..1 of the frame, moved in from the edge if needed. point: in the part's own axes.
-    height: font size as a share of the frame height."""
+
+def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, height=0.05, step=None,
+          plate="#FFFFFF", ink="#26304A", accent="#E8483F"):
+    """Words on a small round-ended plate, fixed on the screen, with a line that follows a point of a
+    part. Set the camera first. One short line; step puts a number in a coloured disc before it.
+
+    place: (across, up) of the middle of the plate, 0..1 of the frame, moved in from the edge if needed.
+    point: in the part's own axes. height: font size as a share of the frame height."""
     w = DEPTH * 36 / st.lens
     h = w * st.size[1] / st.size[0]
     em, lines = height * h, text.split("\n")
-    size = (max(map(len, lines)) * em * 0.58 + em * 0.9, em * (1.25 * len(lines) + 0.45))
-    for p, colour in ((plate, "Label.plate"), (ink, "Label.ink")):
-        if colour not in st.paints:
-            st.paint(colour, p, flat=True)
+    disc = 1.35 * em if step is not None else 0
+    size = (max(map(len, lines)) * em * 0.53 + em * 1.1 + disc, em * (1.2 * len(lines) + 0.5))
+    for p, colour in ((plate, "plate"), (ink, "ink"), (accent, "accent")):
+        if "Label." + colour not in st.paints:
+            st.paint("Label." + colour, p, flat=True, glow=0.35 if colour == "plate" else 0.0)
     if size[0] > 0.9 * w:
         raise ValueError(f"label {name!r} is wider than the picture: break the line or shorten it")
     # kept inside the safe area, 5% from each edge
     x, y = (np.clip((p - 0.5) * full, -0.449 * full + own / 2, 0.449 * full - own / 2) for p, full, own in zip(place, (w, h), size))
-    parts = []
+    on = np.ones(len(st.frames))
+    if f0 is not None:
+        on = np.minimum(on, smooth((st.frames - f0) / 8))
+    if f1 is not None:
+        on = np.minimum(on, smooth((f1 - st.frames) / 8))
 
-    def put(suffix, mesh, paint, z, **more):
-        parts.append(st.add(name + suffix, mesh, paint, "Camera", (x, y, -DEPTH * z), role="label", **more))
-        return parts[-1]
-    put("", shapes.block((size[0], size[1], em * 0.02), em * 0.01, 1), "Label.plate", 1.0)
-    put(".text", None, "Label.ink", 0.985, text=text)
-    st.nodes[name + ".text"].fit = (em, size[0] - em * 0.7)
+    def put(suffix, mesh, paint, z, dx=0.0, dy=0.0, solid=1.0, **more):
+        n = st.add(name + suffix, mesh, "Label." + paint, "Camera", ((x + dx) * z, (y + dy) * z, -DEPTH * z), role="label", **more)
+        st.move(n, fade=1 - on * solid)
+        return n
+    curve = min(size[1] / 2, em * 0.85) * 0.999
+    put("", pill(*size, curve, em * 0.01), "plate", 1.0)
+    put(".soft", pill(size[0] + em * 0.12, size[1] + em * 0.12, curve + em * 0.06, em * 0.002), "ink", 1.03, 0, -em * 0.1, solid=0.16)
+    put(".text", None, "ink", 0.985, disc / 2, text=text)
+    st.nodes[name + ".text"].fit = (em, size[0] - em * 0.9 - disc)
+    if step is not None:
+        side = -size[0] / 2 + size[1] / 2 if len(lines) == 1 else -size[0] / 2 + em * 1.05
+        put(".disc", shapes.lathe([(0, -em * 0.004), (em * 0.62, -em * 0.004), (em * 0.62, em * 0.004), (0, em * 0.004)], 32), "accent", 0.985, side)
+        put(".step", None, "plate", 0.975, side, text=str(step))
+        st.nodes[name + ".step"].fit = (em * 0.85, em)
     if part:
         tip = []
         for i in range(len(st.frames)):
@@ -177,14 +204,13 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
         tip = np.array(tip)
         gap = tip - (x, y)
         run = np.linalg.norm(gap, axis=1)
-        for suffix, paint, thick, z in ((".halo", "Label.plate", 0.13, 1.02), (".line", "Label.ink", 0.055, 1.01)):
+        for suffix, paint, thick, z in ((".halo", "plate", 0.15, 1.02), (".line", "ink", 0.06, 1.01)):
             n = put(suffix, shapes.block((1, em * thick, em * 0.004), em * 0.001, 1), paint, z)
             st.move(n, x=(x + gap[:, 0] / 2) * z, y=(y + gap[:, 1] / 2) * z, rz=np.arctan2(gap[:, 1], gap[:, 0]), sx=np.maximum(run * z, 1e-5))
-        for suffix, paint, r, z in ((".ring", "Label.plate", 0.2, 1.0), (".dot", "Label.ink", 0.13, 0.995)):
+        for suffix, paint, r, z in ((".ring", "plate", 0.21, 1.0), (".dot", "accent", 0.13, 0.995)):
             n = put(suffix, shapes.lathe([(0, -em * 0.004), (em * r, -em * 0.004), (em * r, em * 0.004), (0, em * 0.004)], 24), paint, z)
             st.move(n, x=tip[:, 0] * z, y=tip[:, 1] * z)
         st.nodes[name].points_at = (part, tuple(point))
-    appear(st, parts, f0, f1)
     return name
 
 

@@ -94,9 +94,11 @@ def judge(st, checks):
         if not p.patch:
             edges = Counter((min(e), max(e)) for q in p.mesh.f for e in zip(q, q[1:] + q[:1]))
             loose, crowd = (sum(1 for k in edges.values() if w(k)) for w in (lambda k: k == 1, lambda k: k > 2))
-            if loose or crowd:
-                bad("16 mesh", p.name, 0, f"{loose} open and {crowd} crowded edges: a hole or a fold")
-            elif (a * np.cross(b, c)).sum() <= 0:
+            if crowd and not loose:
+                bad("16 mesh", p.name, 0, f"{crowd} pinched edges: round the sharp rim there (a wider k) or use smaller cells, then look at it", "WARN")
+            if loose:
+                bad("16 mesh", p.name, 0, f"{loose} open and {crowd} pinched edges: a hole or a fold")
+            elif (a * np.cross(b, c)).sum() <= 0 and p.role != "backdrop":
                 bad("16 mesh", p.name, 0, "inside out: its faces point inwards")
             if (area < 1e-12).any():
                 bad("16 mesh", p.name, 0, f"{int((area < 1e-12).sum())} crushed faces", "WARN")
@@ -156,7 +158,7 @@ def judge(st, checks):
         a, b, c = corners(Mesh(st.verts(p.name, 0), p.mesh.f, p.mesh.m))
         nrm = np.cross(b - a, c - a)
         area = np.linalg.norm(nrm, axis=1)
-        big = area > 2e-4
+        big = (area > 2e-4) & (nrm[:, 2] > -0.99 * area)  # nobody sees two undersides
         nrm = nrm[big] / area[big][:, None]
         for w, off, x, y, z in zip(nrm.round(3) + 0.0, (nrm * a[big]).sum(axis=1), a[big], b[big], c[big]):
             planes.setdefault((*w, round(off, 4)), {}).setdefault(p.name, []).append((x, y, z))
@@ -169,6 +171,10 @@ def judge(st, checks):
                         clash.add((a, b))
     for a, b in sorted(clash):
         bad("19 flicker", f"{a} and {b}", 0, "share a flat plane: set one 2 mm proud", "WARN")
+
+    for p in solid:
+        if p.shadow and st.shines(p):
+            bad("19 flicker", p.name, 0, "a light or a flat symbol casts a shadow", "WARN")
 
     # 20 framing: declared subjects stay in the picture, in front of the camera and large enough
     if "Camera" not in st.nodes:
@@ -193,8 +199,29 @@ def judge(st, checks):
         if abs(roll) > 0.5:
             bad("20 framing", "Camera", i, f"tilted sideways {abs(roll):.0f} degrees: the picture leans", "WARN")
         turn = np.degrees(np.arctan2(*np.abs(m[:2, 2])))
-        if st.floor and st.floor["wall"] and turn > 25:
-            bad("20 framing", "Camera facing", i, f"looks {turn:.0f} degrees off the back wall: the horizon will slant", "WARN")
+        if st.floor and st.floor["wall"]:
+            (a, b), far = project(st, np.array([(-2, 5.5, 0.3), (2, 5.5, 0.3)]), i)  # along the foot of the wall
+            slant = np.degrees(np.arctan2((b[1] - a[1]) * st.size[1], (b[0] - a[0]) * st.size[0]))
+            if turn > 25 or far.min() > 0 and abs(slant) > 1:
+                bad("20 framing", "Camera facing", i, f"looks {turn:.0f} degrees off the back wall: the horizon slants; turn the subject instead", "WARN")
+    for name, ends in getattr(st, "arrows", {}).items():
+        on = [i for i in range(n) if seen(name, i)]
+        if not on or not ends[0]:
+            bad("20 framing", name, 0, "never shown" if not on else "an arrow that names no start and end", "WARN")
+            continue
+        for i in (on[0], on[len(on) // 2], on[-1]):
+            tip = [st.world(name, i)[:3, :3] @ q + st.world(name, i)[:3, 3] for q in ends[1]]
+            for q, part, word in zip((tip[0], tip[-1]), ends[0], ("start", "end")):
+                v = st.family_verts(part, i)
+                off = np.linalg.norm(np.maximum(0, np.maximum(v.min(axis=0) - q, q - v.max(axis=0))))
+                if off > ends[2]:
+                    bad("20 framing", name, i, f"its {word} is {off:.2f} m from {part}", "WARN")
+            for part in ends[0]:
+                hull, _ = project(st, st.family_verts(part, i), i)
+                mid, _ = project(st, np.array(tip[8:-8]), i)
+                over = ((mid > hull.min(axis=0)) & (mid < hull.max(axis=0))).all(axis=1).mean()
+                if over > 0.5:
+                    bad("20 framing", name, i, f"is drawn across {part}", "WARN")
     for p in solid:
         for i in some:
             if not p.patch and p.role != "backdrop" and seen(p.name, i):

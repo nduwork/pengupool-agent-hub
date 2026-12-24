@@ -50,7 +50,8 @@ return under a `returns` fact, and use a round path or arrows that meet.
 
 `X.flow` for beads at one speed along a path, `X.arrow` for direction. Beads are symbols: note that as
 "simplified" unless they are drawn to size. More beads mean more flow; say what one bead stands for
-when the amount matters. Keep the colour of a substance the same all through the video.
+when the amount matters. An arrow names what it leaves and reaches (`ends`), and goes before the thing
+it announces arrives. Keep the colour of a substance the same all through the video.
 
 ## Cause and effect
 
@@ -79,7 +80,8 @@ a label must carry the meaning too: some viewers cannot tell the colours apart.
 
 `X.label(st, name, text, (across, up), part, point, f0, f1)`, after the camera is set.
 
-- One to three words for a part; one line or two for a step. At most four at a time.
+- One to three words for a part. A step is one short line, with `step=1` for its number; the voice says
+  the rest. At most four labels at a time.
 - Labels stand beside the subject and never over it. Lines do not cross.
 - The same thing has the same word in every label and in the voice.
 - Leave `focus` out of `st.camera` in a shot with labels: rule 10 of `build-3d`'s `references/look.md`.

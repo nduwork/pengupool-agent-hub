@@ -126,7 +126,7 @@ def moving_scene():
               "wheels": [{"wheel": "Wheel", "vehicle": "Car", "axle": "Y", "radius": 0.2}],
               "falling": [{"object": "Ball", "frames": [10, hit], "lands_at": 0.0}],
               "attached": [{"part": "Apple", "carrier": "Hand", "frames": [55, 118]}],
-              "support": [{"object": "Ball", "on": "thrown", "frames": [10, hit - 1]}, {"object": "Ball", "on": "hangs", "frames": [1, 9]},
+              "support": [{"object": "Ball", "on": "thrown", "frames": [10, hit - 1]}, {"object": "Ball", "on": "hangs", "why": "held before the drop", "frames": [1, 9]},
                           {"object": "Ball", "on": 0.0, "frames": [hit, 150]}],
               "feet": [{"feet": ["Foot.L", "Foot.R"], "gait": "walk"}], "soft": [{"object": "Ball"}],
               "joints": [{"joint": "Shin", "on": "Torso", "axis": "Y", "degrees": [0, 140]}]}
@@ -148,7 +148,7 @@ def moving():
 def selftest():
     moving()
     import shapes as S
-    from explain import label
+    from explain import arrow, label, to_scale
     from stage import Stage, rotation
 
     def scene(plant=""):
@@ -169,10 +169,20 @@ def selftest():
         if plant == "flicker":
             for n in "AB":
                 st.add(n, S.block((0.3, 0.3, 0.2), 0.02), "Cream", at=(1 + 0.1 * (n == "B"), 0, 0.1), role="set")
-        st.camera((4 if plant != "close" else 1.2, 0, 0.5), (0, 0, 0.45))
+        if plant == "slant":
+            st.floor["wall"] = "Red"
+            st.camera((1, -4, 1.5), (0, 0, 0.45))
+        else:
+            st.camera((4 if plant != "close" else 1.2, 0, 0.5), (0, 0, 0.45))
         label(st, "Name", "The hero" if plant != "wordy" else "a b c d e f g h i j k l", (0.2, 0.8), "Hero",
               (0.4 if plant != "behind" else -0.4, 0, 0), height=0.06 if plant != "tiny" else 0.03,
               ink="#1D2233" if plant != "pale" else "#D8D8D8")
+        if plant == "lamp shadow":
+            st.paint("Lamp", "#FFD34D", glow=1.0)
+            st.add("Sun", S.ball(0.1), "Lamp", at=(0, 1.5, 1.2), shadow=True, role="set")
+        if plant in ("adrift", "across"):
+            start = (0, 0.42, 0.5) if plant == "adrift" else (0.45, -0.3, 0.4)
+            arrow(st, "Arrow", [start, (0.45, 0, 0.42), (0, 3, 0.5) if plant == "adrift" else (0.45, 0.3, 0.4)], 0.01, "Red", ("Hero", "Hero"))
         if plant == "edge":
             st.nodes["Name"].rest["x"] -= 0.08
         late = st.frames > 36
@@ -205,13 +215,21 @@ def selftest():
              "flicker": "19 flicker", "close": "20 framing", "edge": "21 labels", "tiny": "21 labels", "pale": "21 labels",
              "wordy": "21 labels", "crowded": "21 labels", "behind": "21 labels", "comes loose": "17 one piece",
              "nobody holds it": "10 undeclared", "leaning": "20 framing", "turned away": "20 framing",
-             "over a plain block": "21 labels", "wrong part": "21 labels", "tiny target": "21 labels", "wrong number": "21 labels"}
+             "over a plain block": "21 labels", "wrong part": "21 labels", "tiny target": "21 labels", "wrong number": "21 labels",
+             "lamp shadow": "19 flicker", "slant": "20 framing", "adrift": "20 framing", "across": "20 framing"}
     for plant, rule in cases.items():
         about = {"wrong part": "Hero.hat", "wrong number": "Hero.arm.*"}.get(plant)
         facts = [{"id": "x", "claim": "2 arms", "labels": ["Fact"], "check": {"kind": "count", "match": about}}] if about else []
         hit = {r for _, r, *_ in audit.judge(scene(plant), {**checks, "facts": facts})}
-        assert rule in hit and (hit == {rule} or plant in ("hole", "inside out", "close", "leaning", "comes loose")), f"{plant}: wanted {rule}, got {hit}"
+        assert rule in hit and (hit == {rule} or plant in ("hole", "inside out", "close", "leaning", "comes loose", "across")), f"{plant}: wanted {rule}, got {hit}"
         print(f"ok  {rule}: caught {plant!r}")
+    sizes = to_scale({"Earth": 12742, "Mars": 6779, "Moon": 3475}, 1.0)
+    assert abs(sizes["Earth"] - 1) < 1e-9 and abs(sizes["Moon"] / sizes["Mars"] - 3475 / 6779) < 1e-9
+    try:
+        to_scale({"Sun": 1392700, "Moon": 3475}, 1.0)
+        raise AssertionError("to_scale: let the Moon vanish beside the Sun")
+    except ValueError:
+        print("ok  to_scale: keeps ratios, refuses sizes that would vanish")
     print(f"preflight selftest: clean scene passes, {len(cases)} planted build faults caught")
     return 0
 
