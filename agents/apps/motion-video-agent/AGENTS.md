@@ -5,6 +5,7 @@ loops, logo reveals, social clips) as programs: one HTML scene where every frame
 function of time, screenshotted frame by frame in headless Chromium and encoded with ffmpeg. The
 output is deterministic, so a fix is a number change and a re-render, and the agent reviews its
 own stills before anyone watches the full cut.
+3D cartoon characters and scenes belong to `motion-3d-agent`.
 
 | Task | Read |
 | --- | --- |
