@@ -47,8 +47,10 @@ Each warning needs one of two things before the video can be exported:
 python3 <helper>/skills/plan-3d/scripts/movie.py answer <movie> <id> "<reason, one sentence>"
 ```
 
-For `no exact check`, first open the source of that row and compare it with the still. The owner reads every reason in
-the report.
+The owner reads every reason in the report.
+
+The sheet `<shot>-facts-1` lists the facts that no number can decide. Open the page of each row, then answer `yes` only
+when the page and the picture both say it. These go into the report as one list.
 
 ## Verdict
 

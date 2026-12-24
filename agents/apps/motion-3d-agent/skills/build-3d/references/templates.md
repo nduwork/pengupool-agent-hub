@@ -58,11 +58,13 @@ Never type a frame number: steps change length with the voice. A part name has l
 
 ## `check` in a row of `facts.json`
 
-Leave it out: a row with a `number` is then checked by itself. Otherwise:
+Leave it out: a row with a `number` is then checked by itself; any other row you compare with its page by eye, on one
+sheet for each shot. Otherwise:
 
 | Write | Proves |
 | --- | --- |
 | `"plain"` | Nothing: a title. It needs only `words` |
+| `"note"` | Nothing: what differs from life. It needs `shown`, `note` and, if the screen says it, `words`; no source |
 | `"order"` | The parts lie in the order you listed them (layers, exploded, sizes) |
 | `"together"`, `"returns"` | It closes again (exploded); the cycle ends as it began (process) |
 | `{"kind": "count", "match": "Pin.*", "equals": 5, "step": 2}` | How many there are |

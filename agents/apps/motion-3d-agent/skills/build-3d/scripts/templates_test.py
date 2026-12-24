@@ -71,6 +71,7 @@ def main():
                 return [{**r, **more} if i == row else r for i, r in enumerate(rows)]
             refused(f"{name}: an unknown key", d, source, change(colour="red"), "colour", f"row {row + 1}")
             refused(f"{name}: a claim without a source", d, source, change(source=""), "source", f"row {row + 1}")
+            refused(f"{name}: a claim passed off as a note", d, source, [*rows, {"shown": "simplified", "note": "Seen from above", "words": "9 km wide", "check": "note"}], "makes no claim")
             refused(f"{name}: words that no label says", d, source, [*rows, {"words": "Nobody says this", "check": "plain"}], "Nobody says this")
             refused(f"{name}: words on the screen without a row", d, source, [{k: v for k, v in r.items() if k != "words"} for r in rows if r.get("check") != "plain"], "no row of facts.json")
             refused(f"{name}: a step that names no part", d, re.sub(r"(?m)^STEPS = \[\(\"([^\"]*)\", None\)", r'STEPS = [("\1", "Nobody")', source, count=1), rows, "Nobody")

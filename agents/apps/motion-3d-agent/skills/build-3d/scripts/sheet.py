@@ -4,6 +4,7 @@ The scene takes its sizes from here, and make_checks.py turns every row into a f
 """
 import json
 import os
+import re
 
 SHOWN = ("true", "simplified", "not to scale")
 KEYS = {"claim", "source", "quote", "title", "shown", "note", "part", "measure", "number", "unit", "drawn", "words", "check"}
@@ -37,6 +38,12 @@ class Sheet:
         if set(r) - KEYS:
             bad(f"unknown key {sorted(set(r) - KEYS)[0]!r}. The keys are: {', '.join(sorted(KEYS))}")
         if "plain" in str(r.get("check")) and r.get("words"):
+            return
+        if r.get("check") == "note":  # it only says what differs from life, so no page has to say it
+            if r.get("shown") not in SHOWN[1:] or not r.get("note"):
+                bad("a 'note' row needs 'shown', which is 'simplified' or 'not to scale', and in 'note' what differs from life")
+            if {"part", "number", "measure"} & set(r) or re.search(r"\d", json.dumps(r.get("words", ""))):
+                bad("a 'note' row makes no claim: no part, no number. Give what the viewer should learn its own row, with a source")
             return
         for key in ("claim", "source", "quote", "shown"):
             if not r.get(key):
@@ -142,7 +149,7 @@ def facts(sheet, shot):
             if other and other in shot.nodes:
                 a, b = (sized[p].get("drawn", sized[p]["number"]) for p in (r["part"], other))
                 check = {"kind": "ratio", "of": [r["part"], other], "equals": round(a / b, 5), "size": shot.axes.get(r["measure"], AXIS[r["measure"]]), "tolerance": 0.03}
-        if isinstance(check, str) and check != "look":
+        if isinstance(check, str) and check not in ("look", "note"):
             if check not in shot.offers:
                 raise ValueError(f"facts.json, row {n}: check {check!r} is not known here. This template offers: {', '.join(shot.offers) or 'none'}; or 'look'")
             check = shot.offers[check]
@@ -154,8 +161,9 @@ def facts(sheet, shot):
             f0, f1 = shot.step(check["step"])
             check = {k: v for k, v in check.items() if k != "step"}
             check.update({"frames": [f0, f1]} if check["kind"] in ("moves", "turns", "orbits", "rate") else {"frame": f1 - 6})
-        source = [r["source"]] if isinstance(r["source"], str) else r["source"]
-        fact = {"id": f"row {n}", "from": f"facts.json, row {n}", "claim": r["claim"], "source": [{"title": r.get("title", ""), "url": u} for u in source], "quote": r["quote"], "shown": r["shown"]}
+        fact = {"id": f"row {n}", "from": f"facts.json, row {n}", "claim": r.get("claim", r.get("note")), "shown": r["shown"]}
+        if check != "note":
+            fact.update(source=[{"title": r.get("title", ""), "url": u} for u in ([r["source"]] if isinstance(r["source"], str) else r["source"])], quote=r["quote"])
         if "number" in r:
             fact["number"] = f"{r['number']} {r['unit']}"
         if r.get("note"):

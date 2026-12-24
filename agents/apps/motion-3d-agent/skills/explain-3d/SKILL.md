@@ -50,11 +50,18 @@ A template that `new` does not know is not ready: take another row that fits, or
 | `part` | The part this row names. Its label shows `words`; without a row, it shows the part's own name |
 | `measure`, `number`, `unit` | The size of `part`. The same `measure` and `unit` in the whole sheet |
 | `drawn` | The size it is drawn at. Only with `not to scale` |
-| `check` | `"plain"` for a title that claims nothing: it needs only `words`. For an order, a movement, a count or a cycle: the table in [templates.md](../build-3d/references/templates.md). Leave it out otherwise |
+| `check` | `"plain"` for a title that claims nothing: it needs only `words`. `"note"` for a row that only says what differs from life, as below. For an order, a movement, a count or a cycle: the table in [templates.md](../build-3d/references/templates.md). Leave it out otherwise |
 
    `number` is what the template needs, not always what the page says. For `layers` it is the distance from the middle to
    the outside of that layer. A page that gives thicknesses: add them up from the middle, write the sum in `claim`, and
    accept the warning of `sources` with that sum.
+
+   What you left out, coloured or drawn out of scale is no claim, so it needs no page. Never give it a quote about
+   something else:
+
+```json
+{"shown": "not to scale", "note": "The Sun is far larger and farther away than drawn", "words": "Model, not to scale", "check": "note"}
+```
 
 4. No page says it? Delete the row and take the claim out of the scene and the spoken lines.
 5. Go back to step 8 of `plan-3d` if there is no voice yet. Then let the script open the pages:
@@ -63,8 +70,10 @@ A template that `new` does not know is not ready: take another row that fits, or
 python3 <helper>/skills/plan-3d/scripts/movie.py sources <movie> <shot>
 ```
 
-6. Correct each FAIL and each WARN as printed. Give the command again. A page that a script cannot read keeps its
-   warning: open it yourself, find the quote, and say so with `answer`, as in `check-3d`.
+6. Correct each FAIL and each WARN as printed, and give the command again. For a page that a script cannot read:
+   1. First look for another page that says the same and that it can read. Use that one.
+   2. Only if there is none, open the page yourself, find the quote, and accept the warning with `answer`, as in
+      `check-3d`. Say where on the page it stands.
 
 ## Verdict
 

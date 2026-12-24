@@ -23,8 +23,19 @@ Every command prints `NEXT:` with the command that follows. Give that command. D
 | Who says yes to the stills: a name, or `team` | the owner |
 | Who allowed scene code to run on this machine | the owner |
 
-2. Divide the story into shots. One shot shows one idea in one sentence. A sentence with "and" is two shots.
+2. Divide the story into shots. One shot answers one question in one setting. Two settings or two questions are two
+   shots. An "and" inside the goal does not split it: "why there is day and night" is one question.
 3. Pick one template for each shot from the table in `explain-3d`. If none fits, stop and say what is missing.
+   One spoken line is one step, and one row of `STEPS`. More steps than here: make another shot.
+
+| Template | Steps, in order |
+| --- | --- |
+| `layers`, `presenter` | 3 to 7: a first look, one for each layer or part, and a closing line if you want one |
+| `exploded` | 3 to 6: whole, one or more while it is open, closed again |
+| `mechanism` | 2 to 6: whole, then one for each movement |
+| `process` | 2 to 6: one for each thing that happens |
+| `sizes` | 2 to 6: all together, then one for each comparison |
+
 4. Make the folder, with the templates in the order of the shots. Add `--silent` if there is no voice.
 
 ```bash

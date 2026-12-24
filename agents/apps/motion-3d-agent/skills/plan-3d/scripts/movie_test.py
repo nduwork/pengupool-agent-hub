@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import wave
@@ -175,6 +176,19 @@ def selftest():
                 f.write(sound)
             code, out = do("export", p, "--force")
             assert code == 2 and "unrecognized" in out, out
+
+            listed, src = ok("calls"), movie.data(os.path.join(movie.BUILD, "stage.py")).decode()
+            keys = {k for names in re.findall(r"def (?:paint|add)\(self, name, ([^)]*(?:\([^)]*\)[^)]*)*)\):", src) for k in re.findall(r"(\w+)=", names)}
+            for k in ("rough", "glow", "flat", "shell", "line", "shadow", "patch", "role"):
+                assert k in keys and k in listed, f"calls: {k}"
+
+            # facts that no number decides are one sheet of questions, not one warning each
+            assert not movie.read_findings("WARN 15 facts: row 2: frame 1 (1 frame(s)): no exact check: a reviewer compares it with the source", 0, "")
+            eye = {"id": "row 2", "claim": "It is hot", "quote": "the sun is hot", "check": "eye"}
+            png(os.path.join(d, "00001.png"), lambda x, y: (9, 9, 9), 64, 36)
+            one = movie.facts_sheet(movie.Movie(p), "01", [1], d, d, {"facts": [eye, {**eye, "id": "row 3", "check": "note"}, {"id": "row 4", "check": {"kind": "count"}}]})
+            assert [q["ask"][:5] for q in one["questions"]] == ["Row 2", "Row 3"]
+            assert movie.facts_sheet(movie.Movie(p), "01", [1], d, d, {"facts": []}) is None
 
             # changing one shot leaves the other one's work in place
             two = os.path.join(p, "shots", "02", "scene.py")

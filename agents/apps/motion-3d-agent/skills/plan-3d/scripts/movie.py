@@ -43,6 +43,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
 BUILD, CHECK = os.path.join(SKILLS, "build-3d", "scripts"), os.path.join(SKILLS, "check-3d", "scripts")
 IN_SHOT = ("part", "during", "step", "colour", "move", "eye", "key", "path")  # what marked parts may ask of st
+MORE = {  # what a **name in a call may hold
+    "st.part": """
+      more: rough 0..1 (0.1 glossy, 0.9 dull), glow 0..3 (gives light of its own), flat=True (the exact colour, no light or shade),
+            shell 0..1 (see-through; 0.25 is like glass), line (width of the outline, 0 for none), shadow=True or False,
+            patch=True (lies on a surface and need not be closed), role="set" (scenery) or "sign" (a symbol: beads, a sun ray)""",
+    "st.colour": "\n      paint: rough, glow, flat, shell, as in st.part",
+    "st.move": "\n      values: x, y, z (place), rx, ry, rz (radians), sx, sy, sz (size, above 0), fade (0 shown, 1 hidden), glow, dim (0..1)"}
 NOT_THERE = ("label", "arrow", "zoom", "focus", "layers", "explode", "to_scale", "pill", "path_length", "loudness", "mouth", "gradient", "mesh")  # the template does these
 TEMPLATES = os.path.join(SKILLS, "explain-3d", "templates")
 MAKE = os.path.join(BUILD, "make_checks.py")
@@ -350,7 +357,7 @@ def read_findings(text, code, log):
     """The faults a script printed, each with its cause and change. A crash becomes one fault in plain words."""
     out = []
     for line in text.splitlines():
-        m = re.match(r"(FAIL|WARN|BAD INPUT) (.*)", line)
+        m = re.match(r"(FAIL|WARN|BAD INPUT) (?!.*no exact check)(.*)", line)  # those facts are compared on one sheet of their own
         if m:
             out.append(finding("WARN" if m.group(1) == "WARN" else "FAIL", m.group(2), []))
         elif out and re.match(r"  (cause|where|change|line|call): ", line):
@@ -554,8 +561,10 @@ def do_stills(m, s, h):
         show(sum(bad, []) or [finding("FAIL", "a still was not rendered", [f"  log:    {log}"])])
         return None
     sheets = [views_sheet(m, s, k, name, os.path.join(folder, f"views-{k}", "views.png"), d) for k, name in enumerate(subjects)]
+    asked = set()
     for k in range(0, len(picks), 6):
-        sheets.append(stills_sheet(m, s, k // 6 + 1, picks[k:k + 6], folder, d, samples, subjects))
+        sheets.append(stills_sheet(m, s, k // 6 + 1, picks[k:k + 6], folder, d, samples, subjects, asked))
+    sheets += [x for x in [facts_sheet(m, s, picks, folder, d, checks)] if x]
     return {"stills": {"hash": h, "sheets": sheets}}
 
 
@@ -632,10 +641,11 @@ def do_export(m, s, h):
     notes = [x for x in said.splitlines() if x.startswith("WARN")]
     size = os.path.getsize(out)
     accepted = [f"- Shot {w['shot']}: {w['text']}\n  Accepted: {m.state['answers'][w['id']]}" for x in m.shots for w in findings(m, x, ("sources", "check", "stills", "render"))]
+    compared = [f"- Shot {s}: {q['ask']} {a}" for s in m.shots for x in m.shot(s)["stills"]["sheets"] if "-facts-" in x["id"] for q, a in zip(x["questions"], x["answers"])]
     report = [f"# {os.path.basename(out)}", "", f"{size:,} bytes, {total} frames, {total / m.state['fps']:.1f} s, {len(m.shots)} shot(s). No exact rule broke.",
               *(["", "DRAFT: the voice is a system voice of this machine. Its licence does not cover a published video. Give the real voice with `movie.py voice --file`."] if draft else []),
               *(["", "Nobody has listened to it: play it once with sound and watch the mouth and the labels."] if not m.state["silent"] else []),
-              *(["", *notes] if notes else []), "", "## Accepted warnings", "", *(accepted or ["None."]), ""]
+              *(["", *notes] if notes else []), "", "## Accepted warnings", "", *(accepted or ["None."]), "", "## Facts compared by eye", "", *(compared or ["None."]), ""]
     with open(out[:-4] + ".md", "w", encoding="utf-8") as f:
         f.write("\n".join(report))
     print(f"export: {out}, {size:,} bytes\nreport: {out[:-4]}.md")
@@ -702,7 +712,7 @@ def views_sheet(m, s, k, name, path, d):
         ask("Is there a dark hole or a torn edge in a surface?", "no", "scene.py: use a smaller cell in S.skin, or a wider k in S.union")]}
 
 
-def stills_sheet(m, s, k, picks, folder, d, samples, subjects):
+def stills_sheet(m, s, k, picks, folder, d, samples, subjects, asked):
     file = os.path.join(d, f"stills-{k}.png")
     w, h = 768, round(768 * m.state["size"][1] / m.state["size"][0])
     code = sheet(file, [(os.path.join(folder, f"{f:05d}.png"), f) for f in picks], 2, w, h)
@@ -710,18 +720,40 @@ def stills_sheet(m, s, k, picks, folder, d, samples, subjects):
     q = [ask(f"Is a part of {' or '.join(subjects) or 'the subject'} cut off by the edge of a picture?", "no", "scene.py: a larger margin, or the frames in which it may leave"),
          ask("Does a thing float above what should hold it, or sink into it?", "no", "scene.py: correct its height"),
          ask("Do two things pass through each other that should not?", "no", "scene.py: move them apart"),
-         ask("Is a picture almost black, washed out or a single colour?", "no", "scene.py: other colours, or another camera place")]
+         ask("Is a picture almost black, washed out or a single colour?", "no", "scene.py: other colours, or another camera place"),
+         ask("Does the line of a label run over another thing, so that it could mean that one?", "no", "scene.py: name that part in another step, or move the thing in the way"),
+         ask("Cover the labels in your mind: is there a thing that you could not name, or that is too small to make out?", "no", "scene.py: make it larger, give it its typical shape and colour, or leave it out")]
     if any(re.search(r"\.(eye|mouth)\b", n) for n in everything):
         q += [ask("Is an eye, a brow or the mouth missing, doubled or off the face?", "no", "scene.py: use characters.face as the template does"),
               ask("Could an arm or hand pose be read as rude?", "no", "scene.py: replace the pose by a sign, a tick or an arrow")]
     for name, text in samples["labels"].items():
         on = [f for f in picks if samples["frames"][str(f)]["show"].get(name, 0) > 0.9]
-        if on:
+        if on and name not in asked:  # each label once, not on every sheet
+            asked.add(name)
             text = " ".join(text.split())
             q.append(ask(f"Frame {on[0]}: can you read every word of the label \"{text}\"?", "yes", f"scene.py: a shorter text or another place for label {name}"))
             if name + ".line" in everything:
                 q.append(ask(f"Frame {on[0]}: does the line of the label \"{text}\" end on the thing that the label names?", "yes", f"scene.py: another part or point for label {name}"))
+    v = m.voice()[s]
+    for n, (f0, f1, line) in enumerate(v["lines"], 1):  # what the viewer reads or hears in each step
+        on = [f for f in picks if f0 <= f <= f1]
+        said = " ".join(samples["labels"].get(f"Step{n}", line).split())
+        if on and said:
+            q.append(ask(f"Frame {on[-1]}: does the picture show what is said then: \"{said}\"?", "yes", f"scene.py: show it in step {n}, or change the words"))
     return {"id": f"{s}-stills-{k}", "file": file, "code": code, "about": f"frames {', '.join(map(str, picks))}; the frame number stands above each picture", "answers": None, "questions": q}
+
+
+def facts_sheet(m, s, picks, folder, d, checks):
+    """One list of every fact that no number can decide, beside an overview of the shot. None when there is no such fact."""
+    rows = [e for e in checks["facts"] if e["check"] in ("eye", "note")]
+    if not rows:
+        return None
+    file = os.path.join(d, "facts.png")
+    code = sheet(file, [(os.path.join(folder, f"{f:05d}.png"), f) for f in picks], 3, 512, round(512 * m.state["size"][1] / m.state["size"][0]))
+    q = [ask(f"R{e['id'][1:]} only notes what differs from life: \"{e['claim']}\". Is that true, and all of it?" if e["check"] == "note" else
+             f"R{e['id'][1:]}: \"{e['claim']}\". Its page says: \"{e['quote']}\". Do the page and the picture both say so?", "yes",
+             "facts.json: a page that says it, or take the claim out; or scene.py: show what the page says") for e in rows]
+    return {"id": f"{s}-facts-1", "file": file, "code": code, "about": "the whole shot; compare each claim with its page and with the picture", "answers": None, "questions": q}
 
 
 def motion_sheet(m, s, k, picks, folder, d, last):
@@ -780,7 +812,7 @@ def do_look(m, a):
         if len(got) != len(x["questions"]) or not all(re.fullmatch(r"(yes|no)(@\d+)?", g) for g in got):
             raise Refused(f"sheet {a.sheet} has {len(x['questions'])} questions; the answers are yes or no, with commas and no spaces", again)
         for i, (g, q) in enumerate(zip(got, x["questions"]), 1):
-            if g in ("yes", "no") and g != q["good"] and "-views-" not in a.sheet and not q["ask"].startswith(("Frame", "Do all")):
+            if g in ("yes", "no") and g != q["good"] and "-views-" not in a.sheet and not q["ask"].startswith(("Frame", "Do all", "Row")):
                 raise Refused(f"question {i}: say in which frame you saw it, such as {g}@120", again)
         with m.change() as state:
             for y in state["shots"][s][stage]["sheets"]:
@@ -963,7 +995,7 @@ def do_calls(name):
         if about and fns:
             print(f"{owner}.  {about}")
         for f in fns:
-            print(f"  {owner}.{f.name}({ast.unparse(f.args).replace('self, ', '')})" + "".join(f"\n      {x.strip()}" for x in (ast.get_docstring(f) or "").split("\n") if x.strip()))
+            print(f"  {owner}.{f.name}({ast.unparse(f.args).replace('self, ', '')})" + "".join(f"\n      {x.strip()}" for x in (ast.get_docstring(f) or "").split("\n") if x.strip()) + MORE.get(f"{owner}.{f.name}", ""))
         found += len(fns)
     if not found:
         raise Refused(f"no call is named {name!r}", f"{me()} calls")

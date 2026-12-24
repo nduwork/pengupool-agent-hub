@@ -102,7 +102,7 @@ def judge(raw, cache):
         if not isinstance(r, dict):
             out.append(("FAIL", f"{at}: it is not an object", "A row stands in curly brackets.", 'Write {"claim": "...", ...}.'))
             continue
-        if r.get("check") == "plain":
+        if r.get("check") in ("plain", "note"):  # these claim nothing
             continue
         links, quote = r.get("source"), r.get("quote")
         links = [links] if isinstance(links, str) else links

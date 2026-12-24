@@ -82,7 +82,7 @@ def judge(checks, samples):
             raise BadInput(f"facts: every fact needs its own id: {e}")
         seen.add(ident)
         for key in ("claim", "source", "shown", "check"):
-            if not e.get(key):
+            if not e.get(key) and (key, c) != ("source", "note"):
                 raise BadInput(f"facts: {ident}: {key!r} is missing")
         if e["shown"] not in SHOWN:
             raise BadInput(f"facts: {ident}: shown is one of {SHOWN}")
@@ -98,6 +98,10 @@ def judge(checks, samples):
         for n in e.get("labels", []):
             if n not in everything:
                 bad(f"label {n!r} is not in the scene")
+        if c == "note":  # it claims nothing: it says what differs from life
+            if e["shown"] == "true":
+                bad("a note says what differs from life, but shown is 'true'")
+            continue
         if c == "eye":
             bad("no exact check: a reviewer compares it with the source", grade="WARN")
             continue
@@ -222,7 +226,7 @@ def names(checks):
     out = set()
     for e in checks.get("facts", []):
         c = e.get("check")
-        if c and c != "eye":
+        if c and c not in ("eye", "note"):
             known(e.get("id"), c)
         if isinstance(c, dict) and c.get("kind") in ("order", "ratio", "moves", "orbits", "rate", "inside", "crosses"):
             spin = c["kind"] == "rate" and not c.get("around")
