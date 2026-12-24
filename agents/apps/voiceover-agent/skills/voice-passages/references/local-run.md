@@ -60,6 +60,8 @@ wrong key.
 - `hard_words` lists names and rare terms. `[]` when there are none. Do not list an ordinary word to get a take through:
   a wrong ordinary word is a wrong fact. Exception: a word that sounds exactly like another, such as "hare" and "hair" or
   "plain" and "plane". Whisper may write the other one although the voice is right; then list the script's word.
+  A listed ordinary word must still have the same consonants: "horse" for "hare" is FAIL. "hire" for "hare" stays LISTEN, so
+  a person must hear it. A listed name may be heard as anything and is always LISTEN.
 - Not done by the runner: a finished format other than 16-bit WAV (encode `voice.wav` once, last), and mouth levels for
   lip-sync. `disclosure` is copied into `report.json`.
 - Use three takes or more: from three on, each is also compared with the others.

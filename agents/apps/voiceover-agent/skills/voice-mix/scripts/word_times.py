@@ -8,7 +8,7 @@ A word with "estimated": true shares one heard word with its neighbours ("twenty
 Whisper finds the words; where a word starts or ends at a pause, the time is moved to the sound itself.
 Exit: 0 written, 1 the file does not say the script (nothing written), 2 bad input or setup.
 """
-import argparse, json, os, re, sys
+import argparse, json, os, sys
 
 sys.dont_write_bytecode = True  # this folder is read-only once installed
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "voice-check", "scripts"))
@@ -43,12 +43,23 @@ def snap(times, x, sr):
 
 
 def respell(script, words, hard):
-    """Put the script's spelling where Whisper only misspelt what was said: "ockeffer" for "Okafor"."""
-    for kind, a, b, why in c.word_faults(words, script, hard):
-        inside = [n for n, w in enumerate(words) if w[1] > a - 0.002 and w[2] < b + 0.002]
-        if kind == "unclear-word" and inside:
-            words = [*words[:inside[0]], (re.match(r"script (['\"])(.*?)\1, heard", why)[2], a, b, words[inside[0]][3]), *words[inside[-1] + 1:]]
-    return words
+    """Put the script's spelling where Whisper only misspelt what was said: "ockeffer" for "Okafor". Works by the place of
+    each word, and keeps the rest of a word: the "'s" of "Okafor's"."""
+    parts, touched = [c.normal(w[0]) for w in words], set()
+    for kind, want, _, _, where, _ in c.differences(words, script, hard):
+        if kind == "unclear-word":
+            new = want if len(want) == len(where) else [" ".join(want)] + [""] * (len(where) - 1)
+            for (n, k), part in zip(where, new):
+                parts[n][k] = part
+                touched.add(n)
+    out = []
+    for n, w in enumerate(words):
+        text = " ".join(p for p in parts[n] if p) if n in touched else w[0]
+        if text or n not in touched:
+            out.append((text, *w[1:]))
+        else:  # one script word was heard as several: the first of them lasts until the end of the last
+            out[-1] = (*out[-1][:2], w[2], out[-1][3])
+    return out
 
 
 def match(script, words, hard=()):
@@ -110,6 +121,15 @@ def selftest():
     assert match("One two three.", w("One", "three."))[1] and match("One.", w("One", "two."))[1]
     out, _ = match("Dr. Okafor saw a hare run.", w("Dr.", "Oker", "fall", "saw", "a", "hair", "run."), ["Okafor", "hare"])
     assert [(o["word"], o["start"], o["end"]) for o in out][1:5:3] == [("Okafor", 1, 3), ("hare", 5, 6)] and len(out) == 6, out
+    for script, heard, hard in (("Then Okafor's dog ran.", ("Then", "Ockeffer's", "dog", "ran."), "Okafor"), ("A hare-like animal ran.", ("A", "hair-like", "animal", "ran."), "hare"),
+                                ("The Okafor-Smith house stood.", ("The", "Ockeffer-Smith", "house", "stood."), "Okafor")):
+        out, wrong = match(script, w(*heard), [hard])
+        assert not wrong and [(o["word"], o["start"]) for o in out] == [(s, n) for n, s in enumerate(script.split())], (script, out, wrong)
+    for n in (0, 2):  # a word without length beside the name stays
+        tight = w("saw", "Ockeffer", "run.")
+        tight[n] = (tight[n][0], 1 if n == 0 else 2, 1 if n == 0 else 2, 0.9)
+        assert [(o["word"], o["start"]) for o in match("saw Okafor run.", tight, ["Okafor"])[0]] == [("saw", tight[0][1]), ("Okafor", 1), ("run.", 2)]
+    assert match("A hare ran.", w("A", "horse", "ran."), ["hare"])[1]  # listed, but another word: refused
     assert not match("O'Hare's plane ran.", w("Ohairs", "plane", "ran."), ["O'Hare's"])[1]
     assert match("A hare ran.", w("A", "hair", "ran."))[1]  # not listed: refused
     print("word_times selftest: edges snap to the sound, numbers match, a wrong word is refused")

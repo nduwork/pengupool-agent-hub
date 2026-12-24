@@ -33,6 +33,7 @@ KEYS = {"host": str, "model": str, "whisper_model": str, "confirm_model": str, "
 EXTRA = {"voice": str, "voices": list, "sample_lines": int, "hard_words": list, "seconds": list, "disclosure": str}
 LINE = {"say": str, "after": NUMBER, "new_passage": bool}
 TONE = 10 ** (-66 / 20)  # room tone under everything, as a share of full scale before mastering
+CHOICES = "If the heard word sounds exactly like the script's word, list the script's word in hard_words; else choose another voice, or another word"
 EDGE = 0.03  # seconds of quiet kept at both ends of a take
 
 
@@ -61,9 +62,9 @@ def stuck(rows, kinds=c.FAIL):
     seen = {}
     for n, r in enumerate(rows):
         for kind, start, _, why in r["hits"]:
-            word = re.match(r"script '(.+?)', heard '(.*?)'", why) if kind in kinds else None
+            word = re.match(r"""script (["'])(.+?)\1, heard (["'])(.*?)\3""", why) if kind in kinds else None
             if word:
-                seen.setdefault(word[1], []).append((n, start / r["reading"]["seconds"], word[2]))
+                seen.setdefault(word[2], []).append((n, start / r["reading"]["seconds"], word[4]))
     for word, at in seen.items():
         mid = float(np.median([a for _, a, _ in at]))
         near = [(n, heard) for n, a, heard in at if abs(a - mid) < 0.1]
@@ -76,9 +77,10 @@ def stuck(rows, kinds=c.FAIL):
 
 
 def best_take(text, name, speak, check, takes, limit):
-    """Voice the whole passage `takes` times, then again until one is clean, one word keeps failing or stays unclear, or the limit is reached."""
+    """Voice the whole passage `takes` times, then again until one is clean, one word keeps failing or stays unclear (then only
+    if a take is usable), or the limit is reached."""
     rows = []
-    while len(rows) < limit and (len(rows) < takes or not any(r["verdict"] == "PASS" for r in rows) and not stuck(rows) and not stuck(rows, {"unclear-word"})):
+    while len(rows) < limit and (len(rows) < takes or not any(r["verdict"] == "PASS" for r in rows) and not stuck(rows) and not (take_order(rows) and stuck(rows, {"unclear-word"}))):
         path = f"{name}_take{len(rows) + 1}.wav"
         speak(text, path)
         x, sr = c.read_wav(path)
@@ -192,7 +194,7 @@ def tools(job):
     def check(x, sr, text):
         hits, words = c.word_hits(x, sr, text, first, confirm, job.get("hard_words", []))
         return c.sound_hits(x, sr) + c.gaps(x, sr, job["max_gap"]) + hits, words
-    return check, confirm
+    return check, (confirm, lambda: first)
 
 
 def strip(row):
@@ -205,13 +207,13 @@ def mark(job, command):
     return hashlib.sha256(json.dumps(keep, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def record(job, speak=None, check=None, confirm=None):
+def record(job, speak=None, check=None, models=()):
     out, report, made = job["out"], {"job": mark(job, "record"), "voice": job["voice"], "passages": [], "listen": [], "ask": []}, []
     os.makedirs(os.path.join(out, "takes"), exist_ok=True)
     if speak is None:
         ollama_tts.check(job["host"], job["model"], job["voice"])
         speak = lambda text, path: ollama_tts.speak(job["host"], job["model"], job["voice"], text, path)  # noqa: E731
-        check, confirm = tools(job)
+        check, models = tools(job)
     parts = passages(job["lines"])
     for n, p in enumerate(parts, 1):
         print(f"passage {n} of {len(parts)}", flush=True)
@@ -222,12 +224,18 @@ def record(job, speak=None, check=None, confirm=None):
             report["ask"].append(f"passage {n}: {again}")
         if not best:
             return finish(report, out, 1, f"passage {n}: {again or f'all {len(rows)} takes failed; see report.json'}")
-        x, sr = c.read_wav(best["path"])
+        for best in take_order(rows):  # the best take whose words can be placed in time
+            x, sr = c.read_wav(best["path"])
+            try:
+                made.append((widen(x, sr, p, best["words"], job.get("hard_words", [])), p[-1]["after"]))
+                break
+            except ValueError as e:
+                wrong = e
+        else:
+            report["ask"].append(f"passage {n}: no usable take got word times ({wrong}). {CHOICES}")
+            return finish(report, out, 1, report["ask"][-1])
+        report["passages"][-1]["used"] = best["take"]
         report["listen"] += [{"file": best["take"], "start": h[1], "why": f"{h[0]}: {h[3]}"} for h in best["hits"]]
-        try:
-            made.append((widen(x, sr, p, best["words"], job.get("hard_words", [])), p[-1]["after"]))
-        except ValueError as wrong:
-            return finish(report, out, 1, f"passage {n}, word times: {wrong}")
     y = join(made, sr)
     joined = [h for h in c.sound_hits(y, sr) if h[0] in ("click", "dropout", "clipping", "cut-start", "cut-end")]
     final = os.path.join(out, "voice.wav")
@@ -237,10 +245,14 @@ def record(job, speak=None, check=None, confirm=None):
         return finish(report, out, 1, f"the finished file failed: {joined or report['master']}")
     fx, fsr = c.read_wav(final)
     report["listen"] += heard("voice.wav", fx, fsr)
-    if confirm:
-        words, wrong = word_times.word_times(fx, fsr, " ".join(text_of(p) for p in parts), confirm(), job.get("hard_words", []))
-        if wrong:
-            return finish(report, out, 1, f"word times: {wrong}")
+    if models:
+        for model in models:
+            words, wrong = word_times.word_times(fx, fsr, " ".join(text_of(p) for p in parts), model(), job.get("hard_words", []))
+            if not wrong:
+                break
+        else:
+            report["ask"].append(f"voice.wav got no word times ({wrong}). {CHOICES}")
+            return finish(report, out, 1, report["ask"][-1])
         json.dump(words, open(os.path.join(out, "words.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     report["seconds"] = round(len(fx) / fsr, 3)
     report["words_per_minute"] = c.reading(fx, fsr, sum(len(text_of(p).split()) for p in parts))["words_per_minute"]
@@ -541,6 +553,36 @@ def selftest():
         unsure = lambda x, sr_, t: ([("unclear-word", 0.5, 0.7, "script 'hare', heard 'hair'")], [])  # noqa: E731
         best, rows = best_take("Hare.", os.path.join(d, "hare"), plain, unsure, 3, 10)
         assert len(rows) == 4 and best and not stuck(rows)
+        tries = []
+        def holes(x, sr_, t):  # the name is unclear in every take, and only the sixth has no hole
+            tries.append(1)
+            return [("unclear-word", 0.5, 0.7, "script 'Okafor', heard 'ockeffer'")] + ([("dropout", 1, 1.1, "")] if len(tries) < 6 else []), []
+        best, rows = best_take("Okafor.", os.path.join(d, "holes"), plain, holes, 3, 10)
+        assert len(rows) == 6 and best["take"] == "holes_take6.wav", len(rows)
+        def slip(good):  # clean takes, but the words of all takes after the first `good` do not fit the script
+            count = []
+            def look(x, sr_, t):
+                count.append(1)
+                words = check(x, sr_, t)[1]
+                return [("warble", 1, 1, "")] * (len(count) > 1), words if len(count) in good else [("Six", 0.05, 0.4, 0.9)] * 2
+            return look
+        short = dict(job, lines=[{"say": "One two three."}], takes=2, max_takes=2)
+        saved = lambda: json.load(open(os.path.join(d, "report.json"), encoding="utf-8"))  # noqa: E731
+        assert record(short, speak, slip([2])) == 3 and saved()["passages"][0]["used"] == "p01_take2.wav"  # the next usable take
+        path, short = os.path.join(d, "job.json"), dict(read_job(example, "status")[0], **short)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(short, f)
+        assert record(short, speak, slip([])) == 1 and "no usable take got word times" in saved()["ask"][0]
+        assert next_step(path, lambda job: "").startswith("Stop; do not record again")
+        class Hears:
+            def __init__(self, text): self.text = text
+            def transcribe(self, y, **k):
+                return {"segments": [{"words": [{"word": " " + w, "start": 0.55 + 0.35 * n, "end": 0.9 + 0.35 * n, "probability": 0.9} for n, w in enumerate(self.text.split())]}]}
+        wrong, right = lambda: Hears("One too three."), lambda: Hears("One two three.")
+        assert record(short, speak, slip([1, 2]), (wrong, right)) != 1 or "words per minute" in saved()["result"]  # the other model's words
+        assert [w["word"] for w in json.load(open(os.path.join(d, "words.json"), encoding="utf-8"))] == ["One", "two", "three."]
+        assert record(short, speak, slip([1, 2]), (wrong, wrong)) == 1 and "voice.wav got no word times" in saved()["ask"][0]
+        assert next_step(path, lambda job: "").startswith("Stop; do not record again")
         always = lambda x, sr_, t: ([("dropout", 0, 0, "")], [])  # noqa: E731
         assert record(job, speak, always) == 1 and json.load(open(os.path.join(d, "report.json")))["passages"][0]["tried"] == 3
     print("voice_run selftest: a broken take is voiced again, the limit stops the loop, bad keys are named, status gives each next step, pauses and loudness are right")

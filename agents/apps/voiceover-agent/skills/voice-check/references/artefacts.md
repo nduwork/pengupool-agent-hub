@@ -46,6 +46,9 @@ in one voice. A fault that all takes share does not show, because the others are
 - a cut start of a first word that begins with a vowel or a hard sound such as "p", "t" or "k";
 - one short stutter of about 80 ms, or a small click: about half pass unseen;
 - a slip in a listed hard word, or one that Whisper spells as no known word: it is LISTEN, not FAIL;
+- a listed ordinary word heard as another word with the same consonants ("hire" for "hare"): it is LISTEN. Which words are
+  ordinary comes from `/usr/share/dict/words`; without that file a few names count as ordinary, and rarer words as names;
+- two misheard words side by side: they are shown as one hit;
 - a pause inside a word, a slow fade, a low thump, or a single word in another voice.
 
 A LISTEN kind can be wrong either way: a hit may be natural, and a fault can pass unseen. The detector

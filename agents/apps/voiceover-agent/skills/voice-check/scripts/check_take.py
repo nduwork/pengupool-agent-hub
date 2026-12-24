@@ -425,43 +425,48 @@ def word_list():
     from whisper.tokenizer import get_tokenizer
     try:
         with open("/usr/share/dict/words", encoding="utf-8") as f:
-            more = {w.strip().lower() for w in f}
+            more = {w.strip() for w in f}
     except OSError:  # then only Whisper's own vocabulary, which lacks rarer words
         more = set()
-    return get_tokenizer(False).encoding, more
+    return get_tokenizer(False).encoding, {w.lower() for w in more}, {w for w in more if w.islower()}
 
 
-def real_word(w):
-    """Whether this is an English word, and not a spelling that Whisper made up for a name or term."""
-    tokens, more = word_list()
-    return w.isdigit() or len(tokens.encode(" " + w)) == 1 or w in more or any(re.sub(end, new, w) in more for end, new in (("s$", ""), ("es$", ""), ("ed$", ""), ("d$", ""), ("ing$", ""), ("ing$", "e")))
+def real_word(w, names=True):
+    """Whether this is an English word, and not a spelling that Whisper made up. `names`: whether a name such as "Hugh" counts."""
+    tokens, more, plain = word_list()
+    more = more if names or not plain else plain
+    return w.isdigit() or (names or not plain) and len(tokens.encode(" " + w)) == 1 or w in more or any(re.sub(end, new, w) in more for end, new in (("s$", ""), ("es$", ""), ("ed$", ""), ("d$", ""), ("ing$", ""), ("ing$", "e")))
 
 
 def alike(want, got, hard):
     """Whether Whisper may only have misspelt what was said: a listed hard word, or a made-up word with the same sound.
-    A real word in the place of another ("plants" for "planets") is a wrong word."""
+    A real word in the place of another ("plants" for "planets") is a wrong word, and so is "horse" for a listed "hare":
+    a listed ordinary word may only be heard as a word with the same consonants ("hair"). A listed name may be heard as anything."""
     if len(want) == len(got) > 1:
         return all(w == g or alike([w], [g], hard) for w, g in zip(want, got))
-    return set(want) <= hard or len(bones(want)) >= 3 and bones(want) == bones(got) and not all(map(real_word, got))
+    if set(want) <= hard:
+        return bones(want) == bones(got) or not all(real_word(w, names=False) for w in want) or not all(map(real_word, got))
+    return len(bones(want)) >= 3 and bones(want) == bones(got) and not all(map(real_word, got))
 
 
-def word_faults(words, script, hard=()):
-    """Heard words against the script, both normalised, so "25" and "twenty-five" are the same.
-    `hard`: names and terms that Whisper is expected to misspell."""
-    hard = {w for h in hard for w in normal(h)}
-    want, got, when = normal(script), [], []
-    for w in words:
-        for part in normal(w[0]):
-            got.append(part), when.append(w)
-    whole = normal(" ".join(w[0] for w in words))
-    if whole != got and when:  # a whole sentence normalises better ("4.5 billion"); carry the times across
+def spread(texts):
+    """Normalised parts of a list of words, and for each part where it came from: (word, place in that word)."""
+    got = [(part, (n, k)) for n, t in enumerate(texts) for k, part in enumerate(normal(t))]
+    got, where = [g[0] for g in got], [g[1] for g in got]
+    whole = normal(" ".join(texts))
+    if whole != got and where:  # a whole sentence normalises better ("4.5 billion"); carry the places across
         place, j = [], 0
         for a, b, c, d in align(whole, got) + [(len(whole), len(whole), len(got), len(got))]:
-            place += list(range(j, c)) + [min(c, len(when) - 1)] * (b - a)
+            place += list(range(j, c)) + [min(c, len(where) - 1)] * (b - a)
             j = d
-        got, when = whole, [when[n] for n in place]
-    end, hits = words[-1][2] if words else 0.0, []
-    at = lambda i: when[i][1:3] if i < len(when) else (end, end)  # noqa: E731
+        got, where = whole, [where[n] for n in place]
+    return got, where
+
+
+def differences(words, script, hard=()):
+    """-> [(kind, script parts, heard parts, places of the script parts, places of the heard parts)], and the place of the next heard part"""
+    hard = {w for h in hard for w in normal(h)}
+    (want, source), (got, where) = spread(script.split()), spread([w[0] for w in words])
     for a, b, c, d in align(want, got):
         if "".join(want[a:b]) != "".join(got[c:d]):
             kind = "missing-word" if c == d else "extra-word" if a == b else "wrong-word"
@@ -469,7 +474,17 @@ def word_faults(words, script, hard=()):
                 kind = "unclear-word"  # "reached the" runs together in natural speech too
             elif kind == "wrong-word" and alike(want[a:b], got[c:d], hard):
                 kind = "unclear-word"  # a person decides
-            hits.append((kind, round(at(c)[0], 3), round(at(max(c, d - 1))[1], 3), f"script {' '.join(want[a:b])!r}, heard {' '.join(got[c:d])!r}"))
+            yield kind, want[a:b], got[c:d], source[a:b], where[c:d], where[c][0] if c < len(where) else len(words)
+
+
+def word_faults(words, script, hard=()):
+    """Heard words against the script, both normalised, so "25" and "twenty-five" are the same; each hit shows the word as
+    the script writes it. `hard`: names and terms that Whisper is expected to misspell."""
+    end, hits, said = words[-1][2] if words else 0.0, [], script.split()
+    for kind, _, got, source, where, after in differences(words, script, hard):
+        a, b = (words[where[0][0]][1], words[where[-1][0]][2]) if where else words[after][1:3] if after < len(words) else (end, end)
+        shown = " ".join(said[source[0][0]:source[-1][0] + 1]).strip(".,;:!?()\"\u201c\u201d*\u2014- ") if source else ""
+        hits.append((kind, round(a, 3), round(b, 3), f"script {shown!r}, heard {' '.join(got)!r}"))
     return hits
 
 
@@ -482,10 +497,10 @@ def word_hits(x, sr, script, model, confirm=None, hard=()):
     hits = word_faults(words, script, hard)
     if hits and confirm:
         again = transcribe(x, sr, confirm())
-        other = word_faults(again, script, hard)
+        first, other = hits, word_faults(again, script, hard)
         near = lambda h: any(h[1] - 0.5 < o[2] and o[1] < h[2] + 0.5 for o in other if o[0] != "unclear-word")  # noqa: E731
         hits = [h if near(h) else ("unclear-word", *h[1:3], h[3] if h[0] == "unclear-word" else h[3] + "; the second model did not") for h in hits]
-        words = words if any(h[0] in FAIL for h in hits) else again if not other else words
+        words = min(((words, first), (again, other)), key=lambda t: (sum(h[0] in FAIL for h in t[1]), len(t[1])))[0]  # the better transcript
     hits += [("unclear-word", round(a, 3), round(b, 3), f"Whisper is unsure of {w!r} ({p:.2f})") for w, a, b, p in words if p < 0.1]
     plain = normal(script)
     hits += said_twice(x, sr, sum(a == b for a, b in zip(plain, plain[1:]))) + hard_start(x, sr, script)
@@ -740,11 +755,17 @@ def selftest():
     assert heard("Metachondria move salad rock.", "Mitochondria move solid rock.") == ["unclear-word", "wrong-word"]
     alike_ = "A hair can run on the open plane.", "A hare can run on the open plain."  # the same sound: only the session can tell, with hard_words
     assert heard(*alike_) == ["wrong-word"] * 2 and heard(*alike_, "hare", "plain") == ["unclear-word"] * 2
+    assert heard("A horse ran.", "A hare ran.", "hare") == heard("The planet is dry.", "The plain is dry.", "plain") == ["wrong-word"]
+    assert heard("A black hole. The sky is blue.", "A black hole. The sky is black.", "black hole") == ["wrong-word"]
+    assert heard("Then one spoke.", "Then Nguyen spoke.", "Nguyen") == ["unclear-word"]  # a name may be heard as anything
+    assert word_faults([(w, 0, 0, 1) for w in "Then ohairs ran.".split()], "Then O'Hara's ran.", ["O'Hara's"])[0][3].startswith('script "O\'Hara\'s", heard')
     assert heard("Salad ockeffer.", "Solid Okafor.", "Okafor") == ["wrong-word"]
     assert heard("Dr. Smith ran.", "Dr. Okafor ran.") == ["wrong-word"] and heard("Dr. Oker fall ran.", "Dr. Okafor ran.", "Okafor") == ["unclear-word"]
     assert heard("It went to sea.", "It went by sea.") == ["wrong-word"] and heard("Dr. ran.", "Dr. Okafor ran.", "Okafor") == ["missing-word"]
     first, second = Fake("The 25 bird can not fly."), Fake("The 25 birds can not fly.")
     kinds2 = lambda c: [h[0] for h in word_hits(base, sr, said, first, lambda: c)[0] if h[0] != "tail-noise"]  # noqa: E731
+    better = word_hits(base, sr, "Look at Okafor.", Fake("Look but Ockeffer."), lambda: Fake("Look at Ockeffer."), ["Okafor"])
+    assert verdict(better[0]) == "LISTEN" and better[1][1][0] == "at"  # one model slipped on "at": the other one's words are used
     assert kinds2(second) == ["unclear-word"] and kinds2(first) == ["wrong-word"]
     assert align("a b c a b d".split(), "a b c a b x d".split()) == [(5, 5, 5, 6)]
     print("check_take selftest: every planted sound and word fault found; clean speech, natural word endings and misspelt names pass")
