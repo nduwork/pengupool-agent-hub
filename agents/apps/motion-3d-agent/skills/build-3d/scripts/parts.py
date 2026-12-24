@@ -344,13 +344,59 @@ def _wheel(st, name, parent, at, mesh, r, half, inner, colour, dark, teeth):
     return name
 
 
-def _bearer(st, wheel, other):
+def _bearer(st, wheel, others):
     """What turns with a wheel: the part that carries it on the same axle, such as a crank, or the wheel itself."""
     while True:
         up = st.nodes[wheel].parent
-        if not up or other in st.family(up) or np.hypot(*(st.world(up, 0) - st.world(wheel, 0))[[0, 2], 3]) > 1e-6 or any(abs(st.nodes[up].rest[c]) > 1e-6 for c in ("rx", "ry", "rz")):
+        if not up or set(others) & set(st.family(up)) or np.hypot(*(st.world(up, 0) - st.world(wheel, 0))[[0, 2], 3]) > 1e-6 or any(abs(st.nodes[up].rest[c]) > 1e-6 for c in ("rx", "ry", "rz")):
             return wheel
         wheel = up
+
+
+def _drive(st, call, wheel, others, turns):
+    """Turn a wheel with all that sits on its axle, and keep what the picture needs then: Shot.finish refuses a later change."""
+    bearer = _bearer(st, wheel, others)
+    for k in (bearer, wheel):
+        if (k, "ry") in st.channels:
+            raise ValueError(f"{call} turns {k!r} by itself: take out your st.spin(\"{k}\", ...)")
+    st.spin(bearer, turns)
+    for k in (bearer, wheel):
+        st.turned[k] = call, {c: st.channels.get((k, c)) for c in ("x", "z", "ry")}
+
+
+def gears(st, names, turns=None):
+    """Gears from P.gear that turn each other, in a row: each one pushes the next, the other way round and at the speed of its teeth.
+    turns: how often the first one goes round, such as 2 * st.during(3). Leave it out when P.chain or P.gears turns the first one already."""
+    if isinstance(names, str) or len(names) < 2:
+        raise ValueError(f"P.gears: write at least two names, such as P.gears(st, [\"Big\", \"Small\"], turns), not {names!r}")
+    st._known(*names)
+    if any(not getattr(st.nodes[w], "rim", (0, 0))[1] for w in names):
+        raise ValueError(f"P.gears: every name must be a wheel from P.gear: {', '.join(names)}")
+    if turns is None:
+        axle = _bearer(st, names[0], names[1:])
+        if axle not in st.turned:
+            raise ValueError(f"P.gears: nothing turns {names[0]!r} yet: give turns, such as P.gears(st, {list(names)}, 2 * st.during(3))")
+        turns = (st.channels[axle, "ry"] - st.nodes[axle].rest["ry"]) / math.tau
+    else:
+        _drive(st, "P.gears", names[0], names[1:], turns)
+    for one, two in zip(names, names[1:]):
+        (r1, n1), (r2, n2) = st.nodes[one].rim, st.nodes[two].rim
+        pitch = math.tau * r1 / n1
+        if abs(math.tau * r2 / n2 / pitch - 1) > 1e-6:
+            raise ValueError(f"P.gears: the teeth of {one!r} and {two!r} are not the same distance apart: give both the same pitch")
+        a, b = (st.world(w, 0)[:3, 3] for w in (one, two))
+        way, want = (b - a) * (1, 0, 1), r1 + r2 + 0.55 * pitch  # so far apart, the teeth of one stand in the gaps of the other
+        far = float(np.linalg.norm(way))
+        if abs(a[1] - b[1]) > 0.1 * pitch or abs(far - want) > 0.06 * pitch:
+            axle = _bearer(st, two, [w for w in names if w != two])
+            to = [round(float(st.nodes[axle].rest[c] + v), 3) for c, v in zip("xyz", (way / far if far else np.array([1.0, 0, 0])) * want + a - b)]
+            raise ValueError(f"P.gears: the teeth of {one!r} and {two!r} do not meet: their axles must be {want:.3f} apart, with the same y. Put {axle!r} at ({to[0]}, {to[1]}, {to[2]})")
+        d = math.atan2(way[2], way[0])
+        st.nodes[two].rest["ry"] = (0.5 - (d + st.nodes[one].rest["ry"]) * n1 / math.tau) * math.tau / n2 - d - math.tau / 2
+        turns = -np.asarray(turns, float) * n1 / n2
+        _drive(st, "P.gears", two, [w for w in names if w != two], turns)
+        st.meshed.add(frozenset((one, two)))
+    st.driven |= set(names)
 
 
 def chain(st, name, parent, first, second, turns, light="#E4E9F2", dark="#2B2B33"):
@@ -397,10 +443,7 @@ def chain(st, name, parent, first, second, turns, light="#E4E9F2", dark="#2B2B33
         if n1:  # a tooth stands between two links in the middle of the arc
             q -= ((round(mid / gap - 0.5) + 0.5) * gap - mid) / r
             st.nodes[w].rest["ry"] = -q
-        bearer = _bearer(st, w, second if w == first else first)
-        if (bearer, "ry") in st.channels:
-            raise ValueError(f"P.chain turns {bearer!r} by itself: take out your st.spin(\"{bearer}\", ...)")
-        st.spin(bearer, turns * (r1 / r if not n1 else n1 / (n1 if w == first else n2)))
+        _drive(st, "P.chain", w, [second if w == first else first], turns * (r1 / r if not n1 else n1 / (n1 if w == first else n2)))
     s = np.linspace(0, ends[-1], 161)
     x, z, _ = at(s)
     thick = (0.13 if n1 else 0.12) * pitch
@@ -412,4 +455,5 @@ def chain(st, name, parent, first, second, turns, light="#E4E9F2", dark="#2B2B33
         st.part(f"{name}.{k + 1}", mesh, dark if k % 2 else light, name, (0, y, 0))
         st.move(f"{name}.{k + 1}", x=x, z=z, ry=-np.unwrap(way))
     st.driven |= {name, first, second}
+    st.meshed.add(frozenset((first, second)))
     return name

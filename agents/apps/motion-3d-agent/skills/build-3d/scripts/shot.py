@@ -92,7 +92,7 @@ class Shot(Stage):
         self.quiet = mute or self.voice is None
         self.place_name, self.done = place, False
         self.plan = {k: [] for k in ("support", "wheels", "vehicles", "talking", "attached", "solids", "may_touch", "feet", "joints", "whole", "in_frame")}
-        self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd, self.loose, self.dots, self.outer, self.driven = {}, {}, [], [], [], {}, [], False, [], [], [], [], {}, {}, set()
+        self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd, self.loose, self.dots, self.outer, self.driven, self.turned, self.meshed = {}, {}, [], [], [], {}, [], False, [], [], [], [], {}, {}, set(), {}, set()
         if place == "studio":
             self.paint("Studio", colours.get("floor", "#F2D9A6"), rough=0.95)
             self.paint("StudioWall", colours.get("wall", "#8CCDEA"))
@@ -421,6 +421,7 @@ class Shot(Stage):
             raise ValueError("finish() was called twice")
         if not self.subjects:
             raise ValueError("nothing to film: call subject(\"Name\") first")
+        self._wheels()
         fit = int((0.9 * self.size[0] / self.size[1] / self.words - 2.6) / 0.53)  # letters in one line of a caption
         captions = [textwrap.wrap(c, fit) for c, *_ in self.steps]
         for n, c in enumerate(captions, 1):
@@ -570,6 +571,20 @@ class Shot(Stage):
             X.label(self, "Note", self._note(scale), (0.94, 0.06), height=self.note)
         self.done = True
         return self
+
+    def _wheels(self):
+        """Wheels that P.chain or P.gears turns are left to it, and gears whose teeth meet turn each other."""
+        for k, (call, was) in self.turned.items():
+            for c, v in was.items():
+                if not np.array_equal(self.channels.get((k, c)), v):
+                    raise ValueError(f"{call} moves {k!r} by itself: take out your st.spin or st.move of its {c}")
+        toothed = [(n, *p.rim) for n, p in self.nodes.items() if getattr(p, "rim", (0, 0))[1]]
+        for j, (a, r1, n1) in enumerate(toothed):
+            for b, r2, _ in toothed[j + 1:]:
+                x, y, z = (np.linalg.inv(self.world(a, 0)) @ self.world(b, 0))[:3, 3]
+                pitch = math.tau * r1 / n1
+                if frozenset((a, b)) not in self.meshed and abs(y) < 0.36 * pitch and math.hypot(x, z) < r1 + r2 + 1.1 * pitch:
+                    raise ValueError(f"P.gear: the teeth of {a!r} and {b!r} meet, so one turns the other: use P.gears(st, [\"{a}\", \"{b}\"], turns) and no st.spin")
 
     def _context(self, label, frame):
         """In a view of a few parts, words may lie over the rest of the subject."""

@@ -220,6 +220,70 @@ def build_thing(st, name):
 '''
 
 
+GEARS = '''NAME, FRONT = "Train", []
+JOINTS = []
+
+
+def build_thing(st, name):
+    st.part("Foot", S.block((2.6, 0.7, 0.08), 0.03), "#7A5C46", name, (0.2, 0.2, 0.04))
+    st.part("Post", S.block((2.4, 0.08, 1.3), 0.03), "#8E9BB3", name, (0.2, 0.2, 0.7))
+    P.gear(st, "Big", name, (-0.4, 0, 0.75), teeth=32, pitch=0.08)
+    P.gear(st, "Small", name, (0.255, 0, 0.75), teeth=16, pitch=0.08, colour="#E8483F")
+    P.gear(st, "Last", name, (0.86, 0, 0.92), teeth=24, pitch=0.08, colour="#2FB7A8")
+    P.gears(st, ["Big", "Small", "Last"], st.during(2, 0.1, 1) + st.during(3, 0, 0.9))
+'''
+
+
+def gear_train(folder, source):
+    """Three gears in a row: opposite ways, speeds by their teeth, and never a tooth inside a tooth."""
+    source = re.sub(r"(?ms)^STEPS = .*?(?=^# END)", lambda _: 'STEPS = [("Line a", None), ("Line b", ["Big", "Small"]), ("Line c", "Last")]\n', source)
+    source = re.sub(r"(?ms)^NAME, FRONT = .*?(?=^# END)", lambda _: GEARS, source)
+    source = re.sub(r"(?m)^PLACE, TURN, CLOSE = .*$", 'PLACE, TURN, CLOSE = "indoors", 20, None', source)
+    proof = {"claim": "a test", "source": "https://example.org", "title": "Test", "quote": "a test, not a source", "shown": "true"}
+    rows = [{**proof, "words": w} for w in ("Line a", "Line b", "Line c")] + [{"words": p, "check": "plain", "part": p} for p in ("Big", "Small", "Last")]
+    try:  # the message says where the last one belongs: do what it says
+        load(shot(folder, source, rows, 4))
+        raise AssertionError("gears that do not meet were taken")
+    except ValueError as e:
+        assert "do not meet" in str(e) and "'Last'" in str(e), e
+        source = source.replace("(0.86, 0, 0.92)", re.search(r"Put 'Last' at (\(.*?\))", str(e))[1])
+    print("ok  refused: mechanism: gears that do not meet; the message says where to put them")
+    path = shot(folder, source, rows, 4)
+    found, _, st = run(path, make_checks.make(load(path)))
+    assert not [x for x in found if "no exact check" not in str(x)], found
+    big, small, last = (np.ptp(st.channels[w, "ry"]) * np.sign(st.channels[w, "ry"][-1] - st.channels[w, "ry"][0]) for w in ("Big", "Small", "Last"))
+    assert abs(small / big + 2) < 1e-9 and abs(last / big - 32 / 24) < 1e-9, (big, small, last)
+    cells = np.stack(np.meshgrid(np.linspace(-1, 1, 160), np.linspace(-1, 1, 160)), axis=-1).reshape(-1, 2) * 0.12
+
+    def flat(w, i):
+        """The outline of a wheel as the camera would see it from the front, in the units of the scene."""
+        m = np.linalg.inv(st.world("Train", i)) @ st.world(w, i)
+        v = st.nodes[w].mesh.v
+        v = v[v[:, 1] < 0]
+        v = v[np.hypot(v[:, 0], v[:, 2]) > 0.5 * st.nodes[w].rim[0]]
+        v = v[np.argsort(np.arctan2(v[:, 2], v[:, 0]))]
+        return (v @ m[:3, :3].T + m[:3, 3])[:, [0, 2]]
+
+    def inside(q, poly):
+        a, b = poly, np.roll(poly, -1, axis=0)
+        x, y = q[:, :1], q[:, 1:]
+        return (((a[:, 1] > y) != (b[:, 1] > y)) & (x < (b[:, 0] - a[:, 0]) * (y - a[:, 1]) / (b[:, 1] - a[:, 1] + 1e-30) + a[:, 0])).sum(axis=1) % 2 == 1
+    worst = 0.0
+    for i in range(st.step(2)[0] + 40, st.step(2)[0] + 52):
+        for one, two in (("Big", "Small"), ("Small", "Last")):
+            p, q = flat(one, i), flat(two, i)
+            (a, b), (r1, n1), (r2, _) = (x.mean(axis=0) for x in (p, q)), st.nodes[one].rim, st.nodes[two].rim
+            spot = a + (b - a) * (r1 + 0.27 * 0.08) / np.linalg.norm(b - a)
+            worst = max(worst, (inside(spot + cells, p) & inside(spot + cells, q)).mean() * 0.24 ** 2 / 0.08 ** 2)
+    assert worst < 0.02, f"teeth run into each other: {worst:.3f} of a squared pitch"
+    print("ok  passes: mechanism: three gears; opposite ways, 32:16:24, no tooth inside a tooth")
+    swap = lambda a, b: source.replace(a, b) if a in source else 1 / 0  # noqa: E731
+    line = re.search(r"    P\.gears\(.*\n", source)[0]
+    refused("mechanism: gears that meet, each with its own st.spin", folder, swap(line, '    st.spin("Big", st.during(2))\n    st.spin("Small", -2 * st.during(2))\n'), rows, "P.gears(st")
+    refused("mechanism: st.spin after P.gears", folder, swap(line, line + '    st.spin("Small", st.during(2))\n'), rows, "by itself", "'Small'")
+    refused("mechanism: P.gears without turns", folder, swap(line, '    P.gears(st, ["Big", "Small", "Last"])\n'), rows, "give turns")
+
+
 def pedals_and_chain(folder, source):
     """A drive made of ready parts: a close-up that leaves most of it out, labels that find their own place, and a chain that keeps pace."""
     said = ["Line a", "Line b", "Line c", "Line d", "Line e"]
@@ -255,6 +319,9 @@ def pedals_and_chain(folder, source):
     refused("mechanism: steps of CLOSE that go back", folder, swap('(5, ["Drive"])', '(2, ["Drive"])'), rows, "CLOSE", "must go up")
     refused("mechanism: CLOSE without a list", folder, swap('(5, ["Drive"])', '(5, "Drive")'), rows, "CLOSE", "write")
     refused("mechanism: a chain on two sizes of teeth", folder, swap("teeth=16, pitch=0.063", "teeth=16, pitch=0.05"), rows, "same pitch")
+    after = lambda line: swap("    st.move(\"Pedal\", ry", f"    {line}\n    st.move(\"Pedal\", ry")  # noqa: E731
+    for line, word in (('st.spin("Crank", 3 * turns)', "'Crank'"), ('st.spin("Wheel", turns)', "'Wheel'"), ('st.move("Ring", ry=turns)', "'Ring'"), ('st.move("Ring", x=0.3)', "'Ring'")):
+        refused(f"mechanism: {line} after the chain", folder, after(line), rows, "by itself", word)
     refused("mechanism: a chain and st.spin on one crank", folder, swap('    P.chain(', '    st.spin("Crank", turns)\n    P.chain('), rows, "take out your st.spin")
     belt = swap("P.gear(st, \"Ring\", \"Crank\", (0, -0.06, 0), teeth=32, pitch=0.063)", "P.pulley(st, \"Ring\", \"Crank\", (0, -0.12, 0), radius=0.32)")
     belt = belt.replace("P.gear(st, \"Sprocket\", \"Wheel\", (0, -0.06, 0), teeth=16, pitch=0.063)", "P.pulley(st, \"Sprocket\", \"Wheel\", (0, -0.12, 0), radius=0.16)")
@@ -307,6 +374,7 @@ def main():
             if name == "mechanism":
                 crank_and_piston(d, source)
                 pedals_and_chain(d, source)
+                gear_train(d, source)
             if name == "process":  # a part that is not named in FREE may not hang loose
                 path = shot(d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Sun"]'), rows, 4)
                 found = run(path, make_checks.make(load(path)))[0]

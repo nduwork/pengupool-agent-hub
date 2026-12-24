@@ -219,8 +219,8 @@ IN_TEMPLATE = [
     (15, r"squashed", 'facts.json: write "size": "X", "Y" or "Z" for the side that counts into the "check" of that row, or "all" if both have the same shape. {stop}'),
     (15, r"belongs to no fact", 'facts.json: add its words to "words" of the row that proves them. A title that claims nothing gets its own row: {{"words": "<the title>", "check": "plain"}}.'),
     (17, r"", 'scene.py: move {a} towards the part beside it until they overlap. If it hangs in the air, flies or falls in life, add "{a}" to FREE, if the template has it. {stop}'),
-    (20, r"^spans", "scene.py: if CLOSE = (step, parts) moves the camera in, the rest of the thing leaves the picture: name more parts there, up to all of them, or write CLOSE = None. "
-     "If not, make the parts that reach out farthest smaller, or move them less. {stop}"),
+    (20, r"^spans", "scene.py: a part named in CLOSE, or in STEPS while the camera is close, leaves the picture: move it less, or name fewer parts there. "
+     "Without CLOSE, make the parts that reach out farthest smaller. {stop}"),
     (20, r"m tall, planned", "none if it is meant to grow, such as a lift: accept the warning and say so. If a part flies away from the rest, move it less in scene.py."),
     (20, r"^only", "scene.py: if a part moves far away from the rest, move it less. {stop}"),
     (20, r"^its .+ m from|drawn across|no start and end|never shown", "scene.py: in ARROWS, name two other parts, or another step."),
@@ -267,7 +267,7 @@ ERRORS = [
     (r"views: give one front", "The fronts do not match the subjects.", "Give one of -Y, +X, +Y, -X for all, or one for each."),
     (r"views: .*no object|read_scene: no object", "Blender has no object with that name.", "Write the name exactly as in st.add."),
     (r"has nothing to render|no renderable surface", "The named thing is an empty pivot without parts.", "Name a part that has a shape, or put parts under it with parent=."),
-    (r"^P\.(gear|pulley|chain)", "A ready wheel or chain got a value it cannot use.", "scene.py: correct the number or the name that the message gives."),
+    (r"^P\.(gears?|pulley|chain)|by itself: take out your", "A ready wheel or chain got a value it cannot use.", "scene.py: make the one change that the message gives."),
     (r"^CLOSE: ", "The marked line CLOSE is not written as the template expects.", "scene.py: correct CLOSE as the message shows, or write CLOSE = None."),
     (r"marked outline", "A hand-made outline is not a copy of its part.", "Make the outline a child that shares the mesh of its parent."),
     (r"FREE names", "FREE still names parts of the example.", "FREE: name your own parts that hang in the air, fly or fall, or write FREE = []."),

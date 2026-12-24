@@ -74,6 +74,7 @@ In `BUILD` and `SCENERY`: `P.house(st, "House", name, (1, 0, 0))`.
 | `P.gear(st, "Ring", "Crank", (0, -0.1, 0), teeth=32, pitch=0.06)` | A toothed wheel that faces us. `pitch` is from tooth to tooth: the same for all wheels on one chain. Its radius is `teeth * pitch / 6.283` |
 | `P.pulley(st, "Pulley", name, (0, 0, 1), radius=0.3)` | A smooth wheel for a belt |
 | `P.chain(st, "Chain", name, "Ring", "Sprocket", turns)` | A chain round two gears, or a belt round two pulleys, with the same y. `turns` of the first one, such as `2 * st.during(3)`. It turns both wheels and what carries them on the same axle, such as a crank, at the right speeds: no `st.spin` for those |
+| `P.gears(st, ["Big", "Small"], turns)` | Two or more `P.gear` whose teeth meet: each turns the next one the other way, at the right speed. Same pitch and y. Their axles are the two radii and half a tooth apart; if not, the message says where to put them. No `turns` when a chain or other gears turn the first one already |
 | `st.sunlight("Sun", "Earth")` | Lights everything under `Earth` from where `Sun` is, wherever that moves. Call it last |
 | `X.rays(st, "Light", (2, 0, 0), (0, 0, 0), 0.4, 0.6, parent=NAME)` | Light or heat: a soft beam with arrows, from one place to another, with its width at both ends. Beads (`X.flow`) are for things that flow |
 
