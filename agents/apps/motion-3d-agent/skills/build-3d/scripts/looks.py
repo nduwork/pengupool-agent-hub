@@ -1,0 +1,268 @@
+"""Two looks for any cartoon scene: "round" (the default) and "ink".
+
+    look = Look("round", floor=0.0)       # once, before any material; sets the renderer and the world
+    red = look.material("Red", "#E8483F")
+    look.finish(obj, red, bevel=0.03)     # material, soft edges, and the ink line in the ink look
+    look.lights()
+    look.backdrop("#CFE9F5")
+    cam = look.camera((0, -7, 1.5), (0, 0, 0.8), focus=hero)
+    glide(cam, (0.4, -6.4, 1.5), (0, 0, 0.8), 1, 192)
+
+Metres, Z up, camera looking roughly along +Y. "round": soft light, rounded edges, contact shadows,
+a blurred distance. "ink": stepped colour and drawn outlines.
+"""
+import math
+
+import bpy
+from mathutils import Vector
+
+
+def rgb(colour, scale=1.0):
+    """'#RRGGBB' as the linear RGBA that shader inputs take."""
+    c = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return [(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4) * scale for x in c] + [1.0]
+
+
+def mix(a, b, t):
+    """'#RRGGBB' part of the way from a to b."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * (1 - t) + int(b[i:i + 2], 16) * t):02X}" for i in (1, 3, 5))
+
+
+def _shade(colour):
+    """The same hue, darker and a little cooler; mixing with grey or blue turns yellow to mud."""
+    return "#" + "".join(f"{round(int(colour[i:i + 2], 16) * k):02X}" for i, k in ((1, 0.78), (3, 0.70), (5, 0.80)))
+
+
+def ease(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * x * (x * (6 * x - 15) + 10)
+
+
+def aim(obj, target):
+    obj.rotation_euler = (Vector(target) - obj.location).to_track_quat("-Z", "Y").to_euler()
+
+
+def _nodes(block):
+    if not block.node_tree:
+        block.use_nodes = True
+    block.node_tree.nodes.clear()
+    return block.node_tree
+
+
+def _link(tree, *pairs):
+    for a, b in pairs:
+        tree.links.new(a, b)
+
+
+class Look:
+    def __init__(self, name="round", floor=0.0, scene=None):
+        if name not in ("round", "ink"):
+            raise ValueError(f"no look named {name!r}: use 'round' or 'ink'")
+        self.name, self.floor, self.scene, self._ink = name, floor, scene or bpy.context.scene, None
+        self._grow = {}  # outline width -> node group
+        s, e = self.scene, self.scene.eevee
+        s.render.engine = "BLENDER_EEVEE"
+        s.render.image_settings.file_format = "PNG"
+        s.render.film_transparent = False
+        # Both keep the palette's colours; the first rolls bright areas off instead of clipping them.
+        s.view_settings.view_transform = "Khronos PBR Neutral" if self.round else "Standard"
+        e.taa_render_samples = 64 if self.round else 32
+        if self.round:
+            e.use_raytracing = True  # brings ambient occlusion and bounced light
+            e.use_fast_gi = True
+            e.fast_gi_method = "GLOBAL_ILLUMINATION"
+            e.fast_gi_distance = 0
+            e.shadow_ray_count, e.shadow_step_count = 3, 8
+
+    @property
+    def round(self):
+        return self.name == "round"
+
+    def material(self, name, colour, rough=0.45, glow=0.0, shade=None, light=None):
+        """A surface in this look. glow adds its own light; shade and light override the ink steps."""
+        m = bpy.data.materials.new(name)
+        t = _nodes(m)
+        out = t.nodes.new("ShaderNodeOutputMaterial")
+        if self.round:
+            p = t.nodes.new("ShaderNodeBsdfPrincipled")
+            for key, value in (("Base Color", rgb(colour)), ("Roughness", rough), ("Specular IOR Level", 0.35),
+                               ("Sheen Weight", 0.12), ("Emission Color", rgb(colour)), ("Emission Strength", glow)):
+                p.inputs[key].default_value = value
+            _link(t, (p.outputs[0], out.inputs[0]))
+            return m
+        d, s, r, e = (t.nodes.new(n) for n in ("ShaderNodeBsdfDiffuse", "ShaderNodeShaderToRGB",
+                                              "ShaderNodeValToRGB", "ShaderNodeEmission"))
+        d.inputs[0].default_value = (1, 1, 1, 1)
+        base = rgb(colour)
+        dark, bright = rgb(shade or _shade(colour)), rgb(light or mix(colour, "#FFFFFF", 0.22))
+        # Short ramps between flat steps: a hard step turns shadow noise into ragged edges.
+        ramp = r.color_ramp
+        ramp.elements[0].position, ramp.elements[0].color = 0.33, dark
+        ramp.elements[1].position, ramp.elements[1].color = 0.39, base
+        for where, c in ((0.82, base), (0.86, bright)):
+            ramp.elements.new(where).color = c
+        _link(t, (d.outputs[0], s.inputs[0]), (s.outputs[0], r.inputs[0]), (r.outputs[0], e.inputs[0]),
+              (e.outputs[0], out.inputs[0]))
+        return m
+
+    def flat(self, name, colour, strength=1.0):
+        """One even colour that ignores the light: glints, a mouth's inside, a sky."""
+        m = bpy.data.materials.new(name)
+        t = _nodes(m)
+        e, out = t.nodes.new("ShaderNodeEmission"), t.nodes.new("ShaderNodeOutputMaterial")
+        e.inputs[0].default_value, e.inputs[1].default_value = rgb(colour), strength
+        _link(t, (e.outputs[0], out.inputs[0]))
+        return m
+
+    def finish(self, obj, material=None, bevel=0.0, line=0.012):
+        """Material, smooth shading, rounded edges, and in the ink look the outline (line=0: none)."""
+        if material:
+            obj.data.materials.clear()
+            obj.data.materials.append(material)
+        for p in obj.data.polygons:
+            p.use_smooth = True
+        if bevel:
+            b = obj.modifiers.new("round", "BEVEL")
+            b.width, b.segments, b.limit_method, b.harden_normals = bevel, 5, "ANGLE", True
+        if line and not self.round:
+            self._outline(obj, line)
+        return obj
+
+    def _outline(self, obj, width):
+        """A grown copy that shows only its back faces. It shares the mesh and carries 'outline', so
+        the motion check skips it. It stops at the floor, or the line vanishes where things stand."""
+        if self._ink is None:
+            m = self.flat("Ink", "#2B2440")
+            t = m.node_tree
+            e = next(n for n in t.nodes if n.type == "EMISSION")
+            out = next(n for n in t.nodes if n.type == "OUTPUT_MATERIAL")
+            g, x, clear = (t.nodes.new(n) for n in ("ShaderNodeNewGeometry", "ShaderNodeMixShader",
+                                                   "ShaderNodeBsdfTransparent"))
+            _link(t, (g.outputs["Backfacing"], x.inputs[0]), (clear.outputs[0], x.inputs[1]),
+                  (e.outputs[0], x.inputs[2]), (x.outputs[0], out.inputs[0]))
+            self._ink = m
+        shell = bpy.data.objects.new(obj.name + ".ink", obj.data)
+        obj.users_collection[0].objects.link(shell)
+        shell.parent, shell["outline"], shell.visible_shadow = obj, True, False
+        for b in obj.modifiers:
+            c = shell.modifiers.new(b.name, b.type)
+            if b.type == "BEVEL":
+                c.width, c.segments, c.limit_method, c.harden_normals = b.width, b.segments, b.limit_method, True
+        grow = shell.modifiers.new("grow", "NODES")
+        if width not in self._grow:
+            self._grow[width] = self._grow_group(width)
+        grow.node_group = self._grow[width]
+        for slot in shell.material_slots:
+            slot.link, slot.material = "OBJECT", self._ink
+
+    def _grow_group(self, width):
+        """Move each point out along its normal, then lift it to the floor if it went below."""
+        g = bpy.data.node_groups.new("InkGrow", "GeometryNodeTree")
+        g.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+        g.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+        n = g.nodes.new
+        gin, out, put = n("NodeGroupInput"), n("NodeGroupOutput"), n("GeometryNodeSetPosition")
+        pos, normal, me, info = (n("GeometryNodeInputPosition"), n("GeometryNodeInputNormal"),
+                                 n("GeometryNodeSelfObject"), n("GeometryNodeObjectInfo"))
+        info.transform_space = "ORIGINAL"
+        scale, add, up, down, back = (n("ShaderNodeVectorMath"), n("ShaderNodeVectorMath"),
+                                      n("FunctionNodeTransformPoint"), n("FunctionNodeTransformPoint"),
+                                      n("FunctionNodeInvertMatrix"))
+        scale.operation, scale.inputs["Scale"].default_value = "SCALE", width
+        split, high, join = n("ShaderNodeSeparateXYZ"), n("ShaderNodeMath"), n("ShaderNodeCombineXYZ")
+        high.operation, high.inputs[1].default_value = "MAXIMUM", self.floor + 0.0015
+        _link(g, (normal.outputs[0], scale.inputs[0]), (pos.outputs[0], add.inputs[0]), (scale.outputs[0], add.inputs[1]), (me.outputs[0], info.inputs[0]),
+              (add.outputs[0], up.inputs[0]), (info.outputs["Transform"], up.inputs[1]),
+              (up.outputs[0], split.inputs[0]), (split.outputs[0], join.inputs[0]), (split.outputs[1], join.inputs[1]),
+              (split.outputs[2], high.inputs[0]), (high.outputs[0], join.inputs[2]),
+              (info.outputs["Transform"], back.inputs[0]), (join.outputs[0], down.inputs[0]),
+              (back.outputs[0], down.inputs[1]), (gin.outputs["Geometry"], put.inputs["Geometry"]),
+              (down.outputs[0], put.inputs["Position"]), (put.outputs[0], out.inputs[0]))
+        return g
+
+    def lights(self, key_from=(-4, -5, 6), sky="#DCEBFF"):
+        """Warm key from the front, cool fill, rim from behind. Suns, so the size of the set is free."""
+        x, y, z = key_from
+        if self.round:
+            rig = (("Key", key_from, 3.8, "#FFE6C4", 11, True), ("Fill", (-x, y, z * 0.5), 0.75, "#CFE0FF", 60, False),
+                   ("Rim", (-x * 0.8, -y, z * 0.8), 1.9, "#FFF3E0", 10, True))
+            ambient = 0.42
+        else:
+            rig, ambient, sky = (("Key", key_from, 2.4, "#FFFFFF", 2.5, True),), 0.2, "#FFFFFF"
+        for name, where, power, colour, soft, shadow in rig:
+            data = bpy.data.lights.new(name, "SUN")
+            data.energy, data.color, data.angle = power, rgb(colour)[:3], math.radians(soft)
+            data.use_shadow = shadow
+            data.shadow_maximum_resolution = 0.002
+            data.shadow_filter_radius = 1.5
+            obj = bpy.data.objects.new(name, data)
+            self.scene.collection.objects.link(obj)
+            obj.location = where
+            aim(obj, (0, 0, 0))
+        world = bpy.data.worlds.new("Sky")
+        self.scene.world = world
+        t = _nodes(world)
+        b, out = t.nodes.new("ShaderNodeBackground"), t.nodes.new("ShaderNodeOutputWorld")
+        b.inputs[0].default_value, b.inputs[1].default_value = rgb(sky), ambient
+        _link(t, (b.outputs[0], out.inputs[0]))
+
+    def backdrop(self, colour, wall=None, front=-14.0, back=9.0, half=26.0, height=14.0, bend=5.0):
+        """Floor that curves up into a wall, so there is no hard horizon line. wall: a second colour that
+        the floor blends into on the curve."""
+        row = [(front, self.floor), (back - bend, self.floor)]
+        row += [(back - bend + bend * math.sin(a), self.floor + bend * (1 - math.cos(a)))
+                for a in (math.pi / 2 * k / 24 for k in range(1, 25))] + [(back, self.floor + height)]
+        verts = [(x, y, z) for y, z in row for x in (-half, half)]
+        me = bpy.data.meshes.new("Backdrop")
+        me.from_pydata(verts, [], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(row) - 1)])
+        obj = bpy.data.objects.new("Backdrop", me)
+        self.scene.collection.objects.link(obj)
+        obj = self.finish(obj, self.material("Backdrop", colour, rough=0.9), line=0)
+        if wall:
+            obj.data.materials.append(self.material("BackdropWall", wall, rough=0.9))
+            self._blend(obj, colour, wall, bend)
+        return obj
+
+    def _blend(self, obj, colour, wall, bend):
+        """Paint floor to wall by height: a colour ramp in the round look, one step in the ink look."""
+        if not self.round:
+            for p in obj.data.polygons:
+                p.material_index = int(p.center.z > self.floor + bend * 0.03)
+            return
+        t = obj.data.materials[0].node_tree
+        g, xyz, ramp = (t.nodes.new(n) for n in ("ShaderNodeNewGeometry", "ShaderNodeSeparateXYZ",
+                                                 "ShaderNodeMapRange"))
+        ramp.interpolation_type = "SMOOTHSTEP"
+        for key, value in ((1, self.floor + bend * 0.004), (2, self.floor + bend * 0.12)):
+            ramp.inputs[key].default_value = value
+        blend = t.nodes.new("ShaderNodeValToRGB")
+        blend.color_ramp.elements[0].color, blend.color_ramp.elements[1].color = rgb(colour), rgb(wall)
+        p = next(n for n in t.nodes if n.type == "BSDF_PRINCIPLED")
+        _link(t, (g.outputs["Position"], xyz.inputs[0]), (xyz.outputs[2], ramp.inputs[0]),
+              (ramp.outputs[0], blend.inputs[0]), (blend.outputs[0], p.inputs["Base Color"]))
+
+    def camera(self, where, target, lens=50, focus=None, blur=1.0, name="Camera"):
+        """The scene camera. In the round look, focus (an object) stays sharp and the distance softens;
+        blur 0 turns that off. Focus on the subject: a blurred subject is a defect."""
+        cam = bpy.data.objects.new(name, bpy.data.cameras.new(name))
+        self.scene.collection.objects.link(cam)
+        cam.location, cam.data.lens = where, lens
+        aim(cam, target)
+        if self.round and focus and blur > 0:
+            cam.data.dof.use_dof, cam.data.dof.focus_object = True, focus
+            cam.data.dof.aperture_fstop = 0.45 / blur
+        self.scene.camera = cam
+        return cam
+
+
+def glide(cam, to, target, first, last, start_target=None):
+    """One slow, eased camera move from where the camera is; keys every frame."""
+    start = Vector(cam.location)
+    a, b = Vector(start_target or target), Vector(target)
+    cam.rotation_mode = "QUATERNION"
+    for f in range(first, last + 1):
+        k = ease((f - first) / max(1, last - first))
+        cam.location = start.lerp(Vector(to), k)
+        cam.rotation_quaternion = (a.lerp(b, k) - cam.location).to_track_quat("-Z", "Y")
+        cam.keyframe_insert("location", frame=f)
+        cam.keyframe_insert("rotation_quaternion", frame=f)
