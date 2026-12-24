@@ -320,18 +320,21 @@ def judge(st, checks):
                 if max(covered) > 0.5 and min(covered) < 0.3 and len(max(parts, key=len)) < 500:  # a hill seen at large elsewhere is no riddle
                     who = next(q for q in sides[covered.index(max(covered))] if q)
                     bad("20 framing", names[j], i, f"a small piece of it shows beside {who} and looks like a stray part: move it", "WARN")
-    # what hangs on a thing (arrows, beads, eyes) is not in the picture before the first frame on which any solid part of that thing starts to show
+    # what hangs on a thing (arrows, beads, eyes) shows before any solid part of that thing does. For beads that can be right: vapour comes before its cloud
+    told = set()
     for p in st.nodes.values():
         up, body = p.parent if p.role in ("sign", "eye") and p.mesh is not None else None, []
         while up and not body:  # the nearest thing it hangs on that has a solid part
             body, on = [k for k in st.family(up) if st.nodes[k].mesh is not None and st.nodes[k].role == "" and not st.nodes[k].patch], up
             up = st.nodes[up].parent
         there = [i for i in range(n) if any(st.value(k, "fade", i) < 0.995 for k in body)]
-        for i in range(there[0]) if there else ():
+        group = p.name.rsplit(".", 1)[0] if p.role == "sign" else p.name  # one word for all beads of one flow
+        for i in range(there[0]) if there and group not in told else ():
             if seen(p.name, i):
                 uv, far = project(st, st.verts(p.name, i), i)
                 if ((far > 0) & (uv > 0).all(axis=1) & (uv < 1).all(axis=1)).any():
-                    bad("20 framing", p.name, i, f"shows before {on} does, which it hangs on")
+                    bad("20 framing", p.name, i, f"shows before {on} does, which it hangs on", "WARN" if p.role == "sign" else "FAIL")
+                    told.add(group)
                     break
     for name, ends in st.arrows.items():
         on = [i for i in range(n) if seen(name, i)]

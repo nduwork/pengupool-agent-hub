@@ -169,8 +169,9 @@ def arrivals(folder, source, rows):
     assert not early(), early()
     for n in hung:
         st.move(n, fade=0)
-    assert early() == {("FAIL", k) for k in signs}, early()
-    print("ok  caught: sizes: each of the four when it shows before its thing")
+    assert early() == {("WARN", k) for k in signs}, early()
+    assert sum("shows before" in x[4] for x in audit.judge(st, checks)) == len(signs), "one word for each flow is enough"
+    print("ok  warned: sizes: each of the four when it shows before its thing")
     refused("sizes: a small thing that comes last is a dot", folder, *two('[("", "Tower"), ("", "House")]', 7), "pixels", "before the larger things")
     refused("sizes: under 3% of the largest", folder, *two('[("", "House"), ("", "Tower")]', 4), "a second shot")
 

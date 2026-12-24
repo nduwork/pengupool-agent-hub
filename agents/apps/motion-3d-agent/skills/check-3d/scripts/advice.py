@@ -151,7 +151,7 @@ FAULTS = [
     (20, r"horizon slants", "The camera looks at the back wall from an angle.",
      'scene.py: use side=-90 in st.fit, and turn the subject instead: st.move("<subject>", rz=...).'),
     (20, r"^shows before (?P<o>.+?) does", "An arrow, a bead or an eye is in the picture before the thing it hangs on.",
-     'scene.py: hide it until then: give X.wind, X.flow or X.wire f0=<the frame on which {o} comes>, or call X.appear(st, "{what}", <that frame>) as the last line about it.'),
+     'scene.py: hide it until then: give X.wind, X.flow or X.wire f0=<the frame on which {o} comes>, or call X.appear(st, "{what}", <that frame>) as the last line about it. If it must come first, such as vapour before its cloud, say so when you answer this warning.'),
     (20, r"never shown", "The arrow is hidden during the whole shot.", 'scene.py: correct f0 and f1 in X.arrow(st, "{what}", ...).'),
     (20, r"no start and end", "Nothing says what the arrow leaves and reaches.",
      'scene.py: add ends=("<from>", "<to>") to X.arrow(st, "{what}", ...).'),
