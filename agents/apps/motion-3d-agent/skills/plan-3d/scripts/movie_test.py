@@ -1,0 +1,359 @@
+"""Try to get past every gate of movie.py, and join two shots with a voice. No Blender: the scene work is stood in for."""
+import contextlib
+import io
+import json
+import os
+import re
+import subprocess
+import tempfile
+import wave
+
+import movie
+from frames import png
+
+TEMPLATE = '''"""A template."""
+# CHANGE STEPS: one step for each spoken line
+STEPS = [("FILL IN", "Ball")]
+# END
+def build(mute=False):
+    # CHANGE MARK: a hat, or only: hat = None
+    hat = 1
+    # END
+    return STEPS
+'''
+PLAN = "Goal: See both\nStills approved by: Alex\nScene code may run on this machine, says: Kim\n"
+SAY = [{"shot": "01", "say": "The *sun* is hot.", "after": 0.5}, {"shot": "02", "say": "The *moon* is cold.", "after": 0.5}]
+RATE = 24000
+WARNING = "20 framing: Ball size: frame 1 (1 frame(s)): 2.00 m tall, planned 1"
+
+
+def selftest():
+    asked = []
+    assert movie.loose_parts([]) == [] and "Rod, Piston" in movie.loose_parts(["Rod", "Piston"])[0]["ask"]
+    near = [{"object": "Mill", "frames": [1, 50]}, {"object": "Gear", "frames": [80, 120]}, {"object": "Axle", "frames": [80, 120]}]  # CLOSE from frame 50
+    assert [q["ask"][13:] for q in movie.cut_off(near, [1, 40, 60, 90, 120])] == ["Mill cut off by the edge of picture 1, 40?", "Gear or Axle cut off by the edge of picture 90, 120?"]
+    assert not movie.cut_off(near, [60, 70])
+    for rows in ([{"object": "Mill"}], [{"object": "Mill", "frames": [1, 9]}, {"object": "Mill", "frames": [60, 90]}]):  # one subject: always
+        assert [q["ask"] for q in movie.cut_off(rows, [1, 40])] == ["Is a part of Mill cut off by the edge of a picture?"]
+
+    def do(*argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                code = movie.main(list(argv))
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue()
+
+    def ok(*argv):
+        code, out = do(*argv)
+        assert code == 0, f"{argv}: {out}"
+        return out
+
+    def refused(name, *argv, why):
+        code, out = do(*argv)
+        assert code == 2 and "REFUSED" in out and why in out and "NEXT: " in out, f"{name}: exit {code}: {out}"
+        asked.append(name)
+        print(f"ok  refused: {name}")
+
+    fault = {"on": False, "warn": True}
+
+    def fake_check(m, s, h):
+        os.makedirs(m.work(s, h), exist_ok=True)
+        found = [movie.finding("FAIL", f"1 support: Ball: frame {len(asked)} (1 frame(s)): +0.1 m from 0", [])] * fault["on"]
+        found += [movie.finding("WARN", WARNING, [])] * fault["warn"]
+        return {"check": {"hash": h, "ok": not fault["on"], "found": found}}
+
+    def fake_sheet(kind):
+        return {"id": f"01-{kind}-1", "file": "x.png", "code": movie.sha("4821"), "answers": None, "about": "", "questions": [movie.ask("Is a part cut off?", "no", "move it"), movie.ask("Frame 3: can you read it?", "yes", "shorten it")]}
+
+    def fake_stills(m, s, h):
+        return {"stills": {"hash": h, "sheets": [{**fake_sheet("stills"), "id": f"{s}-stills-1"}]}}
+
+    def fake_render(m, s, h):
+        """Dark frames that turn bright on the frame of the starred word."""
+        folder, v = os.path.join(m.work(s, h), "frames"), m.voice()[s]
+        os.makedirs(folder, exist_ok=True)
+        cue = next(iter(v["cues"].values()))
+        for f in range(1, v["frames"] + 1):
+            png(os.path.join(folder, f"{f:05d}.png"), lambda x, y, f=f: (230,) * 3 if cue <= f < cue + 6 else (30, 40, (f * 3) % 60), 64, 36)
+        return {"render": {"hash": h, "ok": True, "found": [], "sheets": [{**fake_sheet("motion"), "id": f"{s}-motion-1"}]}}
+
+    kept = dict(movie.STAGES), movie.INLINE, movie.TEMPLATES
+    movie.INLINE = True
+    movie.STAGES.update(check=fake_check, stills=fake_stills, render=fake_render,
+                        sources=lambda m, s, h: {"sources": {"hash": movie.sha(movie.data(m.path("shots", s, "facts.json"))), "ok": True, "found": []}})
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            movie.TEMPLATES = os.path.join(d, "templates")
+            os.makedirs(movie.TEMPLATES)
+            write(os.path.join(movie.TEMPLATES, "ball.py"), TEMPLATE)
+            p = os.path.join(d, "film")
+            scene = os.path.join(p, "shots", "01", "scene.py")
+            refused("a template that does not exist", "new", p, "--shots", "cube", "--size", "64x36", "--fps", "24", why="no template")
+            refused("a picture of no size", "new", p, "--shots", "ball", "--size", "0x0", "--fps", "24", why="two even numbers")
+            refused("a picture taller than wide", "new", p, "--shots", "ball", "--size", "36x64", "--fps", "24", why="taller than wide")
+            ok("new", p, "--shots", "ball,ball", "--size", "64x36", "--fps", "24")
+            assert " done" not in ok("status", p)  # nothing has run yet
+            refused("blanks in the plan", "check", p, "01", why="FILL IN")
+            write(os.path.join(p, "plan.md"), PLAN)
+            write(os.path.join(p, "lines.json"), json.dumps(SAY))
+            for s in ("01", "02"):
+                write(os.path.join(p, "shots", s, "scene.py"), TEMPLATE.replace("FILL IN", s))
+                write(os.path.join(p, "shots", s, "facts.json"), "[]")
+            assert " done" not in ok("status", p)
+            refused("no voice yet", "check", p, "01", why="lines.json is new")
+            for text in ("", "Scene code may run on this machine, says:\n| 01 | Kim |\n", "Scene code may run on this machine, says: nobody, ask first\n", "Scene code may run on this machine, says: no\n"):
+                write(os.path.join(p, "plan.md"), PLAN[:PLAN.index("Scene")] + text)
+                refused(f"scene code that nobody allowed: {text.strip()!r}", "check", p, "01", why="does not name anybody")
+            nobody = ("pending", "TODO", "to do", "TBA", "NA", "n.a.", "N/A", '"nobody"', "(nobody)", "**nobody**", "`none`", "- none", "not-yet", "to be decided", "waiting for the owner", "later", "yes", "<name>", "?", "No Min-woo")
+            real = ("Min-woo No", "Nora", "Noah Kim", "Nathan", "Todd", "Tobias", "Askja", "Yesenia", "Okan", "the owner", "team", "Ana (owner)", "\u041d\u0438\u043d\u0430", "\u91ce\u53e3")
+            for text in nobody + real:
+                write(os.path.join(p, "plan.md"), PLAN.replace("Kim", text))
+                assert movie.named(movie.Movie(p), movie.CODE) == (text if text in real else None), text
+            write(os.path.join(p, "plan.md"), PLAN.replace("Kim", "No Min-woo"))
+            refused("scene code allowed by a word that reads like nobody", "check", p, "01", why="write its first word last")
+            print("ok  names: words in place of a name are not one; Nora, Todd and Min-woo No are")
+            write(os.path.join(p, "plan.md"), PLAN)
+
+            # a real voice: a tone for each word, and the time of each word
+            words = [(0.5, "The"), (0.75, "sun"), (1.0, "is"), (1.25, "hot"), (2.05, "The"), (2.3, "moon"), (2.55, "is"), (2.8, "cold")]
+            voice, times = os.path.join(p, "voice.wav"), os.path.join(p, "words.json")  # the author's own files, under the most likely names
+            tone(voice, [t for t, w in words if w in ("sun", "moon")], 3.6)
+            write(times, json.dumps([{"word": w, "start": t, "end": t + 0.2} for t, w in words]))
+            refused("a voice without word times", "voice", p, "--file", voice, why="time of every word")
+            write(os.path.join(d, "bad.json"), json.dumps([{"word": "Hello", "start": 0, "end": 1}]))
+            refused("word times of another text", "voice", p, "--file", voice, "--times", os.path.join(d, "bad.json"), why="where the word times say")
+            import sys
+            sys.path.append(movie.BUILD)
+            import voice_draft
+            draft = os.path.join(d, "draft.wav")
+            voice_draft.save(voice_draft.np.zeros(RATE, "<i2"), draft)
+            refused("the draft voice as a real one", "voice", p, "--file", draft, "--times", times, why="draft voice")
+            mine = [movie.data(x) for x in (voice, times)]
+            for _ in range(2):  # the same command works again
+                ok("voice", p, "--file", voice, "--times", times)
+            assert [movie.data(x) for x in (voice, times)] == mine, "a file of the author was changed"
+
+            refused("sources skipped", "check", p, "01", why="sources")
+            for s in ("01", "02"):
+                ok("sources", p, s)
+            refused("check skipped", "stills", p, "01", why="never checked")
+            for s in ("01", "02"):
+                ok("check", p, s)
+            refused("stills skipped", "render", p, "01", why="no stills")
+            ok("stills", p, "01")
+            refused("still sheets not looked at", "render", p, "01", why="looked")
+            refused("a wrong code from the picture", "look", p, "01-stills-1", "1111", "no,yes", why="not the code")
+            refused("too few answers", "look", p, "01-stills-1", "4821", "no", why="2 questions")
+            refused("a fault without its frame", "look", p, "01-stills-1", "4821", "yes,yes", why="which frame")
+            ok("look", p, "01-stills-1", "4821", "no,yes")
+            refused("approval before all stills", "approve", p, "Alex: yes", why="nothing to approve")
+            refused("render without approval", "render", p, "01", why="not approved")
+
+            write(scene, TEMPLATE.replace("FILL IN", "new words"))
+            refused("a scene changed after its check", "stills", p, "01", why="changed after the last check")
+            write(scene, TEMPLATE.replace("FILL IN", "new words").replace("return STEPS", "return []"))
+            refused("a change outside the marked parts", "check", p, "01", why="outside its marked parts")
+            write(scene, TEMPLATE.replace("FILL IN", "new words").replace("    # CHANGE MARK: a hat, or only: hat = None\n    hat = 1\n    # END\n", ""))
+            refused("a marked part taken out", "check", p, "01", why="outside its marked parts")
+
+            fault["on"] = True  # one discovery and three failed repairs
+            for n in range(4):
+                write(scene, TEMPLATE.replace("FILL IN", f"try {n}"))
+                code, out = do("check", p, "01")
+                assert code == 1, out
+            refused("a fifth try at the same fault", "check", p, "01", why="3 repairs of the same fault")
+            fault["on"] = False
+            ok("answer", p, "STOP", "Alex says to lower the ball")
+            for s in ("01", "02"):
+                if s == "01":
+                    ok("check", p, s)
+                ok("stills", p, s)
+                ok("look", p, f"{s}-stills-1", "4821", "no,yes" if s == "02" else "yes@3,yes")
+            refused("an approval that is only the placeholder", "approve", p, "<name>: <their words>", why="really said")
+            refused("an approval by somebody else", "approve", p, "Sam: fine", why="really said")
+            for who, words in (("team-lead-x", "team: yes"), ("Team Rocket", "rock: yes"), ("teams", "team: yes")):  # only the exact word team skips it
+                write(os.path.join(p, "plan.md"), PLAN.replace("Alex", who))
+                refused(f"render without the approval of {who}", "render", p, "01", why=f"not approved by {who}")
+                refused(f"half the name of {who}", "approve", p, words, why="really said")
+            for line, words in (("the owner", "the: ok"), ("Ana Maria", "Ana: ok"), ("Alex", "Alex:")):
+                write(os.path.join(p, "plan.md"), PLAN.replace("Alex", line))
+                refused(f"{words!r} for {line!r}", "approve", p, words, why="whole name")
+            for text, what in ((PLAN.replace(" Alex", ""), "empty"), (PLAN.replace(" Alex\n", "\nteam\n"), "with team on the line below"), (PLAN.replace("Alex", "nobody"), "nobody")):
+                write(os.path.join(p, "plan.md"), text)
+                refused(f"stills approved by: {what}", "render", p, "01", why="Stills approved by")
+                refused(f"the name below approves: {what}", "approve", p, "Scene code may run on this machine, says: Kim", why="Stills approved by")
+            for who in ("team", " Team "):
+                write(os.path.join(p, "plan.md"), PLAN.replace("Alex", who))
+                assert not [w for w, *_ in movie.todo(movie.Movie(p)) if w == "approve"], who
+            write(os.path.join(p, "plan.md"), PLAN + "| 01 | A hot ball |\n| 02 | A cold ball |\n")
+            film = lambda: [w for w in movie.open_warnings(movie.Movie(p), ["01", "02"]) if w["shot"] == "all"]  # noqa: E731
+            assert len(film()) == 1 and "together" in ok("status", p) and "A cold ball" in ok("status", p)  # before any render
+            ok("answer", p, film()[0]["id"], "shot 01 hot and shot 02 cold")
+            assert not film()
+            plan = movie.data(os.path.join(p, "plan.md")).decode()
+            write(os.path.join(p, "plan.md"), plan.replace("A cold ball", "A blue ball"))
+            assert len(film()) == 1  # another plan is asked about again
+            ok("approve", p, "Alex: looks good")
+            for s in ("01", "02"):
+                ok("render", p, s)
+            refused("warnings without an answer", "export", p, why="has no answer")
+            ids = [w["id"] for w in movie.open_warnings(movie.Movie(p), ["01", "02"])]
+            assert len(set(ids)) == 4, ids  # the whole film, the same warning in both shots, and one seen in a picture
+            refused("an answer without a reason", "answer", p, ids[0], "ok", why="at least 4 words")
+            refused("a claim that it is fixed", "answer", p, ids[0], "fixed it in the scene", why="still finds it")
+            for i in ids:
+                ok("answer", p, i, "the ball is meant to be large")
+            refused("rendered pictures not looked at", "export", p, why="looked")
+            for s in ("01", "02"):
+                ok("look", p, f"{s}-motion-1", "4821", "no,yes")
+
+            state = os.path.join(p, "movie.json")
+            before = movie.data(state)
+            write(state, before.decode().replace('"ok": true', '"ok": false', 1))
+            refused("movie.json changed by hand", "status", p, why="by hand")
+            with open(state, "wb") as f:
+                f.write(before)
+            copy = movie.Movie(p).wav
+            sound = movie.data(copy)
+            with open(copy, "ab") as f:
+                f.write(b"x")
+            refused("another voice file put in place", "export", p, why="copy of the voice is gone or was changed")
+            with open(copy, "wb") as f:
+                f.write(sound)
+            code, out = do("export", p, "--force")
+            assert code == 2 and "unrecognized" in out, out
+
+            listed, src = ok("calls"), movie.data(os.path.join(movie.BUILD, "stage.py")).decode()
+            keys = {k for names in re.findall(r"def (?:paint|add)\(self, name, ([^)]*(?:\([^)]*\)[^)]*)*)\):", src) for k in re.findall(r"(\w+)=", names)}
+            for k in ("rough", "glow", "flat", "shell", "line", "shadow", "patch", "role"):
+                assert k in keys and k in listed, f"calls: {k}"
+
+            # facts that no number decides are one sheet of questions, not one warning each
+            eye = "WARN 15 facts: row 2: frame 1 (1 frame(s)): no exact check: a reviewer compares it with the source\n  cause:  x\n"
+            assert not movie.read_findings(eye, 0, "")
+            assert [w["more"] for w in movie.read_findings(f"WARN {WARNING}\n  cause:  y\n" + eye, 0, "")] == [["  cause:  y"]]  # its lines go with it
+            eye = {"id": "row 2", "claim": "It is hot", "quote": "the sun is hot", "check": "eye"}
+            png(os.path.join(d, "00001.png"), lambda x, y: (9, 9, 9), 64, 36)
+            one = movie.facts_sheet(movie.Movie(p), "01", [1], d, d, {"facts": [eye, {**eye, "id": "row 3", "check": "note"}, {"id": "row 4", "check": {"kind": "count"}}]})
+            assert [q["ask"][:5] for q in one["questions"]] == ["Row 2", "Row 3"]
+            assert movie.facts_sheet(movie.Movie(p), "01", [1], d, d, {"facts": []}) is None
+
+            last = movie.motion_sheet(movie.Movie(p), "02", 1, [1], d, d, True)["questions"][-1]["ask"]
+            assert "A blue ball" in last and "See both" not in last and "hot ball" not in last, last  # the shot's own row, not the goal of the film
+
+            # changing one shot leaves the other one's work in place
+            two = os.path.join(p, "shots", "02", "scene.py")
+            old = movie.data(two)
+            write(two, TEMPLATE.replace("FILL IN", "changed"))
+            assert {s for w, s, _, _ in movie.todo(movie.Movie(p)) if w in ("check", "stills", "render")} == {"02"}
+            with open(two, "wb") as f:
+                f.write(old)
+
+            write(os.path.join(p, "final.md"), "my notes")
+            ok("export", p)
+            assert movie.data(os.path.join(p, "final.md")) == b"my notes", "a file of the author was changed"
+            m = movie.Movie(p)
+            v, film = m.voice(), os.path.join(p, "final-2.mp4")
+            total = v["01"]["frames"] + v["02"]["frames"]
+            files = [os.path.join(m.work(s), "frames", f"{f:05d}.png") for s in ("01", "02") for f in range(1, v[s]["frames"] + 1)]
+            assert len(files) == total and all(os.path.samefile(a, os.path.join(m.scratch, "all", f"{n:05d}.png")) for n, a in enumerate(files, 1)), "a frame is missing or repeated at the cut"
+            assert not os.path.exists(os.path.join(m.scratch, "all", f"{total + 1:05d}.png"))
+            print(f"ok  joined: {v['01']['frames']} + {v['02']['frames']} frames, none missing or repeated at the cut")
+            flashes, tones = starts(film)
+            assert len(flashes) == len(tones) == 2 and all(abs(a - b) < 1.5 / 24 for a, b in zip(flashes, tones)), (flashes, tones)
+            print(f"ok  in step in the video: pictures change at {flashes} s, their words begin at {tones} s")
+            report = movie.data(film[:-4] + ".md").decode()
+            assert WARNING in report and "the ball is meant to be large" in report
+            assert "finished" in ok("status", p)
+
+            # the same through a real background process: the next command is not the one just done
+            movie.INLINE = False
+            write(os.path.join(p, "shots", "01", "facts.json"), '[{"words": "Title", "check": "plain"}]')
+            out = ok("sources", p, "01")
+            assert "sources 01: passed" in out and "check" in out[out.index("NEXT: "):] and "sources" not in out[out.index("NEXT: "):], out
+            movie.INLINE = True
+            write(os.path.join(p, "shots", "01", "facts.json"), "[]")
+            print("ok  background work: its result is there for the next command")
+
+            # the same on a machine so busy that the background process starts late
+            class Late(subprocess.Popen):
+                def __init__(self, cmd, **more):
+                    super().__init__(["/bin/sh", "-c", 'sleep 1.5; exec "$@"', "sh", *cmd], **more)
+            movie.INLINE, real = False, subprocess.Popen
+            write(os.path.join(p, "shots", "01", "facts.json"), '[{"words": "Other", "check": "plain"}]')
+            try:
+                movie.subprocess.Popen = Late
+                out = ok("sources", p, "01")
+            finally:
+                movie.subprocess.Popen, movie.INLINE = real, True
+            assert "sources 01: passed" in out, out
+            write(os.path.join(p, "shots", "01", "facts.json"), "[]")
+            print("ok  background work that starts late is waited for")
+
+            # odd folder names: a changed scene is still noticed, and each printed command works as it stands
+            for name in ("take [1]", "a;echo INJECTED", "it's", "x__pycache__"):
+                q = os.path.join(d, name)
+                ok("new", q, "--shots", "ball", "--size", "64x36", "--fps", "24", "--silent")
+                write(os.path.join(q, "plan.md"), PLAN)
+                write(os.path.join(q, "lines.json"), '[{"shot": "01", "seconds": 2}]')
+                write(os.path.join(q, "shots", "01", "facts.json"), '[{"words": "Title", "check": "plain"}]')
+                write(os.path.join(q, "shots", "01", "scene.py"), TEMPLATE.replace("FILL IN", "x"))
+                for _ in range(2):  # voice, then sources
+                    line = ok("status", q).strip().split("NEXT: ")[-1]
+                    words = subprocess.run(["/bin/sh", "-c", f"set -- {line.split('   ')[0]}; printf '%s\\n' \"$@\""], capture_output=True, text=True).stdout.splitlines()
+                    assert words[:1] == ["python3"] and words[3] == q, (line, words)  # what a shell makes of it
+                    ok(*words[2:])
+                ok("check", q, "01")
+                write(os.path.join(q, "shots", "01", "scene.py"), TEMPLATE.replace("FILL IN", "y"))
+                refused(f"a scene changed after its check, in {name!r}", "stills", q, "01", why="changed after the last check")
+
+            # a draft voice can only make a file that says so
+            with m.change() as state:
+                state["voice"]["draft"], state["export"] = True, None
+            ok("sources", p, "01")
+            ok("export", p)
+            assert os.path.exists(os.path.join(p, "final-DRAFT.mp4"))
+            print("ok  a draft voice gives final-DRAFT.mp4")
+            speak, voice_draft.spoken = voice_draft.spoken, lambda *_: voice_draft.np.full(RATE, 3000, "<i2")
+            try:
+                out = ok("voice", p)
+            finally:
+                voice_draft.spoken = speak
+            assert "was not used" in out and [movie.data(x) for x in (voice, times)] == mine, out
+            print("ok  a draft leaves the finished voice of the author alone, and says so")
+    finally:
+        movie.STAGES.clear()
+        movie.STAGES.update(kept[0])
+        movie.INLINE, movie.TEMPLATES = kept[1:]
+    print(f"movie selftest: {len(asked)} ways past the gates refused, two shots join, sound and picture agree")
+    return 0
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def tone(path, at, seconds):
+    import array
+    import math
+    s = array.array("h", bytes(2 * int(seconds * RATE)))
+    for t in at:
+        for i in range(int(0.2 * RATE)):
+            s[int(t * RATE) + i] = int(9000 * math.sin(i * 0.2))
+    with wave.open(path, "wb") as w:
+        w.setparams((1, 2, RATE, 0, "NONE", ""))
+        w.writeframes(s.tobytes())
+
+
+def starts(film):
+    """(times at which the picture turns bright, times at which sound begins) in a finished video, in seconds."""
+    def raw(*args):
+        return subprocess.run(["ffmpeg", "-v", "error", "-i", film, *args, "-"], capture_output=True, check=True).stdout
+    light = raw("-vf", "scale=1:1:flags=area", "-pix_fmt", "gray", "-f", "rawvideo")
+    sound = memoryview(raw("-ac", "1", "-ar", "8000", "-f", "s16le")).cast("h")
+    loud = [max(map(abs, sound[i:i + 80])) > 2000 for i in range(0, len(sound), 80)]
+    return ([round(i / 24, 2) for i in range(1, len(light)) if light[i] > 128 >= light[i - 1]],
+            [round(i / 100, 2) for i in range(1, len(loud)) if loud[i] and not any(loud[max(0, i - 5):i])])

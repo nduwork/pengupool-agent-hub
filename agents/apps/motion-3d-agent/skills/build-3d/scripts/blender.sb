@@ -1,0 +1,17 @@
+(version 1)
+; Blender for scripts the agent wrote itself: no network, no other programs, writes only in the work folder and in
+; Blender's own cache folder, where macOS keeps its compiled shaders. Reading is not limited.
+; blender_sandbox.sh fills the parameters. Never loosen this file to make a scene work.
+(allow default)
+(deny network*)
+(deny lsopen)
+(deny appleevent-send)
+(deny process-exec*)
+(allow process-exec (literal (param "BLENDER")))
+(deny file-write*)
+(allow file-write*
+  (subpath (param "WORK"))
+  (subpath (param "CACHE"))
+  (literal "/dev/null")
+  (literal "/dev/tty")
+  (literal "/dev/dtracehelper"))

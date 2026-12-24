@@ -1,0 +1,8 @@
+[
+ {"words": ["Why does the Moon change its shape?", "Seen from\nEarth"], "check": "plain"},
+ {"claim": "The Moon goes round the Earth and the Sun lights one half of it at all times", "source": "https://science.nasa.gov/moon/moon-phases/", "title": "Moon Phases, NASA Science", "quote": "The Sun always illuminates half of the Moon while the other half remains dark, but how much we are able to see of that illuminated half changes as the Moon travels through its orbit.", "shown": "not to scale", "note": "The Sun is far larger and farther away; the Moon is drawn larger and nearer; its way is not leaned, so no shadow of the Earth is shown at full Moon", "part": "Moon", "words": ["Moon", "Model, not to scale"]},
+ {"claim": "At new Moon the side towards us is dark", "source": "https://science.nasa.gov/moon/moon-phases/", "title": "Moon Phases, NASA Science", "quote": "because the night side (unlit side) of the Moon faces towards Earth.", "shown": "true", "words": "New Moon: its night side faces us"},
+ {"claim": "A quarter of the way round, we see half of the lit side", "source": "https://science.nasa.gov/moon/moon-phases/", "title": "Moon Phases, NASA Science", "quote": "The Moon is now a quarter of the way through its monthly journey and you see half of its illuminated side.", "shown": "true", "words": "First quarter: we see half of the lit side"},
+ {"claim": "At full Moon the side towards us is all lit", "source": "https://science.nasa.gov/moon/moon-phases/", "title": "Moon Phases, NASA Science", "quote": "This is as close as we come to seeing the Sun’s illumination of the entire day side of the Moon", "shown": "true", "words": "Full Moon: we see all of the lit side"},
+ {"words": "Earth", "part": "Earth", "check": "plain"}
+]

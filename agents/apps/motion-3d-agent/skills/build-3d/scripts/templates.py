@@ -1,0 +1,635 @@
+"""Seven finished shots. Give each one its subject; placing, sizes, camera, labels and timing are computed.
+
+    layers     what is inside              mechanism  how it works
+    exploded   what it is made of          process    what happens next, or a cycle
+    sizes      how big it is               presenter  someone explains a thing
+    turning    what spins or goes round, in the light of the Sun
+
+Each is one shot of any length its steps or its voice give it. Worked copies to change lie in
+explain-3d's templates/. Every call returns the finished Shot; `build` in scene.py returns that.
+"""
+import math
+import re
+
+import numpy as np
+
+import characters as C
+import explain as X
+import motion as M
+import parts as P
+import places
+import shapes as S
+from audit import project
+from shot import Shot
+from stage import angles
+
+TURNED = np.radians(28)
+
+
+def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surface=None, tilt=0.0):
+    """Nested bodies, cut open towards the camera. parts: [(part, colour)] from the outside in; their
+    sizes come from the fact sheet. shape(share) -> the body at that share of the full size (a ball when
+    left out); half: how far the full body reaches along x, y, z. surface(st, body, opening): adds details to the outside."""
+    if len(parts) < 2:
+        raise ValueError("layers: give at least two parts, from the outside in")
+    size = [st.sheet.size(p, measure) for p, _ in parts]
+    for (a, _), (b, _), x, y in zip(parts, parts[1:], size, size[1:]):
+        if y >= x:
+            raise ValueError(f"layers: {b!r} ({y:g}) is not smaller than {a!r} ({x:g}): list them from the outside in, with the {measure} from the middle, not the thickness")
+        if (x - y) / size[0] < 0.02:
+            raise ValueError(f"layers: {a!r} would be only {100 * (x - y) / size[0]:.1f}% of the whole and could not be seen. Give {b!r} a smaller \"drawn\" number, "
+                             "with \"shown\": \"not to scale\" and a note; the picture then says so by itself")
+    if size[-1] / size[0] < 0.05:
+        raise ValueError(f"layers: {parts[-1][0]!r} is under 5% of the whole and would vanish: draw it larger, not to scale, or zoom in on it in another shot")
+    half = np.array(half, float)
+    ball = shape is None
+    shape = shape or (lambda share: S.ellipsoid((0, 0, 0), half * share))
+    opening = lambda p: np.maximum(S.quarter((0, 0, 0), (1, -1, 0), (-1, -1, 0))(p), S.behind((0, 0, 0), (0, 0, 1))(p))  # noqa: E731
+    if name not in st.nodes:
+        st.add(name)
+    st.add(name + ".body", parent=name, turn=(0, tilt, 0))
+    body = name + ".body"
+    share = [x / size[0] for x in size]
+    cell, lo, hi = float(half.max()) / 42, -half * 1.13, half * 1.11  # uneven, so that no cut runs exactly along the grid
+    for k, (mesh, (part, colour)) in enumerate(zip(X.layers([(p, shape(s)) for (p, _), s in zip(parts[:-1], share)], opening, lo, hi, cell).values(), parts)):
+        st.part(part, mesh, colour, body, rough=0.55, glow=0.05 * k, line=0)
+    core = S.ball(*(half * share[-1])) if ball else S.skin(shape(share[-1]), lo, hi, cell)
+    st.part(parts[-1][0], core, parts[-1][1], body, rough=0.5, glow=0.2, line=0)
+    if surface:
+        surface(st, body, opening)
+    st.offers["order"] = {"kind": "order", "names": [p for p, _ in reversed(parts)], "size": "X"}
+    return name
+
+
+def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1), surface=None, tilt=0.0, stand=True, place="outdoors", mute=False):
+    """What is inside: a body with a quarter cut away. Each step names one layer, which lights up."""
+    st = Shot(file, steps, place, mute)
+    layered(st, name, parts, measure, shape, half, surface, tilt)
+    on = "space" if place == "space" else "floor"
+    if on == "floor" and stand:
+        _stand(st, name)
+    st.put(name, on, tall=1.65)
+    if on == "space":
+        st.move(name, z=1.0)
+    size = {p: st.sheet.size(p, measure) for p, _ in parts}
+    small = [p for p in size if size[p] < 0.3 * max(size.values())]
+    named = [(n, p) for n, (_, ps, _) in enumerate(st.steps, 1) for p in ps]
+    n = next((n for n, p in named if p in small), 1)
+    if n == 1 or len({p for _, p in named if p in small}) < 2 or any(p not in small for m, p in named if m >= n):
+        return _done(st, name, 1.65)
+    # several small parts at the end: move in on them, or their labels would point at one spot
+    for m, p in named:
+        if m < n and not any(w["part"] == p for w in st.wanted):
+            st.label(p, step=m, until=n - 1)
+    near = next(p for p in size if p in small)
+    return _done(st, name, 1.65, close=(n, [near]), fill=0.6)
+
+
+def _stand(st, name):
+    """A pedestal under a thing with a small foot, made part of it; the thing sits a little way into its top."""
+    lo, hi = st.box(name)
+    k = hi[2] - lo[2]
+    v = st.family_verts(name, 0)
+    if np.ptp(v[v[:, 2] < lo[2] + 0.05 * k][:, 0]) > 0.5 * k:  # it has a broad foot and stands by itself
+        return
+    places.stand(st, name + ".stand", ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] - 0.12 * k), 0.16 * k, 0.29 * k)
+    st.nodes[name + ".stand"].parent = name
+
+
+def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None, joints=(), place="studio", mute=False):
+    """How it works: the whole thing, then its front fades away and the parts move. build(st, name) adds
+    the parts under `name` and moves them with st.during(step, a, b). front: parts that fade in step 1.
+    joints: points where two parts stay together, see Shot.join. turn: degrees it is turned at the start; it turns to face us in step 1,
+    or to the second angle of (24, -50) and stays there."""
+    st = Shot(file, steps, place, mute)
+    st.lively = True
+    st.reveal = "turn the whole thing: TURN = (24, -50) ends at -50 degrees and stays there"
+    if len(steps) < 2:
+        raise ValueError("mechanism: give at least two steps: the whole thing first, then how it moves")
+    st.make(name, build)
+    f0, f1 = st.step(1)
+    if front:
+        st._known(*front)
+        X.appear(st, list(front), f1=f0 + 0.7 * (f1 - f0), ease=18)
+    moving = [n for n in st.family(name) if any((n, c) in st.channels for c in ("x", "y", "z", "rx", "ry", "rz"))]
+    if not moving:
+        raise ValueError("mechanism: nothing moves. In build(), give a part a motion, such as st.move(\"Crank\", ry=6.28 * st.during(2))")
+    st.join(joints, round(0.01 * tall, 4))
+    held = {p for j in joints for p in (j[0], j[2])} | st.driven
+    for n in moving:  # parts that move and are in no joint: the last stills sheet asks about them
+        seen = next((k for k in st.family(n) if st.nodes[k].mesh is not None), None)
+        if seen and not held & set(st.family(n)) and not any(n in st.family(k) for k in st.driven):
+            st.loose.append(re.sub(r"\.\d+$", "", seen))
+    st.loose = list(dict.fromkeys(st.loose))
+    st.put(name, tall=tall)
+    st.plan["whole"] = [{"object": name, "apart": "its parts slide and turn with small gaps"}]
+    was, then = turn if isinstance(turn, (tuple, list)) else (turn, 0)
+    st.move(name, rz=np.radians(was + (then - was) * st.during(1, 0.3, 1.0)))
+    return _done(st, name, tall, close=close, dim=0, stay=False)
+
+
+def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, place="studio", mute=False):
+    """What it is made of: a stack that opens along its own axis and closes again. parts, from the bottom up:
+    [(part, mesh, colour, sink)]; sink: how far it goes down into the part below, in the meshes' own units.
+    colour: "#RRGGBB", or ("#RRGGBB", 0.25) for something clear."""
+    st = Shot(file, steps, place, mute)
+    st.reveal = "turn the whole thing further with TURN, such as TURN = 50"
+    if not 2 <= len(parts) <= 7:
+        raise ValueError(f"exploded: 2 to 7 parts, not {len(parts)}. Join small ones with S.join")
+    close_step = close_step or len(steps)
+    if not 1 < open_step < close_step:
+        raise ValueError("exploded: it needs at least three steps: together, apart, together again")
+    st.add(name)
+    top = 0.0
+    for n, p in enumerate(parts, 1):
+        if len(p) != 4:
+            raise ValueError(f"exploded: part {n} must be (\"Name\", mesh, \"#colour\", sink), not {len(p)} things")
+        part, mesh, colour, sink = p
+        lo, hi = mesh.v[:, 2].min(), mesh.v[:, 2].max()
+        sink = max(sink, 0.04 * (hi - lo)) if n > 1 else 0  # parts that only touch would flicker
+        clear = {} if isinstance(colour, str) else {"shell": colour[1], "rough": 0.1}
+        st.part(part, mesh, colour if isinstance(colour, str) else colour[0], name, (0, 0, top - sink - lo), **clear)
+        top = top - sink + hi - lo
+    st.move(name, rz=np.radians(turn))
+    lo, hi = st.box(name)
+    high, wide = hi[2] - lo[2], hi[0] - lo[0]
+    gap = 0.12 * (high + wide)
+    k = min(2.1 / (high + gap * (len(parts) - 1)), 2.6 / wide)  # sized by how far it opens
+    st.put(name, tall=high * k)
+    names = [p[0] for p in parts]
+    (a0, a1), (b0, b1) = st.step(open_step), st.step(close_step)
+    X.explode(st, names, (0, 0, 1), gap * k, a0, a0 + max(20, 0.6 * (a1 - a0)), back=(b0, b0 + max(20, 0.6 * (b1 - b0))))
+    for n in range(open_step, close_step):  # named while they stand apart
+        for p in st.steps[n - 1][1]:
+            if p in names and not any(w["part"] == p for w in st.wanted):
+                st.label(p, step=n, until=close_step - 1, not_before=int(a0 + max(20, 0.6 * (a1 - a0))) - 6)
+    whole = st.plan["whole"].pop()
+    st.plan["whole"].append({**whole, "frames": [st.first, a0]})
+    st.offers["order"] = {"kind": "order", "names": names, "along": [0, 0, 1], "frame": int((a1 + b0) // 2)}
+    st.offers["together"] = {"kind": "returns", "names": names}
+    _done(st, name, None, dim=0.3, above=8.0 if high > 0.5 * wide else 20.0)  # look down on a flat thing
+    size = st.plan["in_frame"].pop()
+    open_, shut = int(a0 + max(20, 0.6 * (a1 - a0))) + 1, int(b0 + max(20, 0.6 * (b1 - b0))) + 1
+    st.plan["in_frame"] += [{**size, "frames": [st.first, a0]}, {**size, "frames": [min(shut, st.last - 1), st.last]}, {**size, "frames": [open_, b0], "tall": round(float(np.ptp(st.family_verts(name, b0 - st.first)[:, 2])), 3)}]
+    return st
+
+
+def process(file, name, scenery, actions, steps, tall=1.9, cycle=True, arrows=(), free=(), place="studio", mute=False):
+    """What happens next: one setting, one action per step. scenery(st, name) adds the parts under `name`;
+    actions: one function per step, do(st, n), that moves or shows parts during step n.
+    arrows: [(step, from part, to part)]. free: parts that hang in the air; every other part must touch the setting. cycle: the last step ends as the first began."""
+    st = Shot(file, steps, place, mute)
+    st.lively = True
+    if len(actions) != len(steps):
+        raise ValueError(f"process: {len(steps)} steps, but {len(actions)} actions: give one function per step")
+    st.make(name, scenery)
+    lost = [n for n in free if n not in st.nodes]
+    if lost:
+        raise ValueError(f"FREE names {', '.join(map(repr, lost))}, which this scene does not have. Name only parts of SCENERY that hang in the air, or write FREE = []")
+    st.put(name, tall=tall)
+    for n, do in enumerate(actions, 1):
+        if do:
+            do(st, n)
+    for n, a, b in arrows:
+        st.arrow(a, b, n)
+    if cycle:
+        for part in st.family(name):
+            for c in ("x", "y", "z", "rx", "ry", "rz", "sx", "fade"):
+                v = st.channels.get((part, c))
+                if v is not None and st.nodes[part].role != "sign" and abs(v[-1] - v[0]) > 1e-6 and not (c[0] == "r" and abs(np.sin((v[-1] - v[0]) / 2)) < 1e-6):
+                    raise ValueError(f"process: a cycle must end as it began, but {part!r} does not come back ({c}: {v[0]:.3g} at the start, {v[-1]:.3g} at the end). Bring it back in the last step, or write CYCLE = False")
+        back = [p for p in st.family(name) if st.nodes[p].role != "sign" and any((p, c) in st.channels for c in ("x", "y", "z", "rx", "ry", "rz")) and p != name]
+        st.offers["returns"] = {"kind": "returns", "names": back or [name]}
+    st.plan["whole"] = [{"object": name, "free": list(free)}]
+    return _done(st, name, None, dim=0)
+
+
+def sizes(file, things, steps, measure="height", place="outdoors", mute=False, smallest=0.03):
+    """How big: things side by side, all by one factor. things: [(part, mesh, colour)], or (part, make) with
+    make(st, part) for one of several parts. Drawn in any units: the fact sheet's numbers set the sizes."""
+    st = Shot(file, steps, place, mute)
+    if not 2 <= len(things) <= 5:
+        raise ValueError(f"sizes: 2 to 5 things, not {len(things)}")
+    axis = {"height": 2, "length": 0, "width": 0, "radius": 0, "diameter": 0}.get(measure)
+    if axis is None:
+        raise ValueError(f"sizes: measure is height, length, width, radius or diameter, not {measure!r}")
+    true = {t[0]: st.sheet.size(t[0], measure) for t in things}
+    big = max(true.values())
+    for part, v in true.items():
+        if v / big < smallest:
+            raise ValueError(f"sizes: {part!r} is only {100 * v / big:.2g}% of the largest and could not be seen. Compare it with something nearer its size, in steps: a second shot from there to {max(true, key=true.get)!r}")
+    order = sorted(things, key=lambda t: true[t[0]])
+    for t in order:
+        if len(t) == 3:
+            st.part(t[0], t[1], t[2])
+        else:
+            st.make(t[0], t[1])
+        if axis == 2:  # seen half from the front, so that the far legs, arms and wheels show too; a length must stay side-on
+            st.move(t[0], rz=-TURNED)
+    # one factor for all, so that the row fills the picture and stays under 1.9 m tall
+    box = {p: (lambda b: b[1] - b[0])(st.box(p)) for p in true}
+    unit = {p: v / box[p][axis] for p, v in true.items()}  # true units for one unit of its mesh
+    row = sum(box[p][0] * unit[p] for p in true)
+    k = min(1.9 / max(box[p][2] * unit[p] for p in true), 4.2 / row)
+    gap = max(0.25, 0.5 * (4.6 - row * k) / len(true))
+    x = -(row * k + gap * (len(true) - 1)) / 2
+    comes = {p: next((n for n, s in enumerate(st.steps, 1) if p in s[1]), 1) for p in true}  # each thing comes with its own line
+    if 1 not in comes.values():
+        comes = {p: 1 if n == min(comes.values()) else n for p, n in comes.items()}
+    for t in order:
+        p = t[0]
+        w = box[p][0] * unit[p] * k
+        st.put(p, "space" if place == "space" else "floor", tall=box[p][2] * unit[p] * k, x=x + w / 2)
+        x += w + gap
+        if place == "space":
+            st.move(p, z=0.95)
+        _grow(st, p, comes[p], [q[0] for q in things if comes[q[0]] == comes[p]].index(p), sum(n == comes[p] for n in comes.values()), 0.5 if place == "space" else 0.0)
+        st.label(p, step=comes[p], above=True, aside=t is order[-1])
+    st.offers["order"] = {"kind": "order", "names": [t[0] for t in order], "size": "XYZ"[axis]}
+    st.axes[measure] = "XYZ"[axis]
+    st.plan["solids"] = [t[0] for t in order]
+    st.subject(*[t[0] for t in order])
+    st.point_out()
+    here = {n: [t[0] for t in order if comes[t[0]] <= n] for n in sorted(set(comes.values()))}  # the camera holds what stands there so far
+    st.finish(views=[(n, here[n]) for n in list(here)[1:]], start=here[1])
+    for t in order:
+        p, f = t[0], st.stands[t[0]]
+        st.plan["in_frame"].append({"object": p, "margin": 0.02, "least": 0.0, "frames": [f if comes[p] == 1 else st.there(comes[p]), st.last]})
+        i = st.step(comes[p])[1] - st.first
+        q = project(st, st.family_verts(p, i), i)[0]
+        high = max(np.ptp(q, axis=0) * st.size)
+        need = st.size[1] / 15
+        if high < need:
+            first = "Name it in STEPS before the larger things: it then comes first, with the camera close to it. Or compare" if len(here[comes[p]]) > 1 else "Compare"
+            raise ValueError(f"sizes: {p!r} would be only {high:.0f} pixels large in the picture, and nobody could tell what it is; it takes {need:.0f}. "
+                             f"{first} it with things of at most {big * high / need:.2g} {st.sheet.sized(measure)[p]['unit']}, not {big:g}")
+    return st
+
+
+def _grow(st, name, step, turn, of, middle):
+    """A thing comes up out of the ground in its step, or out of its own middle (0.5). turn: which one it is of those that come in this step."""
+    f0, there = st.step(step)[0], st.there(step)
+    a = f0 + 0.5 * (there - f0) * turn / of
+    b = a + 0.5 * (there - f0)
+    on, (lo, hi) = st.frames >= a, st.box(name, 0)
+    seed = float(np.clip(0.045 / (hi[2] - lo[2]), 0.02, 0.5))  # so small to begin with, but never too small to be checked
+    size = np.where(on, seed + (1 - seed) * M.smooth((st.frames - a) / (b - a)), 1.0)  # full size while it is hidden: every check sees the whole thing
+    foot = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + middle * (hi[2] - lo[2])])
+    st.move(name, **dict(zip("xyz", (foot + size[:, None] * (st.path(name) - foot)).T)), **{c: size * st.value(name, c, slice(None)) for c in ("sx", "sy", "sz")})
+    if f0 > st.first or turn:
+        for n in st.family(name):
+            st.move(n, fade=np.maximum(st.channels.get((n, "fade"), 0), ~on))
+    st.stands[name] = int(np.ceil(b)) + 1
+
+
+def presenter(file, name, make, steps, tall=1.65, who="Pip", dress=None, stand=True, points=True, place="outdoors", mute=False):
+    """Someone explains a thing: a round character on the left talks and points at the thing on the right.
+    make(st, name) builds the thing under `name`, for example with T.layered. dress(st, who): a hat or
+    another mark on `<who>.body`. Only the mouth follows voice.json. points: one planned gesture, the wing raised
+    towards the thing while its parts are named; it keeps time with the steps, never with the voice."""
+    st = Shot(file, steps, place, mute)
+    if place == "space":
+        raise ValueError("presenter: the character needs a floor: place is outdoors, indoors, underwater or studio")
+    st.make(name, make)
+    if stand:
+        _stand(st, name)
+    st.put(name, tall=tall, x=0.75)
+    left = st.box(name)[0][0]
+    f = st.frames
+    talk = [n for n, (_, parts, _) in enumerate(st.steps, 1) if parts]
+    a, b = (st.step(talk[0])[0], st.step(talk[-1])[1]) if talk else st.step(1)
+    ends = [(b - 12, 1), (b, 0)] if b < st.last else [(b, 1)]
+    look = M.track(f, *([(a, 0), (a + 12, 1)] if a > 1 else [(1, 1)]), *ends)
+    voice = np.zeros(len(f)) if st.quiet else np.array(st.voice["mouth"])
+    C.blob(st, who, (left - 0.95, 0), 0.22, voice=voice, gaze=(0.1 + 0.6 * look, 0.05 * look))
+    if dress:
+        dress(st, who)
+    C.wave(st, who, "L", 0.25 + 1.5 * look * bool(points))
+    st.plan["support"].append({"object": who, "on": "feet"})
+    st.plan["feet"].append({"feet": [who + ".foot.L", who + ".foot.R"], "gait": "stand"})
+    st.plan["talking"] = [who + ".mouth#open"]
+    st.plan["attached"] = [{"part": n, "carrier": who + ".body"} for n in st.family(who + ".body") if n != who + ".body" and ".arm." not in n and st.nodes[n].mesh is not None]
+    st.plan["whole"].append({"object": who})
+    st.plan["solids"] = [who, name]
+    st.subject(who)
+    st.plan["in_frame"].append({"object": who, "tall": round(float(np.ptp(st.family_verts(who, 0)[:, 2])), 2), "margin": 0.02})
+    _done(st, name, tall, sides=("right",))  # a line may not run across the character
+    if points:  # aim the whole wing at each named part in turn, only as the steps go
+        keys, shoulder = [(1, 0.25)], st.path(who + ".arm.L")[0]
+        for n in talk:
+            w = next(w for w in st.wanted if w["part"] in st.steps[n - 1][1])
+            f0, f1 = st.step(n)
+            spot = st._tip(w["part"], w["spot_at"], (f0 + f1) // 2 - st.first) - shoulder
+            angle = float(np.clip(np.arctan2(spot[0], -spot[2]), 0.9, 2.1))
+            if n - 1 not in talk:
+                keys.append((f0, 0.25))
+            keys += [(f0 + 14, angle), (f1, angle)]
+            if n + 1 not in talk and f1 < st.last:
+                keys.append((f1 + 14, 0.25))
+        C.wave(st, who, "L", M.track(f, *{k: v for k, v in keys}.items()))
+    return st
+
+
+AT = {"sunrise": 270, "morning": 315, "noon": 0, "afternoon": 45, "sunset": 90, "midnight": 180, "night": 225, "new": 0, "first quarter": 90, "full": 180,
+      "last quarter": 270, "summer": 0, "autumn": 90, "winter": 180, "spring": 270}
+BY_DAY, EARLY, LATE = ("morning", "noon", "afternoon"), ("sunrise", "morning"), ("afternoon", "sunset")
+LOOKS = ("sun", "earth", "moon")
+SAID = {"moon": {k: rf"\b{k} moon\b|\bmoon is (?:now )?{k}\b" for k in ("new", "full")} | {"first quarter": r"\bfirst quarter\b", "last quarter": r"\b(?:last|third) quarter\b"},
+        "place": {k: rf"\b{k}\b" for k in ("sunrise", "morning", "noon", "afternoon", "sunset", "midnight", "night")},
+        "season": {k: rf"\b{k}\b" for k in ("spring", "summer", "autumn", "winter")}}
+
+
+def _other_event(text, kind, what):
+    """The event that these words name when it is not `what`, or None. `new` or `full` alone name nothing; nor does `day and night`."""
+    text = re.sub(r"\bday and night\b|\bnight and day\b", " ", " ".join(text.lower().replace("*", "").split()))
+    named = [k for k, words in SAID[kind].items() if re.search(words, text)]
+    fine = {what, {"midnight": "night", "sunrise": "morning"}.get(what)}
+    return named[0] if named and not fine & set(named) else None
+
+
+def turning(file, bodies, steps, events, places=(), lean=None, halves=None, seen=None, eclipse=False, name="Model", mute=False):
+    """Things that spin or go round each other, lit by the Sun: day and night, moon phases, orbits, seasons, an eclipse of the Moon.
+
+    bodies: [(part, look, radius, goes round or None, how far from it)], any units; look: "sun", "earth", "moon" or "#colour".
+    events: {step: (who, what)}: what that step must show. It gets there early in the step and stays, but for a slow creep, until the step ends.
+      A place on a globe: sunrise, morning, noon, midnight, night; or, with the Sun on the left, noon, afternoon, sunset, midnight, night. A thing that goes round something beside the Sun: new, first quarter,
+      full, last quarter. The Earth on its way round the Sun, with a lean: spring, summer, autumn, winter (in the north).
+      Anything: "turn", once round during the step, or the degrees from the Sun's side.
+    places: [(part, body, latitude, longitude, "house" or "pin")]. lean: {body: degrees}. halves: (body, "Day", "Night").
+    seen: (moon, planet): a second picture of the moon, as people on the planet see it. eclipse: things throw shadows on each other; the spot of a solar eclipse falls on the edge of the globe, out of sight."""
+    st, lean = Shot(file, steps, "space", mute), dict(lean or {})
+    st.lively = True
+    rows = {b[0]: (*b, None, 0)[:5] if len(b) == 3 else tuple(b) for b in bodies}
+    suns = [b for b, r in rows.items() if r[1] == "sun"]
+    if len(suns) != 1 or not 2 <= len(rows) <= 6:
+        raise ValueError(f"turning: give 2 to 6 bodies, one of them with the look \"sun\"; here are {len(rows)}, and {len(suns)} suns")
+    sun = suns[0]
+    for b, look, radius, hub, far in rows.values():
+        if look not in LOOKS and not str(look).startswith("#"):
+            raise ValueError(f"turning: the look of {b!r} is one of {', '.join(LOOKS)} or a colour such as \"#D2603A\", not {look!r}")
+        if hub is not None and (hub not in rows or hub == b):
+            raise ValueError(f"turning: {b!r} goes round {hub!r}, which is not one of the bodies")
+        if hub is not None and far < 1.15 * (radius + rows[hub][2]):
+            raise ValueError(f"turning: {b!r} would hit {hub!r}: make its distance more than {1.15 * (radius + rows[hub][2]):.3g}")
+    spots = {p[0]: p for p in places}
+    for p in places:
+        if p[1] not in rows or rows[p[1]][1] == "sun":
+            raise ValueError(f"turning: the place {p[0]!r} lies on {p[1]!r}, which is not a planet or moon of BODIES")
+    central = any(r[3] == sun for r in rows.values())
+    if seen and eclipse:
+        raise ValueError("turning: SEEN together with ECLIPSE would show a bright Moon in the second picture: set SEEN = None")
+    still = [b for b, r in rows.items() if r[3] is None and b != sun]
+    if len(still) > (0 if central else 1):
+        raise ValueError(f"turning: {still[-1]!r} neither goes round another body nor stands in the middle: say what it goes round")
+
+    def reach(b):  # how far b and all that goes round it extend from the middle of b
+        return max([rows[b][2], *(r[4] + reach(k) for k, r in rows.items() if r[3] == b)])
+    middle = sun if central else still[0]
+    inset = 1.6 * rows[seen[0]][2] if seen else 0
+    alone = reach(middle) == rows[middle][2]  # nothing goes round it
+    gap = 1.1 * rows[middle][2] + 0.9 * rows[sun][2] if alone else 0.25 * rows[middle][2] + 1.5 * rows[sun][2]
+    aside = 1.15 * reach(middle) + 1.1 * inset  # where the second picture stands, with room for words between
+    span = 2 * reach(middle) + (0 if central else gap + 2 * rows[sun][2]) + (aside + inset - reach(middle) if seen else 0)
+    k = 4.6 / span
+    size = {b: r[2] * k for b, r in rows.items()}
+    asked = {n: what for n, (who, what) in events.items() if who in spots}
+    left = any(w in LATE for w in asked.values())  # we see the side of the globe that turns into the light, or, with the Sun on the left, out of it
+    if left and any(w in EARLY for w in asked.values()):
+        raise ValueError("turning: EVENTS: morning and afternoon are on different sides of the globe. Use sunrise or morning and night; or afternoon or sunset and night; or two shots")
+    hand = -1.0 if left else 1.0
+    side = 0.0 if central else hand * (reach(middle) + gap + rows[sun][2]) * k
+
+    # --- when each thing is where ---
+    leans = {b: (0.0 if central else 90.0) for b in lean}  # the north pole leans to the right; or, with the Sun at the side, away from the viewer
+    knots, st_events = {}, {}
+    for n in sorted(events):
+        who, what = events[n]
+        f0, f1 = st.step(n)
+        body = spots[who][1] if who in spots else who
+        if body not in rows or body == sun or (who not in spots and rows[body][3] is None and what != "turn"):
+            raise ValueError(f"turning: EVENTS, step {n}: {who!r} is neither a place nor something that goes round")
+        path = knots.setdefault((body, who in spots or rows[body][3] is None), [])
+        if what == "turn":
+            if not path or path[-1][0] < f0 - 1:
+                path.append((f0, path[-1][1] + 4 if path else 0.0))
+            path.append((f1, path[-1][1] + 360))
+            continue
+        if isinstance(what, str) and what not in AT:
+            raise ValueError(f"turning: EVENTS, step {n}: there is no event {what!r}. Use one of: {', '.join(AT)}, turn, or degrees")
+        degrees = 135.0 if what == "night" and left else AT[what] if isinstance(what, str) else float(what)
+        if who in spots:
+            goal = degrees + (180 if left else 0) - spots[who][3] + 90  # longitude 0 looks to -Y at rest
+        elif rows[body][3] == sun and isinstance(what, str):
+            if body not in lean:
+                raise ValueError(f"turning: EVENTS, step {n}: a season needs a lean: LEAN = {{{body!r}: 23.4}}")
+            goal = leans[body] + 180 + degrees
+        else:
+            goal = degrees + (180 if left else 0)
+        if central and who in spots:
+            raise ValueError(f"turning: EVENTS, step {n}: day and night of a place need the Sun at the side: leave the way round the Sun out of this shot")
+        near = {"noon": -6, "midnight": 6}.get(what, 0) * (-1 if left else 1) if who in spots else 0  # these two lie on the edge: a little to our side
+        last = path[-1][1] + 14 if path else -360
+        goal += 360 * np.ceil((last - goal) / 360)
+        path += [(f0 + (0.42 if path and goal - last > 180 else 0.35) * (f1 - f0), goal + near - 3), (f1, goal + near + 3)]
+        if who in spots:
+            tip = np.radians(lean.get(body, 0))
+            st_events[n] = {"kind": "reaches", "object": who, "around": body, "from": sun, "equals": degrees, "about": [0, round(float(np.sin(tip)), 5), round(float(np.cos(tip)), 5)]}
+        elif rows[body][3] == sun and isinstance(what, str) and rows[body][1] == "earth":
+            st_events[n] = {"kind": "reaches", "object": body + ".turn.north", "around": body, "from": sun, "equals": (360 - degrees) % 360}
+        elif rows[body][3] != sun:
+            st_events[n] = {"kind": "reaches", "object": body, "around": rows[body][3], "from": sun, "equals": degrees % 360}
+        spoken = st.voice["lines"][n - 1][2] if st.voice else ""
+        other = _other_event(f"{st.steps[n - 1][0]} . {spoken}", "place" if who in spots else "season" if rows[body][3] == sun else "moon", what) if isinstance(what, str) else None
+        if other:
+            st.odd.append({"object": f"Step{n}", "says": other, "event": what, "frames": [f0, f1], "from": f"scene.py, EVENTS, step {n}"})
+    if not knots:
+        raise ValueError("turning: EVENTS is empty: name what a step must show, such as {2: (\"Home\", \"sunrise\")}")
+    angle = {key: np.radians(_through(st.frames, path, 40 if central else 150)) for key, path in knots.items()}
+
+    # --- the bodies ---
+    st.add(name)
+    done, turned = {}, {}
+
+    def place(b):
+        _, look, _, hub, far = rows[b]
+        if b in done:
+            return done[b]
+        at = np.zeros((len(st.frames), 3))
+        if b == sun and not central:
+            at[:, 0] = side
+        elif hub is not None:
+            a = angle.get((b, False), np.zeros(len(st.frames)) + (0.8 if hub != sun else 2.2 * list(rows).index(b)))
+            if hub != sun:  # a moon: counted from where the Sun stands, seen from its planet
+                to_sun = (0 if central else side) - place(hub)[:, 0], -place(hub)[:, 1]
+                a = a + (np.unwrap(np.arctan2(to_sun[1], to_sun[0])) if central else 0)
+            turned[b] = a
+            at = place(hub) + far * k * np.stack([np.cos(a), np.sin(a), 0 * a], axis=1)
+            st.add(f"{b}.way", S.tube([(far * k * np.cos(t), far * k * np.sin(t), 0) for t in np.linspace(0, M.TAU, 97)], 0.007, 8), st.colour("#8FA3D6", flat=True), name, line=0, shadow=False, role="set")
+            st.move(f"{b}.way", **dict(zip("xyz", place(hub).T)))
+        done[b] = at
+        if look == "sun":
+            P.sun(st, b, name, tuple(at[0]), size[b])
+            return at
+        st.add(b, parent=name)
+        st.move(b, **dict(zip("xyz", at.T)))
+        tip = np.radians(lean.get(b, 0))
+        turn = st.add(b + ".lean", parent=b, turn=(0, tip, 0) if leans.get(b) == 0 else (-tip, 0, 0))
+        spin = angle.get((b, True))
+        if look == "earth":
+            P.globe(st, b + ".turn", turn, radius=size[b], axis=(1.35 if central else 1.16) if b in lean else False)
+        elif look == "moon":
+            P.moon(st, b + ".turn", turn, radius=size[b])
+        else:
+            st.add(b + ".turn", parent=turn)
+            st.part(b + ".ball", S.ball(size[b], seg=56), look, b + ".turn", rough=0.8, line=0)
+        if spin is None and hub is not None and hub != sun:
+            spin = turned[b]  # a moon always shows its planet the same side
+        if spin is not None:
+            st.move(b + ".turn", rz=spin)
+        for part, _, lat, lon, kind in [p for p in places if p[1] == b]:
+            a, c = np.radians(lat), np.radians(lon - 90)
+            up = np.array([np.cos(a) * np.cos(c), np.cos(a) * np.sin(c), np.sin(a)])
+            east = np.array([-np.sin(c), np.cos(c), 0])
+            st.add(part, parent=b + ".turn", at=tuple(up * size[b] * 0.985), turn=angles(np.stack([east, np.cross(up, east), up], axis=1)))
+            if kind == "house":
+                P.house(st, part + ".house", part, wall="#FFF1D6", roof="#E8483F")
+            else:
+                P.pin(st, part + ".pin", part)
+            s = size[b] * (0.075 if kind == "house" else 0.42)
+            st.move(part + "." + kind, sx=s, sy=s, sz=s)
+        return at
+    for b in rows:
+        place(b)
+    for b in rows:
+        if b != sun:
+            st.sunlight(sun, b, [(o, size[o]) for o in rows if eclipse and o not in (b, sun)])
+    for b in lean:  # the axis is a sign: seen by day and by night
+        for n, colour in ((".turn.rod", "#F4F1E8"), (".turn.north", "#E8483F")):
+            if b + n in st.nodes:
+                st.nodes[b + n].paint = [st.colour(colour, flat=True)]
+    for part, _, _, _, kind in places:  # lights on in the windows
+        for n in st.family(part):
+            if ".glass." in n:
+                st.nodes[n].paint, st.nodes[n].shadow = [st.colour("#FFD56B", flat=True)], False
+    subjects, light = list(rows), []
+    if not central:
+        a, b = side - hand * size[sun] * 0.55, hand * size[middle] * 1.03
+        light = X.rays(st, "Light", (a, 0, 0), (b if alone else hand * reach(middle) * k * 1.04, 0, 0), size[sun] * 0.8, size[middle] * 0.98, parent=name, into=size[middle] * 0.6 + (reach(middle) - rows[middle][2]) * k)
+    above = 14.0 if alone or central else 26.0
+    for b, (_, _, radius, hub, far) in rows.items():  # from so high that a moon behind its planet shows above it
+        if hub not in (None, sun) and not central:
+            above = max(above, min(44.0, math.degrees(math.asin(min(1, 0.92 * (radius + rows[hub][2]) / far)))))
+    if seen:
+        m, planet = seen
+        if m not in rows or rows[m][3] != planet:
+            raise ValueError(f"turning: SEEN is (moon, planet) and the moon goes round that planet; not {seen!r}")
+        r = inset * k
+        st.add("View", parent=name, at=(-hand * aside * k, 0, 0))
+        P.moon(st, "View.turn", "View", radius=r)
+        st.move("View.turn", rz=np.radians(90))
+        st.add("View.lamp", parent=name)
+        st.sunlight("View.lamp", "View")
+        subjects.append("View")
+        st.tag(f"Seen from\n{st.sheet.words(planet)}", "View", r, 1)
+    # --- words, camera and what the checks need ---
+    st.events.update(st_events)
+    st.rounds = [(b, size[b]) for b in rows] + ([("View", inset * k)] if seen else [])
+    st.put(name, "space")
+    st.plan["whole"] = [{"object": name, "apart": "bodies in space do not touch"}]
+    st.plan["solids"] = [b for b in rows]
+    for n, (_, parts, _) in enumerate(st.steps, 1):
+        for p in parts:
+            if any(w["part"] == p or w["words"] == p for w in st.wanted):
+                continue
+            if halves and p in halves[1:]:
+                st.tag(st.sheet.words(p), halves[0], size[halves[0]], n, aside=0.5 * hand if p == halves[1] else -0.5 * hand, level=-0.5, over=light)
+            elif p in rows:
+                last = next((q - 1 for q in range(n, len(st.steps) + 1) if p not in st.steps[q - 1][1]), None)
+                st.tag(st.sheet.words(p), p, size[p], n, until=last, hub=rows[p][3], under=not any(r[3] == p for r in rows.values()) or bool(seen), over=light)
+            elif p in spots:
+                st.tag(st.sheet.words(p), p, 0.5 * size[spots[p][1]], n, under=False, hub=spots[p][1], over=[spots[p][1]])
+            else:
+                raise ValueError(f"turning: STEPS, step {n} names {p!r}. It can name: {', '.join([*rows, *spots, *(halves[1:] if halves else [])])}")
+    if not central:
+        subjects.remove(sun)  # it may be cut off by the edge: what it lights matters more
+    st.subject(*subjects)
+    st.plan["in_frame"] += [{"object": b, "margin": 0.02, "least": 0.0, "tall": round(float(np.ptp(st.family_verts(b, 0)[:, 2])), 3)} for b in subjects]
+    for n, (_, parts, _) in enumerate(st.steps, 1):
+        for p in sorted({p for p in parts if p in spots} | {who for who, _ in [events.get(n, (None, None))] if who in spots}):
+            f0, f1 = st.step(n)
+            what = asked.get(n) if events.get(n, (None,))[0] == p else None
+            st.shows.append({"object": p, "around": spots[p][1], "radius": round(size[spots[p][1]], 4), "lamp": sun, "frames": [(f0 + f1) // 2, f1],
+                             "state": "day" if what in BY_DAY else "night" if what in ("night", "midnight") else "", "from": f"scene.py, EVENTS, step {n}"})
+    across = (0.06, 0.94) if central else (0.08, 0.62) if alone else (0.05, 0.78)
+    st.finish(above=above, across=across if hand > 0 else (1 - across[1], 1 - across[0]), corner=not central)
+    if seen:  # lit from the side the people see; measured from where the camera is, because the picture stands beside the middle
+        m, planet = seen
+        to_sun, to_moon = done[sun] - done[planet], done[m] - done[planet]
+        t = np.arctan2(to_moon[:, 1], to_moon[:, 0]) - np.arctan2(to_sun[:, 1], to_sun[:, 0])
+        toward = np.stack([st.world("Camera", i)[:3, 3] - st.world("View", i)[:3, 3] for i in range(len(st.frames))])
+        toward /= np.linalg.norm(toward, axis=1)[:, None]
+        right = np.cross((0, 0, 1), toward)
+        right /= np.linalg.norm(right, axis=1)[:, None]
+        way = -np.cos(t)[:, None] * toward + np.sin(t)[:, None] * right
+        st.move("View.lamp", **dict(zip("xyz", (np.array(st.path("View")) + 20 * way).T)))
+    ways = [(0, 0, 0)] if central else [(-hand * f * (side * hand), 0, 0) for f in np.linspace(0, 1, 9)]
+    _clear_sky(st, sun, [(off, 2.05 * size[sun] if n == 0 else 1.05 * max(size[sun], size[middle])) for n, off in enumerate(ways)])
+    return st
+
+
+def _clear_sky(st, lamp, spots):
+    """Take away the stars that would shine through the glow and the beam of a lamp: [(way from the lamp, radius)]."""
+    stars = st.nodes["Stars"].mesh
+    n = len(S.ball(0.1, seg=6).v)
+    v, gone = stars.v.reshape(-1, n, 3), np.zeros(len(stars.v) // n, bool)
+    for i in np.linspace(0, len(st.frames) - 1, 12).astype(int):
+        m, eye = st.world("Stars", i), st.world("Camera", i)[:3, 3]
+        way = np.einsum("nj,kj->nk", v.mean(axis=1), m[:3, :3]) + m[:3, 3] - eye  # not @: on some Macs that warns of an overflow with plain small numbers
+        for off, radius in spots:
+            c = st.world(lamp, i)[:3, 3] + off - eye
+            t = np.maximum(0, np.einsum("nj,j->n", way, c) / (way * way).sum(axis=1))
+            gone |= np.linalg.norm(way * t[:, None] - c, axis=1) < radius
+    faces = len(stars.f) // len(gone)
+    new = np.cumsum(~gone) - 1
+    st.nodes["Stars"].mesh = S.mesh(v[~gone].reshape(-1, 3), [tuple(int(new[q // n] * n + q % n) for q in f) for k, f in enumerate(stars.f) if not gone[k // faces]])
+
+
+def _through(frames, knots, most):
+    """A smooth way through (frame, degrees) knots that never turns back; before the first and after the last it goes on at the same pace.
+    most: how many degrees it may pass before the first: beside the Sun few, so that it is not behind it while the first lines are spoken."""
+    x, y = (np.array(v, float) for v in zip(*sorted(knots)))
+    pace = (y[-1] - y[0]) / (x[-1] - x[0]) if len(x) > 1 else 300 / (frames[-1] - frames[0])
+    first, last = min(pace * (x[0] - frames[0]), most), min(pace * (frames[-1] - x[-1]), 75)
+    x = np.concatenate([[frames[0] - 1], x, [frames[-1] + 1]])
+    y = np.concatenate([[y[0] - max(first, 1)], y, [y[-1] + max(last, 1)]])
+    d = np.diff(y) / np.maximum(np.diff(x), 1e-6)
+    m = np.concatenate([[d[0]], 2 * d[:-1] * d[1:] / np.maximum(d[:-1] + d[1:], 1e-9), [d[-1]]])
+    i = np.clip(np.searchsorted(x, frames, "right") - 1, 0, len(x) - 2)
+    h = np.maximum(x[i + 1] - x[i], 1e-6)
+    t = (frames - x[i]) / h
+    return (y[i] * (1 + 2 * t) * (1 - t) ** 2 + m[i] * h * t * (1 - t) ** 2 + y[i + 1] * t * t * (3 - 2 * t) - m[i + 1] * h * t * t * (1 - t))
+
+
+def _done(st, name, tall, close=None, dim=0.45, stay=True, **layout):
+    """close: (step, parts), or a list of them: from that step on those parts fill the picture. The name of the whole goes back out."""
+    st.subject(name)
+    st.plan["in_frame"].append({"object": name, "margin": 0.02, "tall": round(tall or float(np.ptp(st.family_verts(name, 0)[:, 2])), 3)})
+    st.point_out(stay, dim=dim)
+    views = [close] if isinstance(close, tuple) else list(close or [])
+    for n, v in enumerate(views):
+        if not (isinstance(v, tuple) and len(v) == 2 and isinstance(v[0], int) and v[1] and not isinstance(v[1], str)):
+            raise ValueError(f"CLOSE: write (3, [\"Crank\", \"Rod\"]), or a list of them, not {v!r}")
+        if not (views[n - 1][0] if n else 1) < v[0] <= len(st.steps):
+            raise ValueError(f"CLOSE: the steps must go up, from step 2 to step {len(st.steps)}: step {v[0]} does not fit")
+    st.finish(views=views, **layout)
+    if views:  # the whole stays in the picture until the camera moves in, then the parts of each view
+        whole, seen = st.plan["in_frame"].pop(), []
+        for (_, parts, _, there), end in zip(st.views, [v[2] for v in st.views[1:]] + [st.last]):
+            for p in parts:
+                high = [float(np.ptp(st.family_verts(p, f - st.first)[:, 2])) for f in (there, (there + end) // 2, end)]
+                seen.append({**whole, "object": p, "frames": [there, end], **({} if p == name else {"least": 0.0, "tall": round(high[0], 3)})})
+                if p != name and np.ptp(high) > 0.04 * max(high):  # it turns, so its height says nothing
+                    del seen[-1]["tall"]
+                    seen[-1]["turns"] = True
+        st.plan["in_frame"] += seen
+    return st

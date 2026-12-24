@@ -1,0 +1,66 @@
+---
+name: check-3d
+description: Renders stills of a checked shot, asks yes-or-no questions about them, and settles every warning. Use after build-3d passes and before anyone sees the work.
+triggers:
+  - check the animation
+  - physics check
+  - review before showing
+---
+
+# Look at the pictures
+
+Do this for one shot at a time. The rules that a script can decide have passed already:
+[references/faults.md](references/faults.md) lists them. Only when a fault names a key of `checks.json` that you do not know:
+[references/checks.md](references/checks.md) has the format, [references/contacts.md](references/contacts.md) the lists for contacts,
+feet and joints, and [references/facts.md](references/facts.md) what `check` in a row of `facts.json` can prove.
+
+1. Make the stills:
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py stills <movie> <shot>
+```
+
+2. Get the next sheet and its questions:
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py look <movie>
+```
+
+3. Open the picture it names. Read the four digits in the yellow bar.
+4. Answer each question from the picture, one by one, with `yes` or `no`. Behind each question stands which answer
+   means a fault: `yes` for "Is a part cut off?", `no` for "Can you read the label?". When you see a fault, add the
+   frame number above that picture: `yes@120` or `no@120`. Not sure is a fault: answer as if you saw it.
+5. Give your answers in the order of the questions, with commas and no spaces:
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py look <movie> <sheet> <code> no,no,yes@120
+```
+
+6. Repeat steps 2 to 5 until it says that every sheet is answered.
+7. A fault you saw is printed with an id and a `change:` line. Go to `build-3d`, make the change, then begin here again.
+
+## Warnings
+
+**Only a FAIL or BAD INPUT can end the work. A warning never does: correct it, or accept it with a reason.** Do one of the two for each, before the video
+can be exported:
+
+- **Correct it**: make the change in its `change:` line and check again. It is gone from the next check.
+- **Accept it**, when it is right as it is, or when you cannot change it and the picture is still clear. Say what you
+  compared or why it is meant:
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py answer <movie> <id> "<reason, one sentence>"
+```
+
+The owner reads every reason in the report.
+
+One question is about the whole film: do the shots together show everything that the goal and the request ask for? Read
+the request again. If something is missing, correct it now, before a shot is rendered. If not, answer with the shot that shows each thing.
+
+The sheet `<shot>-facts-1` lists the facts that no number can decide. Open the page of each row, then answer `yes` only
+when the page and the picture both say it. These go into the report as one list.
+
+## Verdict
+
+- **PASS**: `status` shows `look done` for every shot, and no warning is open. Go to `export-3d`.
+- **FAIL**: you saw a fault. Go to `build-3d` with its id. After 3 failed repairs of the same one, report it.
