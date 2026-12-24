@@ -1,0 +1,24 @@
+{
+  "host": "http://localhost:11434",
+  "model": "phonon",
+  "voice": "",
+  "voices": ["default", "Zoey", "Easton"],
+  "whisper_model": "small.en",
+  "confirm_model": "medium.en",
+  "takes": 3,
+  "max_takes": 10,
+  "loudness": -16,
+  "true_peak": -1.5,
+  "rate": 48000,
+  "channels": 1,
+  "max_gap": 1.5,
+  "pace": [140, 200],
+  "hard_words": [],
+  "out": "voice-out",
+  "sample_lines": 2,
+  "lines": [
+    {"say": "A steam engine turns heat into motion.", "after": 0.8},
+    {"say": "Hot steam pushes a piston, and the piston turns the wheels.", "after": 0.8},
+    {"say": "Early engines were slow, but people were amazed.", "after": 0.3, "new_passage": true}
+  ]
+}

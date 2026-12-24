@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""The start and end of every script word in a finished voice file, as plain JSON.
+
+  word_times.py --script script.txt --whisper-model medium.en voice.wav --out words.json
+  word_times.py --selftest
+words.json: [{"word": "The", "start": 0.51, "end": 0.6}, ...], seconds, one entry for each script word, in order.
+A word with "estimated": true shares one heard word with its neighbours ("twenty-five" heard as "25").
+Whisper finds the words; where a word starts or ends at a pause, the time is moved to the sound itself.
+Exit: 0 written, 1 the file does not say the script (nothing written), 2 bad input or setup.
+"""
+import argparse, json, os, sys
+
+sys.dont_write_bytecode = True  # this folder is read-only once installed
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "voice-check", "scripts"))
+import check_take as c  # noqa: E402
+
+np = c.np
+QUIET, PAUSE = -40, 0.09  # dB under speech level; seconds. A shorter gap is the closed part of a "t" or "k"
+
+
+def snap(times, x, sr):
+    """Move word edges that touch a pause to where the sound stops and starts. times: [[start, end], ...]"""
+    hop = int(c.HOP * sr)
+    e = np.sqrt((c.frames(x, hop, hop) ** 2).mean(1) + 1e-14)
+    level = c.db(e / np.percentile(e, 95))
+    quiet = level < QUIET
+    for a, b in c.runs(~quiet, 1):
+        if b - a < 6 and a and b < len(quiet):
+            quiet[a:b] = True  # a tick shorter than 30 ms inside a pause is not a word
+    pauses = [(a * c.HOP, b * c.HOP) for a, b in c.runs(quiet, int(PAUSE / c.HOP))]
+    out = [list(t) for t in times]
+    for i in range(len(out) + 1):
+        lo = sum(times[i - 1]) / 2 if i else 0.0
+        hi = sum(times[i]) / 2 if i < len(times) else len(x) / sr
+        near = [p for p in pauses if p[0] < hi and p[1] > lo and (not i or p[0] > out[i - 1][0])]  # one pause, one gap
+        if near:
+            a, b = max(near, key=lambda p: p[1] - p[0])
+            if i and a > times[i - 1][0]:
+                out[i - 1][1] = a
+            if i < len(out) and b < times[i][1] + 0.05:
+                out[i][0] = b
+    return out
+
+
+def match(script, words):
+    """Give every script word its heard time. -> [{"word", "start", "end"}] or a list of what differs"""
+    norm = lambda t: "".join(c.normal(t))  # noqa: E731
+    said, i, j, out = [w for w in script.split() if norm(w) or any(ch.isalnum() for ch in w)], 0, 0, []
+    while i < len(said):
+        # the smallest group of script words that equals a group of heard words
+        found = next(((m, n) for size in range(2, 16) for m in range(1, size) for n in [size - m]
+                      if i + m <= len(said) and j + n <= len(words)
+                      and norm(" ".join(said[i:i + m])) == norm(" ".join(w[0] for w in words[j:j + n]))), None)
+        if not found:
+            return [], f"script {' '.join(said[i:i + 4])!r}, heard {' '.join(w[0] for w in words[j:j + 4])!r}"
+        m, n = found
+        a, b = words[j][1], words[j + n - 1][2]
+        share = np.cumsum([0] + [len(w) for w in said[i:i + m]]) / sum(len(w) for w in said[i:i + m])
+        for k in range(m):
+            out.append({"word": said[i + k], "start": a + (b - a) * share[k], "end": a + (b - a) * share[k + 1], **({"estimated": True} if m > 1 else {})})
+        i, j = i + m, j + n
+    return (out, "") if j == len(words) else ([], f"extra words at the end: {' '.join(w[0] for w in words[j:])!r}")
+
+
+def word_times(x, sr, script, model):
+    out, wrong = match(script, c.transcribe(x, sr, model))
+    if out:
+        for w, (a, b) in zip(out, snap([(w["start"], w["end"]) for w in out], x, sr)):
+            w["start"], w["end"] = round(float(a), 3), round(float(max(b, a + 0.02)), 3)
+        if any(q["start"] <= p["start"] for p, q in zip(out, out[1:])):
+            return [], "the word times are not in order"
+    return out, wrong
+
+
+def selftest():
+    sr, rng = 24000, np.random.default_rng(1)
+    gap = lambda s: rng.normal(0, 1e-4, int(s * sr))  # noqa: E731
+    x = np.concatenate([gap(0.5), c.voice(sr, 0.6), gap(0.4), c.voice(sr, 0.5), gap(0.5)])
+    # Whisper often lets a word swallow the pause before it; the true starts are 0.5 and 1.5
+    got = snap([(0.3, 1.0), (1.05, 2.0)], x, sr)
+    assert abs(got[0][0] - 0.5) < 0.03 and abs(got[1][0] - 1.5) < 0.03 and abs(got[1][1] - 2.0) < 0.03, got
+    assert abs(got[0][1] - 1.1) < 0.03, got
+    y = x.copy()
+    y[int(1.3 * sr):int(1.31 * sr)] += 0.01
+    assert abs(snap([(0.3, 1.0), (1.05, 2.0)], y, sr)[1][0] - 1.5) < 0.03
+    # a first word that starts in the opening quiet must not hand the same edge to the second word
+    got = snap([(0.0, 0.8), (0.8, 1.1), (1.5, 2.0)], x, sr)
+    assert abs(got[0][0] - 0.5) < 0.03 and got[1][0] == 0.8, got
+    try:
+        import whisper.normalizers  # noqa: F401
+    except ImportError:
+        print("word_times selftest: edges snap to the sound; matching SKIPPED, no Whisper here")
+        return 0
+    w = lambda *t: [(s, n * 1.0, n + 1.0, 0.9) for n, s in enumerate(t)]  # noqa: E731
+    out, _ = match("It has twenty-five birds - yes.", w("It", "has", "25", "birds", "yes."))
+    assert [o["word"] for o in out] == ["It", "has", "twenty-five", "birds", "yes."] and out[3]["start"] == 3
+    out, _ = match("About six thousand birds.", w("About", "6,000", "birds."))
+    assert [o["start"] for o in out][::3] == [0, 2] and out[1]["estimated"] and 1 < out[2]["start"] < 2
+    assert match("One two three.", w("One", "three."))[1] and match("One.", w("One", "two."))[1]
+    print("word_times selftest: edges snap to the sound, numbers match, a wrong word is refused")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("wav", nargs="?"), ap.add_argument("--script"), ap.add_argument("--whisper-model"), ap.add_argument("--out")
+    ap.add_argument("--selftest", action="store_true")
+    a = ap.parse_args()
+    if a.selftest:
+        return selftest()
+    if not (a.wav and a.script and a.whisper_model and a.out):
+        ap.error("give the wav, --script, --whisper-model and --out")
+    out, wrong = word_times(*c.read_wav(a.wav), open(a.script, encoding="utf-8").read(), c.load_whisper(a.whisper_model))
+    if wrong:
+        print(f"word_times: the file does not say the script: {wrong}", file=sys.stderr)
+        return 1
+    json.dump(out, open(a.out, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+    print(f"word_times: {len(out)} words, {out[0]['start']} to {out[-1]['end']} s")
+    return 0
+
+
+if __name__ == "__main__":
+    c.use_whisper_python()
+    sys.exit(main())

@@ -7,7 +7,7 @@
 Exit: 0 ok, 3 unreachable, 4 model missing, 5 not a speech model, 6 unknown voice, 7 text too long, 8 bad audio,
 9 Ollama answered an HTTP error, 10 timed out.
 """
-import argparse, json, sys, threading, time, urllib.error, urllib.request
+import argparse, json, socket, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 MAX_CHARS = 4096  # Ollama's per-request input limit for speech
@@ -27,8 +27,8 @@ def call(host, path, body=None):
             return r.read()
     except urllib.error.HTTPError as e:
         die(9, f"Ollama answered HTTP {e.code} for {path}: {e.read()[:300].decode(errors='replace')}")
-    except (TimeoutError, urllib.error.URLError) as e:
-        if isinstance(e, TimeoutError) or isinstance(e.reason, TimeoutError):
+    except (socket.timeout, urllib.error.URLError) as e:  # before Python 3.10 it is not a TimeoutError
+        if isinstance(e, socket.timeout) or isinstance(e.reason, socket.timeout):
             die(10, f"Ollama did not answer {path} within {TIMEOUT} s. Retry, or split the passage.")
         die(3, f"Ollama is not reachable at {host}. Start Ollama, or give the session's host.")
     except OSError:

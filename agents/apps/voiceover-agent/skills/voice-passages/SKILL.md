@@ -34,6 +34,12 @@ version, the brief version and the passage text. Record the key with the take.
   so only those passages are re-voiced.
 - Store takes at the paths the session names, one file per passage, named by index and key.
 
+## Takes
+
+Some engines read the same text differently every time. Voice each passage as many times as the session
+says, check every take, throw out each FAIL and keep the cleanest. Stop at the session's limit and report;
+do not lower the check to get a take through.
+
 ## One request per passage
 
 Send one synthesis request for each passage, with the same brief, voice and output settings every
@@ -43,7 +49,9 @@ words; ask the session how to split it instead.
 ## Engine option
 
 When the session names an Ollama speech model, follow `references/ollama-phonon.md` for the check and the
-request. Any other engine the session names is used as the session says. The helper has no default engine.
+request. To do the whole job in one run, follow `references/local-run.md`, which also covers the audition when no
+voice is fixed. Any other engine the session names is used as the session says. A local Ollama speech model is the
+one to recommend when the session has no engine; it is never used without the session's yes.
 
 ## Must not
 
