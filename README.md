@@ -62,6 +62,7 @@ group, change its `group` and move its folder in the same PR.
 | | `story-agent` | Routes one story to a single engine and drafts only there: causal beats, perspective shift, promise and payoff, fortune curve, or a short attention video |
 | | `direct-video-agent` | Generates an mp4 with h3.c from a local MiniMax-H3 snapshot. It is not the HTML motion renderer |
 | | `voiceover-agent` | Adds a voice-over to a video: fixed brief, keyed passages, per-passage check, mix to the session's targets, repair only what fails |
+| | `motion-3d-agent` | Makes 3D cartoon animations from code: plan, build, physics and gesture check, parallel render, export under 50 MB |
 | Research and data (`research`) | `research-agent` | Answers engineering research questions with sourced findings |
 | | `data-analysis-agent` | Explores data, writes SQL, validates quality, runs statistics; aggregates only |
 | | `bioinfo-agent` | Nextflow pipelines, single-cell QC and scvi-tools modelling, question scoping |
