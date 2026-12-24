@@ -169,9 +169,9 @@ def skin(f, lo, hi, cell=0.03):
 
 
 def tube(points, radius, seg=16, head=0.0):
-    """A closed rod along (x, y, z) points. head: length of an arrow head at the end, 0 for none."""
+    """A closed rod along (x, y, z) points. radius: one number, or one for each point. head: length of an arrow head at the end, 0 for none."""
     p = np.array(points, float)
-    r = np.full(len(p), float(radius))
+    r = np.array(np.broadcast_to(np.asarray(radius, float), (len(p),)))
     if head:
         run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
         neck = run[-1] - head
@@ -359,3 +359,111 @@ def patch(f, centre, out, shapes, lift=0.01, clear=None, rings=8, seg=40):
             return mesh(v[""], faces), {k: x for k, x in v.items() if k}
         lift *= 1.12
     raise ValueError("patch: cannot clear the surface; make the patch smaller or split the move")
+
+
+# --- detail: uneven surfaces, and a second colour painted on ---
+def noise(size, seed=1):
+    """A smooth random field, about -1..1, whose bumps are `size` metres wide."""
+    table = np.random.default_rng(seed).uniform(-1, 1, (24, 24, 24))
+
+    def f(p):
+        q = np.asarray(p, float) / size
+        i = np.floor(q).astype(int)
+        t = q - i
+        t = t * t * (3 - 2 * t)
+        out = 0.0
+        for a in (0, 1):
+            for b in (0, 1):
+                for c in (0, 1):
+                    w = np.abs(1 - a - t[..., 0]) * np.abs(1 - b - t[..., 1]) * np.abs(1 - c - t[..., 2])
+                    out = out + w * table[(i[..., 0] + a) % 24, (i[..., 1] + b) % 24, (i[..., 2] + c) % 24]
+        return out
+    return f
+
+
+def rough(f, size, depth, seed=1):
+    """f with an uneven surface: bumps `size` wide and up to `depth` high. For rock, soil, bark, bread, a mountain."""
+    n, m = noise(size, seed), noise(size * 0.45, seed + 1)
+    return lambda p: f(p) - depth * (0.7 * n(p) + 0.3 * m(p))
+
+
+def patches(size, seed=1, share=0.0):
+    """A pattern for `painted`: irregular blots, as on a cow. share: more than 0 for more of them, less for fewer."""
+    n = noise(size, seed)
+    return lambda p: (-n(p) - share) * size * 0.5
+
+
+def tiles(size, gap, seed=1):
+    """A pattern for `painted`: uneven tiles with lines `gap` wide between them, as on a giraffe or dry mud."""
+    jitter = np.random.default_rng(seed).uniform(0.1, 0.9, (16, 16, 16, 3))
+
+    def f(p):
+        q = np.asarray(p, float) / size
+        i, near = np.floor(q).astype(int), []
+        for step in np.ndindex(3, 3, 3):
+            j = i + np.array(step) - 1
+            near.append(np.linalg.norm(q - j - jitter[j[..., 0] % 16, j[..., 1] % 16, j[..., 2] % 16], axis=-1))
+        near = np.sort(np.stack(near), axis=0)
+        return (gap - (near[1] - near[0]) * size) / 2
+    return f
+
+
+def stripes(wide, axis="X", wobble=0.3, seed=1):
+    """A pattern for `painted`: bands across an axis, each `wide` metres. wobble 0 for straight ones."""
+    k, n = "XYZ".index(axis), noise(wide * 3, seed)
+    return lambda p: np.sin((np.asarray(p, float)[..., k] / wide + wobble * 2 * n(p)) * TAU / 2) * wide / 3.2
+
+
+def painted(f, pattern, lo, hi, cell=0.03):
+    """`skin` in two colours: the second where the pattern is below 0. Give st.part two colours: ["#base", "#pattern"]."""
+    m = skin(f, lo, hi, cell)
+    d, v, new = pattern(m.v), m.v.tolist(), {}
+
+    def border(a, b):  # the one point on this edge where the colour changes; both faces beside it share it
+        key = (min(a, b), max(a, b))
+        if key not in new:
+            a, b = key
+            t = min(0.85, max(0.15, d[a] / (d[a] - d[b])))
+            new[key] = len(v)
+            v.append((m.v[a] + t * (m.v[b] - m.v[a])).tolist())
+        return new[key]
+    faces, slots = [], []
+    for q in m.f:
+        inside = [d[i] < 0 for i in q]
+        turns = [k for k in range(len(q)) if inside[k] != inside[k - 1]]
+        if not turns:
+            faces.append(q)
+            slots.append(int(inside[0]))
+            continue
+        ring = []  # the corners in order, with the border points between them
+        for k in range(len(q)):
+            if inside[k] != inside[k - 1]:
+                ring.append((border(q[k - 1], q[k]), None))
+            ring.append((q[k], inside[k]))
+        cuts = [k for k, (_, side) in enumerate(ring) if side is None]
+        if len(cuts) == 4:  # both colours meet crosswise: the first colour goes through the middle
+            for a, b in zip(cuts, cuts[1:] + [cuts[0] + len(ring)]):
+                part = [ring[k % len(ring)] for k in range(a, b + 1)]
+                if part[1][1]:
+                    faces.append([i for i, _ in part])
+                    slots.append(1)
+            faces.append([i for i, side in ring if not side])
+            slots.append(0)
+            continue
+        for a, b in ((cuts[0], cuts[1]), (cuts[1], cuts[0] + len(ring))):
+            part = [ring[k % len(ring)] for k in range(a, b + 1)]
+            faces.append([i for i, _ in part])
+            slots.append(int(part[1][1]))
+    return mesh(v, faces, slots)
+
+
+def curve(points, count=16):
+    """A smooth line through these points, for `tube`: a tail, a cable, a handle, a horn."""
+    p = np.array(points, float)
+    p = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out = []
+    for t in np.linspace(0, len(p) - 3 - 1e-9, count):
+        i, u = int(t), t % 1
+        a, b, c, e = p[i:i + 4]
+        out.append(0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - e) * u * u + (3 * b - a - 3 * c + e) * u ** 3))
+    return np.array(out)

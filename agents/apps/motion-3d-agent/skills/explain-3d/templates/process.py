@@ -5,6 +5,7 @@ import numpy as np
 
 import explain as X
 import motion as M
+import parts as P
 import shapes as S
 import templates as T
 

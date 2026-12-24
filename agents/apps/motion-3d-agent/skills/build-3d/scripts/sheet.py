@@ -3,6 +3,7 @@
 The scene takes its sizes from here, and make_checks.py turns every row into a fact for check-3d.
 """
 import json
+import math
 import os
 import re
 
@@ -89,6 +90,48 @@ class Sheet:
         return part
 
 
+NUMBERS = {w: n for n, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)}
+PARTS = {"half": 1 / 2, "third": 1 / 3, "quarter": 1 / 4, "fifth": 1 / 5, "tenth": 1 / 10}
+SIZES = r"(?:tall|high|wide|long|deep|thick|across|height|width|length|taller|higher|wider|longer|deeper|thicker)"
+N = r"(\d+(?:\.\d+)?|" + "|".join(NUMBERS) + ")"
+
+
+def compared(text, sheet, near=()):
+    """What is wrong with a comparison in a caption, such as "as tall as three doors", or None. Lengths only: twice as big may mean
+    the volume. near: the parts this caption points at. It can be wrong about what a caption means, so it only warns."""
+    t = " ".join(text.lower().replace("-", " ").split())
+    if not re.search(rf"\b{SIZES}\b", t):
+        return None
+    found = re.search(rf"\b{N} times\b|\bas \w+ as {N} (?!times)[a-z]|\b(twice|double)\b|\b(half|third|quarter|fifth|tenth)s?\b", t)
+    if not found:
+        return None
+    digit, count, twice, part = found.groups()
+    word = digit or count
+    said = 2.0 if twice else PARTS[part] if part else NUMBERS.get(word) or float(word)
+    if part:
+        many = re.search(rf"\b{N} {part}s\b", t)
+        said *= (NUMBERS.get(many[1]) or float(many[1])) if many else 1
+    before = t[:found.start(next(k for k in range(1, 5) if found[k]))][-24:]
+    low, high = (0.95, 1.05)
+    if re.search(r"\b(less than|under|below|not quite|almost|nearly|just under)\b", before):
+        low, high = 0.8, 1.0
+    elif re.search(r"\b(more than|over|above|at least|just over)\b", before):
+        low, high = 1.0, 1.5
+    elif re.search(r"\b(about|around|roughly|some)\b", before):
+        low, high = 0.9, 1.1
+    rows = sheet.sized()
+    size = {p: r["number"] for p, r in rows.items()}
+    named = {p for p in size if re.search(rf"\b{re.escape(p.lower())}(s|es)?\b", t)} | (set(near) & set(size))
+    pairs = [(a, b) for a in size for b in size if a != b and (size[a] > size[b]) == (said > 1) and len({a, b} & named) >= min(2, len(named))]
+    if not pairs or not named:
+        return None
+    a, b = min(pairs, key=lambda p: abs(math.log(size[p[0]] / size[p[1]] / said)))
+    true = size[a] / size[b]
+    if low <= true / said <= high:
+        return None
+    return f"the caption {text!r} says {said:.3g} times, but the numbers of {a} and {b} give {true:.3g} times"
+
+
 def load(folder):
     return Sheet(os.path.join(folder, "facts.json"))
 
@@ -161,6 +204,7 @@ def facts(sheet, shot):
             f0, f1 = shot.step(check["step"])
             check = {k: v for k, v in check.items() if k != "step"}
             check.update({"frames": [f0, f1]} if check["kind"] in ("moves", "turns", "orbits", "rate") else {"frame": f1 - 6})
+        doubt = next((d for w in words for d in [compared(w, sheet, [p for c, parts, _ in shot.steps if c == w for p in parts])] if d), None)
         fact = {"id": f"row {n}", "from": f"facts.json, row {n}", "claim": r.get("claim", r.get("note")), "shown": r["shown"]}
         if check != "note":
             fact.update(source=[{"title": r.get("title", ""), "url": u} for u in ([r["source"]] if isinstance(r["source"], str) else r["source"])], quote=r["quote"])
@@ -168,6 +212,8 @@ def facts(sheet, shot):
             fact["number"] = f"{r['number']} {r['unit']}"
         if r.get("note"):
             fact["note"] = r["note"]
+        if doubt:
+            fact["doubt"] = doubt
         out.append({**fact, "check": "eye" if check in (None, "look") else check, **({"labels": labels} if labels else {})})
     for text, names in texts.items():
         if set(names) - told:

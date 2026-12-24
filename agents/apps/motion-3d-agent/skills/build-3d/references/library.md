@@ -54,6 +54,11 @@ raises an arm; `face(...)` puts the same talking face on any body. Speaking move
 `outdoors`, `indoors`, `space`, `underwater` set the floor, the background and its colours. Things to put in them:
 `cloud`, `tree` (`kind="round"` or `"pine"`), `bush`, `rock`, `table`, `stand`.
 
+## `parts.py`: ready things
+
+`animal`, `person`, `door`, `house`, `mountain`, with their details on: [templates.md](templates.md#ready-things). For your own:
+`rough` makes a surface uneven, `painted` lays a second colour on it (`stripes`, `patches`, `tiles`), `curve` smooths a path for `tube`.
+
 ## `voice_draft.py`: a placeholder voice
 
 Turns `lines.json` into `voice.wav` and `voice.json`: the shot's length, the frame of every *starred* word

@@ -272,7 +272,7 @@ def judge(st, checks):
                 # hidden on one side by a subject, and ending in the open on the other: not a gap between two subjects
                 sides = [[main.get(names[own[a + x, b]]) if own[a + x, b] >= 0 else None for a, b in cells if own[a + x, b] != j] for x in (-1, 1)]
                 covered = [sum(q is not None for q in s) / len(s) for s in sides]
-                if max(covered) > 0.5 and min(covered) < 0.3:
+                if max(covered) > 0.5 and min(covered) < 0.3 and len(max(parts, key=len)) < 500:  # a hill seen at large elsewhere is no riddle
                     who = next(q for q in sides[covered.index(max(covered))] if q)
                     bad("20 framing", names[j], i, f"a small piece of it shows beside {who} and looks like a stray part: move it", "WARN")
     for name, ends in st.arrows.items():

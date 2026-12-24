@@ -720,6 +720,7 @@ def stills_sheet(m, s, k, picks, folder, d, samples, subjects, asked):
     q = [ask(f"Is a part of {' or '.join(subjects) or 'the subject'} cut off by the edge of a picture?", "no", "scene.py: a larger margin, or the frames in which it may leave"),
          ask("Does a thing float above what should hold it, or sink into it?", "no", "scene.py: correct its height"),
          ask("Do two things pass through each other that should not?", "no", "scene.py: move them apart"),
+         ask("Does an animal, a person or a vehicle show too few or too many legs, arms, wings or wheels?", "no", "scene.py: turn it, so that all of them can be seen, or correct their number"),
          ask("Is a picture almost black, washed out or a single colour?", "no", "scene.py: other colours, or another camera place"),
          ask("Does the line of a label run over another thing, so that it could mean that one?", "no", "scene.py: name that part in another step, or move the thing in the way"),
          ask("Cover the labels in your mind: is there a thing that you could not name, or that is too small to make out?", "no", "scene.py: make it larger, give it its typical shape and colour, or leave it out")]
@@ -987,7 +988,7 @@ def do_new(a):
 def do_calls(name):
     """Read from the source, so the list is always the library as it is."""
     found = 0
-    for owner, file, about in (("st", "shot", "the shot"), ("st", "stage", ""), ("S", "shapes", "shapes, in any units"), ("X", "explain", "showing an idea"), ("M", "motion", "numbers for st.move, one per frame")):
+    for owner, file, about in (("st", "shot", "the shot"), ("st", "stage", ""), ("S", "shapes", "shapes, in any units"), ("P", "parts", "ready things, with their details on"), ("X", "explain", "showing an idea"), ("M", "motion", "numbers for st.move, one per frame")):
         tree = ast.parse(data(os.path.join(BUILD, file + ".py")).decode())
         body = tree.body if owner != "st" else next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in ("Shot", "Stage")).body
         fns = [f for f in body if isinstance(f, ast.FunctionDef) and not f.name.startswith("_") and (f.name in IN_SHOT if owner == "st" else f.name not in NOT_THERE)]

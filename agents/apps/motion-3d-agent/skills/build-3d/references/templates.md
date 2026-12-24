@@ -31,6 +31,31 @@ to rest after the last. The voice never drives it: it moves the mouth only. `WIN
 | `st.step(n)` | First and last frame of step `n`, for `X.flow` and `X.appear` |
 | `st.colour("#E8483F", glow=0.5)` | A paint for `X.flow` |
 
+## Ready things
+
+Take one before you build your own. They stand on z = 0, in metres, with their details on. In `THINGS`: `("Giraffe", P.animal)`.
+In `BUILD` and `SCENERY`: `P.house(st, "House", name, (1, 0, 0))`.
+
+| Call | Gives |
+| --- | --- |
+| `P.animal` | `Dog`, `Cat`, `Horse`, `Zebra`, `Cow`, `Giraffe`, `Elephant`: the name says which, or `kind="cow"`. Another coat: `coat=`, `pattern=` |
+| `P.person`, `P.door`, `P.house` | For a size comparison, or a setting |
+| `P.mountain` | `top="#F7FBFF"` is snow. A volcano: `crater=0.2`, and `open_front=True` to look inside |
+
+A thing of your own looks bare in one smooth colour. Add detail in this order:
+
+```python
+f = S.rough(f, 0.3, 0.02)                                       # uneven: rock, bread, bark, soil
+mesh = S.painted(f, S.stripes(0.1), lo, hi, 0.03)               # a second colour: S.stripes, S.patches, S.tiles
+st.part("Body", mesh, ["#F5F3EC", "#2B2B33"], name)             # two colours: base, pattern
+st.part("Rim", S.tube(S.curve(points), 0.02), "#D9B65A", name)  # then small parts: a rim, a handle, screws
+```
+
+An animal, a person or a vehicle must show the right number of legs, arms and wheels. `sizes` turns things by itself
+when it compares heights; elsewhere give `turn=-0.5`.
+
+A comparison in a caption, such as "as tall as three doors", is checked against the numbers. Not exact? Say "almost" or "about".
+
 Recipes, inside a function of `ACTIONS` or `BUILD`, for step `n`:
 
 ```python

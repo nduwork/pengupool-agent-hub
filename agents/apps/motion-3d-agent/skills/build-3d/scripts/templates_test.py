@@ -14,6 +14,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "check-3d", "scripts")]
 import make_checks  # noqa: E402
+import sheet  # noqa: E402
 from preflight import load, run  # noqa: E402
 
 TEMPLATES = os.path.join(HERE, "..", "..", "explain-3d", "templates")
@@ -46,11 +47,40 @@ def refused(what, folder, source, rows, *say, **more):
     raise AssertionError(f"accepted: {what}")
 
 
+def ready_parts(folder):
+    """Every ready thing of parts.py passes every rule beside a person, and wrong comparisons in captions are found."""
+    import parts
+    with open(os.path.join(TEMPLATES, "sizes.py"), encoding="utf-8") as f:
+        source = re.sub(r'(?m)^PLACE = .*$', 'PLACE = "outdoors"', re.sub(r'(?m)^MEASURE = .*$', 'MEASURE = "height"', f.read()))
+    things = {**{k.capitalize(): "P.animal" for k in parts.KINDS}, "Door": "P.door", "House": "P.house",
+              "Mountain": "P.mountain", "Volcano": "lambda st, n: P.mountain(st, n, crater=0.2, top=\"#FF8A2A\")"}
+    base = {"source": "https://example.org/test", "quote": "a test row, no real source", "shown": "true", "measure": "height", "unit": "m"}
+    for name, maker in things.items():
+        new = f'THINGS = [("{name}", {maker}), ("Person", P.person)]'
+        here = re.sub(r"(?m)^THINGS = .*$", lambda _: new, re.sub(r"(?m)^STEPS = .*$", f'STEPS = [("", "{name}"), ("", "Person")]', source))
+        rows = [{**base, "claim": "test", "part": name, "number": 2.4, "words": name}, {**base, "claim": "test", "part": "Person", "number": 1.7, "words": "Person"}]
+        path = shot(folder, here, rows, 4)
+        found = run(path, make_checks.make(load(path)))[0]
+        print(f"{'BAD' if found else 'ok '} parts: {name}" + (f": {[x[1:] for x in found][:4]}" if found else ""), flush=True)
+        assert not any(x[0] == "FAIL" for x in found), name
+    rows = [{**base, "claim": "test", "part": p, "number": n} for p, n in (("Giraffe", 5.5), ("Door", 2.0))]
+    with open(os.path.join(folder, "facts.json"), "w", encoding="utf-8") as f:
+        json.dump(rows, f)
+    numbers = sheet.load(folder)
+    for text in ("As tall as three doors", "A door is half as tall as a giraffe", "Exactly 2 times as tall as a door"):
+        assert sheet.compared(text, numbers, ["Giraffe"]), text
+    for text in ("Almost as tall as three doors", "More than twice as tall as a door", "2.75 times as tall as a door", "How tall is a giraffe?", "Three doors", "Three times as heavy as a door"):
+        assert not sheet.compared(text, numbers, ["Giraffe"]), text
+    print("ok  parts: comparisons in captions")
+
+
 def main():
     names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    names = names or sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(TEMPLATES, "*.py")))
+    names = names or ["parts", *sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(TEMPLATES, "*.py")))]
     with tempfile.TemporaryDirectory() as d:
-        for name in names:
+        if "parts" in names:
+            ready_parts(d)
+        for name in [n for n in names if n != "parts"]:
             with open(os.path.join(TEMPLATES, name + ".py"), encoding="utf-8") as f:
                 source = f.read()
             with open(os.path.join(TEMPLATES, name + ".facts.json"), encoding="utf-8") as f:

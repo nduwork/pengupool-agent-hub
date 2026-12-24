@@ -80,6 +80,8 @@ FAULTS = [
      'checks.json: "labels" in fact {what} holds the first name given to X.label(st, "<name>", ...). Correct the spelling, or make the label.'),
     (15, r"a note says what differs", "A row that only notes a difference from life cannot also be true to life.",
      'facts.json: write "shown": "simplified" or "not to scale" in that row, or give it a source and take "check": "note" out.'),
+    (15, r"^the caption .* says .* times", "The caption compares two sizes, and the numbers in the fact sheet say something else.",
+     'Correct the words, the same way in the scene and in the fact: "almost three", "about half", "more than twice". If the caption means another comparison, accept the warning and say which.'),
     (15, r"no exact check", "A number cannot decide this fact, so somebody must compare the picture with the source.",
      'Open the source of fact {what} and compare it with the still. When they agree, accept this warning and say what you compared.'),
     (15, r"^(?P<n>\d+) of (?P<p>.+), should be (?P<m>.+)", "{n} matching parts can be seen, not {m}.",
@@ -239,6 +241,7 @@ ERRORS = [
     (r"views: .*no object|read_scene: no object", "Blender has no object with that name.", "Write the name exactly as in st.add."),
     (r"has nothing to render|no renderable surface", "The named thing is an empty pivot without parts.", "Name a part that has a shape, or put parts under it with parent=."),
     (r"marked outline", "A hand-made outline is not a copy of its part.", "Make the outline a child that shares the mesh of its parent."),
+    (r"there is no kind", "parts.py does not know this animal.", 'scene.py: use one of the kinds that the message names, as kind="..." or as the name of the part. For another animal, take the nearest one and change coat= and pattern=, or build it with S.union and S.skin.'),
     (r"needs its own id", "A fact has no id, or two facts share one.", 'Give every fact its own "id".'),
     (r"facts: .* is missing", "The fact is not complete.", "Add the missing key: references/facts.md of check-3d shows a whole fact."),
     (r"shown is one of", '"shown" has a value that does not exist.', 'Use "true", "simplified" or "not to scale".'),
@@ -325,8 +328,8 @@ def near(name, names):
 def calls(source):
     """How to call each library function that a piece of scene.py uses."""
     out = []
-    owners = {"st": getattr(sys.modules.get("stage"), "Stage", None), "S": sys.modules.get("shapes"), "X": sys.modules.get("explain"), "": sys.modules.get("motion")}
-    for owner, name in re.findall(r"(?:\b(st|S|X)\.)?\b(\w+)\(", source):
+    owners = {"st": getattr(sys.modules.get("stage"), "Stage", None), "S": sys.modules.get("shapes"), "X": sys.modules.get("explain"), "P": sys.modules.get("parts"), "": sys.modules.get("motion")}
+    for owner, name in re.findall(r"(?:\b(st|S|X|P)\.)?\b(\w+)\(", source):
         fn = getattr(owners[owner], name, None) or (name == "Stage" and owners["st"])
         if fn and callable(fn):
             text = re.sub(r"\bself, ", "", f"{owner + '.' if owner else ''}{name}{inspect.signature(fn)}")

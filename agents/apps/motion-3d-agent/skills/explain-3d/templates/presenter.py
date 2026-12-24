@@ -4,6 +4,7 @@ Change only the lines between a CHANGE line and its END line, and facts.json. Th
 import numpy as np
 
 import motion as M
+import parts as P
 import shapes as S
 import templates as T
 

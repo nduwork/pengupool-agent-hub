@@ -98,6 +98,8 @@ def judge(checks, samples):
         for n in e.get("labels", []):
             if n not in everything:
                 bad(f"label {n!r} is not in the scene")
+        if e.get("doubt"):
+            bad(str(e["doubt"]), grade="WARN")
         if c == "note":  # it claims nothing: it says what differs from life
             if e["shown"] == "true":
                 bad("a note says what differs from life, but shown is 'true'")

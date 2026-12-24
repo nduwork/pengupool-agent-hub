@@ -16,6 +16,8 @@ import places
 import shapes as S
 from shot import Shot
 
+TURNED = np.radians(28)
+
 
 def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surface=None, tilt=0.0):
     """Nested bodies, cut open towards the camera. parts: [(part, colour)] from the outside in; their
@@ -205,6 +207,8 @@ def sizes(file, things, steps, measure="height", place="outdoors", mute=False, s
         else:
             t[1](st, t[0])
             st._known(t[0])
+        if axis == 2:  # seen half from the front, so that the far legs, arms and wheels show too; a length must stay side-on
+            st.move(t[0], rz=-TURNED)
     # one factor for all, so that the row fills the picture and stays under 1.9 m tall
     box = {p: (lambda b: b[1] - b[0])(st.box(p)) for p in true}
     unit = {p: v / box[p][axis] for p, v in true.items()}  # true units for one unit of its mesh

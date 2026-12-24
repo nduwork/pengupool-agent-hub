@@ -146,10 +146,14 @@ class Shot(Stage):
 
     def part(self, name, mesh, colour, parent=None, at=(0, 0, 0), turn=(0, 0, 0), **more):
         """Add a part with a colour such as "#E8483F"; the paint is made for you."""
-        if mesh is not None and not (isinstance(colour, str) and len(colour) == 7 and colour[0] == "#"):
-            raise ValueError(f"{name!r}: colour must look like \"#E8483F\", not {colour!r}")
+        colours = [colour] if isinstance(colour, str) else list(colour or [])  # two for a mesh from S.painted
+        for c in colours if mesh is None else colours or [colour]:
+            if not (isinstance(c, str) and len(c) == 7 and c[0] == "#"):
+                raise ValueError(f"{name!r}: colour must look like \"#E8483F\", not {c!r}")
+        if mesh is not None and max(mesh.m, default=0) >= len(colours):
+            raise ValueError(f"{name!r}: this mesh has {max(mesh.m) + 1} colours: give [\"#base\", \"#pattern\"]")
         paint = {k: more.pop(k) for k in ("rough", "glow", "shell", "flat") if k in more}
-        return self.add(name, mesh, self.colour(colour, **paint) if colour else None, parent, at, turn, **more)
+        return self.add(name, mesh, [self.colour(c, **paint) for c in colours] or None, parent, at, turn, **more)
 
     def colour(self, colour, **paint):
         """The name of a paint in this colour, for X.flow and other calls that want one."""
