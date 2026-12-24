@@ -31,6 +31,8 @@ whole shot. A 2-frame window is the least a motion rule can judge.
   whatever a face control carries, such as teeth on a jaw. Everything else is compared.
 - **solids**: an object stands for itself and everything parented under it. Every pair is
   measured unless `may_touch` names it. Name a character by its root, not by its parts.
+- An outline shell (a grown copy that draws the ink line) is not solid. Make it a child that shares
+  its parent's mesh and give it the custom property `outline`; the reader then skips it.
 
 `samples.json` is what `scripts/physics.py` judges. `read_scene.py` writes it from Blender. For
 another engine, write the same shape from the scene:

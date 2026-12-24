@@ -16,7 +16,7 @@ engine, so the Isolation row of `build-3d`'s `references/stack.md` applies.
 
 Each shot has a `checks.json` from `plan-3d`; the format is in
 [references/checks.md](references/checks.md). Sample the scene, then judge it. When anyone talks,
-sample a second scene built without the voice.
+sample a second scene built without the voice; the two samples can run at the same time.
 
 ```bash
 <blender> -b -Y <scene>.blend --python-exit-code 3 -P <skill folder>/scripts/read_scene.py -- <checks.json> <scratch>/samples.json

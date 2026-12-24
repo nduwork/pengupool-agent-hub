@@ -1,7 +1,7 @@
 """Sample a Blender scene for physics.py. Reads only: it saves nothing back to the scene.
 
 Usage: <blender> -b -Y scene.blend --python-exit-code 3 -P read_scene.py -- checks.json samples.json
-All rules live in physics.py; this file only measures. Untested until a real scene is read.
+All rules live in physics.py; this file only measures.
 """
 import json
 import os
@@ -25,6 +25,10 @@ def geometry(name, depsgraph):
     verts, tris = [], []
     for obj in [root, *root.children_recursive]:
         if obj.type not in MESHY or obj.hide_render:
+            continue
+        if obj.get("outline"):  # a drawn line around its parent, not a solid
+            if obj.parent is None or obj.data != obj.parent.data:
+                raise RuntimeError(f"read_scene: {obj.name!r} is marked outline but does not share its parent's mesh")
             continue
         ev = obj.evaluated_get(depsgraph)
         mesh = ev.to_mesh()

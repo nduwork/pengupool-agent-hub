@@ -72,22 +72,30 @@ def wrap(a):
 
 
 # --- geometry used by the scene reader ---
-def topology(count, tris):
-    """(one vertex index per loose part, True when every edge has exactly two faces)."""
-    parent, edges = list(range(count)), {}
+def parts(count, tris):
+    """[(one vertex index, faces, closed)] per loose part; closed when every edge has two faces."""
+    parent = list(range(count))
 
     def find(i):
         while parent[i] != i:
             parent[i] = parent[parent[i]]
             i = parent[i]
         return i
+    for a, b, c in tris:
+        parent[find(a)] = find(b)
+        parent[find(b)] = find(c)
+    groups = {}
     for t in tris:
-        for i, j in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-            parent[find(i)] = find(j)
-            key = (min(i, j), max(i, j))
-            edges[key] = edges.get(key, 0) + 1
-    used = {i for t in tris for i in t}
-    return sorted({find(i) for i in used}), bool(edges) and set(edges.values()) == {2}
+        groups.setdefault(find(t[0]), []).append(t)
+    out = []
+    for faces in groups.values():
+        edges = {}
+        for t in faces:
+            for i, j in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+                key = (min(i, j), max(i, j))
+                edges[key] = edges.get(key, 0) + 1
+        out.append((faces[0][0], faces, set(edges.values()) == {2}))
+    return out
 
 
 def inside(p, verts, tris):
@@ -102,16 +110,19 @@ def inside(p, verts, tris):
 
 
 def enclosed(a, b):
-    """a, b: (verts, tris) whose surfaces do not cross. None, 'closed' when a part of a is inside
-    closed mesh b, or 'open' when b has holes, so inside is only an estimate."""
+    """a, b: (verts, tris) whose surfaces do not cross. None, 'closed' when a part of a is inside a
+    closed part of b, or 'open' when that part of b has holes, so inside is only an estimate.
+    Each part of b is judged alone: open decals on a closed body must not hide or soften a fault."""
     (va, ta), (vb, tb) = a, b
-    if not tb:
-        return None
-    lo, hi = [min(v[k] for v in vb) for k in range(3)], [max(v[k] for v in vb) for k in range(3)]
-    probes = [va[i] for i in topology(len(va), ta)[0] if all(lo[k] <= va[i][k] <= hi[k] for k in range(3))]
-    if any(inside(p, vb, tb) for p in probes):
-        return "closed" if topology(len(vb), tb)[1] else "open"
-    return None
+    probes, best = [va[i] for i, _, _ in parts(len(va), ta)], None
+    for _, faces, closed in parts(len(vb), tb):
+        used = {i for t in faces for i in t}
+        lo, hi = [min(vb[i][k] for i in used) for k in range(3)], [max(vb[i][k] for i in used) for k in range(3)]
+        if any(all(lo[k] <= p[k] <= hi[k] for k in range(3)) and inside(p, vb, faces) for p in probes):
+            if closed:
+                return "closed"
+            best = "open"
+    return best
 
 
 # --- the rules; numbers match SKILL.md ---
@@ -383,7 +394,10 @@ def selftest():
     small, big, far = box(1), box(4), box(1, (9, 0, 0))
     lid_off = (big[0], big[1][2:])
     two = (far[0] + small[0], far[1] + [tuple(i + 8 for i in t) for t in small[1]])  # one part in, one out
-    assert topology(8, big[1]) == (topology(8, big[1])[0], True) and not topology(8, lid_off[1])[1]
+    assert parts(8, big[1])[0][2] and not parts(8, lid_off[1])[0][2] and len(parts(16, two[1])) == 2
+    decal = (big[0] + [(9, 9, 9), (9, 9, 8), (9, 8, 9)], big[1] + [(8, 9, 10)])  # an open patch beside a closed body
+    shell = (big[0] + box(4.1)[0], big[1] + [(a + 8, c + 8, b + 8) for a, b, c in box(4.1)[1]])  # flipped copy around it
+    assert enclosed(small, decal) == "closed" and enclosed(small, shell) == "closed"
     assert enclosed(small, big) == "closed" and enclosed(two, big) == "closed"
     assert enclosed(big, small) is None and enclosed(far, big) is None and enclosed(small, lid_off) == "open"
     print("caught: a mesh wholly inside another, by geometry")
