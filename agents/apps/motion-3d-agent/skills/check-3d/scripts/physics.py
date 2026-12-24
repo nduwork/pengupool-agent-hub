@@ -68,7 +68,7 @@ def relative(carrier, part):
 
 
 def wrap(a):
-    return (a + math.pi) % (2 * math.pi) - math.pi
+    return (a + math.tau / 2) % math.tau - math.tau / 2
 
 
 # --- geometry used by the scene reader ---
@@ -98,7 +98,7 @@ def inside(p, verts, tris):
         la, lb, lc = (math.sqrt(dot(v, v)) for v in (a, b, c))
         total += 2 * math.atan2(dot(a, cross(b, c)),
                                 la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb)
-    return abs(total) > 2 * math.pi
+    return abs(total) > math.tau
 
 
 def enclosed(a, b):
