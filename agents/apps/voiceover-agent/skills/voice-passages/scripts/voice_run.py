@@ -10,7 +10,8 @@ job.json: start from references/job.example.json, which holds every key and says
 "max_gap" is the longest silence a passage may contain, in seconds; "pace" the lowest and highest words per minute of the
 finished file. May be left out: "hard_words", names and terms Whisper misspells, where a wrong word is then LISTEN;
 "seconds", the shortest and longest finished file; "disclosure", copied into report.json. Only for Qwen3-TTS: "tone", the
-instruction every take is read with; "pick", the number of the take a person chose, one for each passage.
+instruction every take is read with; "pick", the takes a person chose, one for each passage,
+in the words status gives: the name of the take and the start of its checksum, so that a choice fits only the sound that was heard.
 "host" chooses the engine: an http address is Ollama, a full folder path is Qwen3-TTS in that folder.
 "after" is the shortest pause after that line, in seconds. "new_passage": true starts a new request there.
 Takes are kept under a name made of model, voice, text and tone, and used again: after a stop, or after a change that is not heard, such as
@@ -61,7 +62,7 @@ def text_of(passage):
 
 def free(job):
     """Whether the engine is Qwen3-TTS. It reads freely: no two takes are alike, so none is measured against the others."""
-    return not job["host"].startswith("http")
+    return not job["host"].strip().lower().startswith("http")
 
 
 def ready_for(job, voice):
@@ -293,7 +294,9 @@ def finger(path):
 
 def aside(path):
     """Not ours to throw away: keep it under a name with its checksum."""
-    os.replace(path, os.path.join(os.path.dirname(path), f"{finger(path)}-{os.path.basename(path)}"))
+    to = os.path.join(os.path.dirname(path), f"{finger(path)}-{os.path.basename(path)}")
+    os.replace(path, to)
+    print(f"  {path} is not from the last finished run: kept as {to}")
 
 
 def file_report(report, out):
@@ -358,13 +361,12 @@ def record_parts(job, report, before, speak, check, models):
         takes, limit, say = (was["tried"], was["tried"], gone) if was else (job["takes"], job["max_takes"], speak)
         best, rows = best_take(text_of(p), os.path.join(out, "takes", f"p{n:02d}_{key(job, job['voice'], text_of(p))}"), say, check, takes, limit, not free(job))
         usable = take_order(rows)
-        choice.append(f"passage {n}: {', '.join(sorted(r['take'] for r in usable))}")
-        if job.get("pick"):
-            usable = [r for r in usable if r["take"].endswith(f"_take{job['pick'][n - 1]}.wav")]
-            if best and not usable:
-                return no_way(f"passage {n}: take {job['pick'][n - 1]} from \"pick\" is not there or failed a check. Usable are {choice[-1]}")
-        elif was:
-            usable = [r for r in usable if r["take"] == was["used"]]
+        name = lambda r: f"{r['take'][:-4]}-{finger(r['path'])[:8]}"  # noqa: E731
+        picked = [r for r in usable if name(r) in job.get("pick", [])]
+        if len(picked) != 1:
+            choice.append(f"passage {n}: {', '.join(sorted(map(name, usable)))}")
+            picked = [r for r in usable if not was or r["take"] == was["used"]]
+        usable = picked
         report["passages"].append({"passage": n, "text": text_of(p), "used": best and best["take"], "tried": len(rows), "takes": [strip(r) for r in rows]})
         again = stuck(rows)
         if again:
@@ -405,9 +407,9 @@ def record_parts(job, report, before, speak, check, models):
     report["seconds"] = round(len(fx) / fsr, 3)
     report["words_per_minute"] = c.reading(fx, fsr, sum(len(text_of(p).split()) for p in parts))["words_per_minute"]
     report["disclosure"], report["finished"] = job.get("disclosure", ""), True
-    if free(job) and not job.get("pick"):
+    if free(job) and choice:
         report["ask"].append(f"this engine reads differently each time, so a person hears the usable takes in {os.path.join(out, 'takes')} and picks one ({'; '.join(choice)}). "
-                             "Write the numbers of the takes, one for each passage, into \"pick\", also to keep the one used, and run status")
+                             "Write these names into \"pick\", one for each passage, also to keep the one used, and run status")
     off, names = outside(job, report), ["voice.wav"] + ["words.json"] * bool(models)
     if off:
         return finish(report, out, 1, f"every take used is good, but the finished file misses the session's limits: {off}", names)
@@ -510,9 +512,7 @@ def wrong_keys(job, command):
     out = line_faults(job, fits, kind)
     if free(job) and not os.path.isabs(job["host"]):
         out.append('"host" must be the http address of Ollama, or the full path of the folder with Qwen3-TTS')
-    out += ['"tone" is only for Qwen3-TTS; an Ollama speech model takes no instruction'] if job.get("tone") and not free(job) else []
-    if job.get("pick") and not line_faults(job, fits, kind) and not (len(job["pick"]) == len(passages(job["lines"])) and all(fits(n, int) and n > 0 for n in job["pick"])):
-        out.append('"pick" must be one take number for each passage')
+    out += [f'"{k}" is only for Qwen3-TTS; take it out for an Ollama speech model' for k in ("tone", "pick") if job.get(k) and not free(job)]
     out += ['"takes" must be 1 or more, and "max_takes" not below it'] if not 1 <= job["takes"] <= job["max_takes"] else []
     out += ['"loudness" is in LUFS, between -40 and -5'] if not -40 <= job["loudness"] <= -5 else []
     out += ['"true_peak" is in dBTP, between -10 and 0'] if not -10 <= job["true_peak"] <= 0 else []
@@ -521,7 +521,7 @@ def wrong_keys(job, command):
     out += ['"max_gap" is in seconds, more than 0'] if job["max_gap"] <= 0 else []
     out += [f'"{k}" must be two numbers, the lowest and the highest' for k in ("pace", "seconds")
             if k in job and not (len(job[k]) == 2 and all(fits(v, NUMBER) for v in job[k]) and 0 <= job[k][0] <= job[k][1])]
-    out += [f'"{k}" must be a list of texts' for k in ("hard_words", "voices") if not all(isinstance(w, str) for w in job.get(k, []))]
+    out += [f'"{k}" must be a list of texts' for k in ("hard_words", "voices", "pick") if not all(isinstance(w, str) for w in job.get(k, []))]
     out += ['"sample_lines" must be 1 or more'] if job.get("sample_lines", 4) < 1 else []
     out += [f'passage {n} has {len(text_of(p))} characters; the engine takes {ollama_tts.MAX_CHARS}: set "new_passage" at a line inside it'
             for n, p in enumerate([] if line_faults(job, fits, kind) else passages(job["lines"]), 1) if len(text_of(p)) > ollama_tts.MAX_CHARS]
@@ -770,24 +770,49 @@ def kept_selftest(d, job, check, sr):
     try:
         assert run(voice="Ann", host="/q", model="q", tone="Warm.", out="w", takes=3, max_takes=3)[1] == 6
         warm = [p["used"] for p in report("w")["passages"]]
-        assert "picks one" in step() and all(f"_take{n}.wav" in step() for n in (1, 2, 3)), step()
-        for pick in ([1, 3], [2, 1]):
-            assert " record " in step(pick=pick) and run(pick=pick)[1] == 0 and [int(p["used"][-5]) for p in report("w")["passages"]] == pick
+        names = lambda: sorted(set(re.findall(r"p\d\d_\w+_take\d-\w{8}", step())))  # noqa: E731
+        one, two = names()[:3], names()[3:]
+        assert "picks one" in step() and len(one) == len(two) == 3, step()
+        for pick in ([one[0], two[2]], [one[1], two[0]]):
+            assert " record " in step(pick=pick) and run(pick=pick)[1] == 0 and [p["used"][:-4] for p in report("w")["passages"]] == [n[:-9] for n in pick]
             assert "picks one" not in step() and step().startswith(("Finished", "Send ")), step()
         first = sound("w/voice.wav")
-        assert run(pick=[9, 1]) == (1, 0) and sound("w/voice.wav") == first and "take 9 from" in step(), step()
+        for pick in ([one[1]], [one[1], two[0], two[1]], [one[1], "p02_take9"]):  # passage 2 has no clear choice: keep it, and ask for that one
+            assert run(pick=pick)[1] == 0 and sound("w/voice.wav") == first and names() == two, step()
+        # a choice made for one reading never fits another, and the same number chosen again is a new choice
+        for new in ({"out": "w2"}, {"out": "w3", "tone": "Cold."}, {"out": "w4", "voice": "Ben"}, {"out": "w5", "lines": [{"say": "Six five."}, lines[1]]}):
+            assert run(**{**job, "out": "w", "pick": [one[1], two[0]], **new})[1] == 6 and "picks one" in step() and len(names()) == 6, step()
+            pick = [names()[1], names()[3]]
+            assert " record " in step(pick=pick) and run(pick=pick)[1] == 0 and "picks one" not in step() and [p["used"][-5] for p in report(job["out"])["passages"]] == ["2", "1"]
+        assert run(out="w6", pick=[], voice="Ann", lines=lines, tone="Warm.")[1] == 6
+        pick = [names()[0], names()[3]]
+        os.rename(os.path.join(d, "w6"), os.path.join(d, "w7"))
+        assert run(out="w7", pick=pick)[1] == 0 and "picks one" not in step()  # a moved recording keeps its choice
+        job["out"] = "w"
         assert "Set another folder" in step(tone="Cold.") and not {p[:12] for p in warm} & {f"p01_{key(dict(job, tone='Cold.'), 'Ann', 'One two three. Four five.')}"}
     finally:
         c.compare = beside
-    for new, told in (({"pick": [1]}, '"pick" must be one'), ({"pick": [0, 1]}, '"pick" must be one'), ({"host": "http://h"}, '"tone" is only'), ({"host": "q"}, "full path")):
+    for new, told in (({"pick": [1]}, '"pick" must be a list of texts'), ({"host": "http://h"}, '"tone" is only'), ({"host": "http://h", "pick": ["a"]}, '"pick" is only'), ({"host": "q"}, "full path")):
         assert told in "\n".join(wrong_keys(dict(job, **new), "record")), told
-    asked, real = [], qwen_tts.speak
-    qwen_tts.speak = lambda *a: asked.append(a)
+    assert not free({"host": " HTTP://h"})
+    asked, me = [], sys.modules[__name__]
+    real = qwen_tts.speak, qwen_tts.check, ollama_tts.speak, ollama_tts.check, me.unfit
+    qwen_tts.speak = lambda *a: (asked.append(a), speak(a[3], a[4]))
+    qwen_tts.check = lambda *a: asked.append(a)
+    ollama_tts.speak = ollama_tts.check = lambda *a: 1 / 0
+    me.unfit, c.compare = lambda job: "", lambda takes: 1 / 0
     try:
-        speaker(job, "Ben")("Hi.", "to.wav")
+        speaker(job, "Ben")("Hi.", os.path.join(d, "hi.wav"))
+        assert asked.pop() == ("/q", "q", "Ben", "Hi.", os.path.join(d, "hi.wav"), "Warm.")
+        assert not not_ready(job) and asked.pop() == ("/q", "q", job["voice"])
+        os.makedirs(os.path.join(d, "x", "audition"))
+        with open(os.path.join(d, "x", "audition", "report.json"), "w") as f:
+            f.write("mine")
+        assert run(audition, None, out="x", voice="", voices=["Ryan"], pick=[], takes=3, max_takes=3)[1] == 4 and {a[2] for a in asked} == {"Ryan"}
+        assert [n for n in os.listdir(os.path.join(d, "x", "audition")) if n.endswith("-report.json") and sound(f"x/audition/{n}") == b"mine"]
     finally:
-        qwen_tts.speak = real
-    assert asked == [("/q", "q", "Ben", "Hi.", "to.wav", "Warm.")]
+        qwen_tts.speak, qwen_tts.check, ollama_tts.speak, ollama_tts.check, me.unfit = real
+        c.compare = beside
 
 
 class Killed(BaseException):

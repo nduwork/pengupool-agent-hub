@@ -30,11 +30,14 @@ def check(folder, model, voice=None):
             config = json.load(f)
     except (OSError, ValueError):
         config = None
-    if config is None or not all(os.path.exists(os.path.join(weights, n)) for n in ("model.safetensors", "speech_tokenizer/model.safetensors")):
+    if not config or not all(os.path.exists(os.path.join(weights, n)) for n in ("model.safetensors", "speech_tokenizer/model.safetensors")):
         die(4, f"The weights in {weights} are missing or not complete. {GUIDE}.")
-    if config.get("tts_model_type") != "custom_voice":
-        die(5, f"{weights} is not a Qwen3-TTS CustomVoice model.")
-    voices = config.get("talker_config", {}).get("spk_id", {})
+    try:
+        kind, voices = config["tts_model_type"], list(map(str, config["talker_config"]["spk_id"]))
+    except (KeyError, TypeError):
+        kind = None
+    if kind != "custom_voice":
+        die(5, f"{os.path.join(weights, 'config.json')} is not that of a Qwen3-TTS CustomVoice model.")
     if voice and voice.lower().replace(" ", "_") not in voices:
         die(6, f"Voice {voice} is not offered by {model}. Offered: {', '.join(voices)}")
 
@@ -46,8 +49,10 @@ def speak(folder, model, voice, text, out, tone=""):
     most = min(8192, 100 + 4 * len(text))  # 12.5 steps make a second; twice the slowest reading measured, so that a take that never ends does end
     ask = {"weights": os.path.join(folder, model), "voice": voice.lower().replace(" ", "_"), "text": text, "tone": tone, "most": most, "out": os.path.abspath(out)}
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HOME=os.path.join(folder, "cache"))
+    if os.path.exists(out):
+        os.remove(out)  # else an old take could pass for the new one
     try:  # ponytail: loads the model for every take, a few seconds each; keep one process open if that ever matters
-        r = subprocess.run([python_of(folder), "-I", "-B", os.path.abspath(__file__), "worker"], input=json.dumps(ask), capture_output=True, text=True, env=env, timeout=120 + most / 4)
+        r = subprocess.run([python_of(folder), "-I", "-B", os.path.abspath(__file__), "worker"], input=json.dumps(ask), capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=120 + most / 4)
     except subprocess.TimeoutExpired:
         die(10, f"Qwen3-TTS did not finish within {120 + most // 4} s. Run it again, or split the passage.")
     except OSError as e:
@@ -95,30 +100,32 @@ def selftest():
             f.write(text)
 
     def engine(does):
-        put("venv/bin/python", f"#!{sys.executable}\nimport json, sys, time, wave\nask = json.load(sys.stdin)\n"
+        put("venv/bin/python", f"#!{sys.executable}\nimport json, os, sys, time, wave\nask = json.load(sys.stdin)\n"
             f"def save(n):\n    with wave.open(ask['out'], 'wb') as w:\n        w.setparams((1, 2, 24000, 0, 'NONE', '')); w.writeframes(bytes(2 * n))\n{does}\n")
         os.chmod(python_of(d), 0o755)
     with tempfile.TemporaryDirectory() as d:
         out, config = os.path.join(d, "t.wav"), {"tts_model_type": "custom_voice", "talker_config": {"spk_id": {"ryan": 1, "ono_anna": 2}}}
         assert code(check, d, "q") == 3
-        engine(f"json.dump([ask, sys.argv[1:]], open({os.path.join(d, 'asked')!r}, 'w')); save(9)")
+        engine(f"json.dump([ask, sys.argv[1:], [os.environ.get(k) for k in ('HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE')]], open({os.path.join(d, 'asked')!r}, 'w')); save(9)")
         put("q/config.json", json.dumps(config)), put("q/model.safetensors", "")
         assert code(check, d, "q") == 4  # half of a download
         put("q/speech_tokenizer/model.safetensors", "")
         assert code(check, d, "q", "Ryan") == code(check, d, "q", "Ono Anna") == 0 and code(check, d, "q", "Hugh") == 6
-        put("q/config.json", json.dumps(dict(config, tts_model_type="base")))
-        assert code(check, d, "q") == 5
+        for odd in (dict(config, tts_model_type="base"), dict(config, talker_config=None), {"tts_model_type": "custom_voice", "talker_config": {"spk_id": None}}, ["x"], "x"):
+            put("q/config.json", json.dumps(odd))
+            assert code(check, d, "q") == 5, odd
         put("q/config.json", json.dumps(config))
         assert code(speak, d, "q", "Ryan", "x" * (MAX_CHARS + 1), out) == 7
         assert code(speak, d, "q", "Ono Anna", "Hello.", out, "Warm.") == 0
-        ask, argv = json.load(open(os.path.join(d, "asked")))
-        assert (ask["voice"], ask["text"], ask["tone"], argv[-1]) == ("ono_anna", "Hello.", "Warm.", "worker")
-        for does, want in (("save(0)", 8), ("sys.exit('no memory')", 9)):
+        ask, argv, offline = json.load(open(os.path.join(d, "asked")))
+        assert (ask["voice"], ask["text"], ask["tone"], argv[-1]) == ("ono_anna", "Hello.", "Warm.", "worker") and offline == ["1", "1"]
+        for does, want in (("pass", 8), ("save(0)", 8), ("sys.exit('no memory')", 9), ("sys.stderr.buffer.write(bytes([255])); sys.exit(1)", 9)):
             engine(does)
             assert code(speak, d, "q", "Ryan", "Hello.", out) == want, does
         run = subprocess.run
 
         def slow(*a, **k):
+            assert k["timeout"] == 120 + (100 + 4 * len("Hello.")) / 4
             return run(*a, **dict(k, timeout=0.2))
         engine("time.sleep(5)")
         subprocess.run = slow

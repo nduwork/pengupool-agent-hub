@@ -45,7 +45,7 @@ are written without quotes. Leave `voice` empty until the session has named a vo
 missing, misspelt or wrong key.
 
 - `lines` is the ear-ready script from `voice-brief`, word for word. Follow the writing rules in
-  `ollama-phonon.md`.
+  the engine's guide.
 - `after` is the shortest pause after a line, in seconds. A longer pause the voice made itself stays.
 - `max_gap`, `pace` and `channels` are the session's maximum internal gap, pace band and channel count. A take with a
   longer silence fails; a finished file outside the pace band, or outside `seconds` when given, ends with exit 1.
@@ -54,7 +54,7 @@ missing, misspelt or wrong key.
   | Key | Propose | Why |
   | --- | --- | --- |
   | `max_gap` | 1.5, or the longest `after` inside a passage plus 0.5 if that is more | Voices of this kind paused 0.6 s at most in a typical take and 1.5 s in the longest |
-  | `pace` | [140, 200] | Most voices of this kind read at 140 to 200 words per minute. The engine has no speed control, so few voices meet a slower band. Do not narrow it from the audition: a full script came out 10 to 27 faster than the audition's few lines |
+  | `pace` | [140, 200]; for Qwen3-TTS the band in `qwen-tts.md` | For Ollama: most voices of this kind read at 140 to 200 words per minute. The engine has no speed control, so few voices meet a slower band. Do not narrow it from the audition: a full script came out 10 to 27 faster than the audition's few lines |
   | `channels` | 1 | One voice needs one channel. Use 2 only when the place it goes to asks for stereo |
 
   If a clean take misses one of these, tell the session the measured value and ask; do not widen the limit yourself.
