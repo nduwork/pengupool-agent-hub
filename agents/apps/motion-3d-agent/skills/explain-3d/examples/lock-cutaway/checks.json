@@ -21,7 +21,7 @@
   "joints": [],
   "soft": [],
   "whole": [],
-  "in_frame": [{"object": "Case", "margin": 0.03}],
+  "in_frame": [{"object": "Case", "margin": 0.03}, {"object": "Key", "margin": 0.02}],
   "plain_labels": [],
   "facts": [
     {"id": "pin pairs", "claim": "Each chamber holds a key pin with a driver pin above it", "source": [{"title": "US patent 8,082,766 (2011), background section", "url": "https://patents.google.com/patent/US8082766B1/en"}], "shown": "true", "check": {"kind": "count", "match": "Driver.*", "equals": 5, "frame": 100}, "labels": ["L.driver"]},

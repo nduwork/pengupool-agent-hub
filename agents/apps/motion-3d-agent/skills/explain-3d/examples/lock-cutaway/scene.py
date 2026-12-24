@@ -81,14 +81,15 @@ def build(mute=False):
     X.appear(st, "ShearLine", 58)
     # The lock turns to face us; the camera looks straight at the wall all the time, so the horizon is level.
     st.move("Lock", rz=np.radians(track(f, (30, 24), (96, 0))))
-    wide = st.fit(["Lock"], side=-90, above=12, margin=0.10, frames=[1])
+    # The key stays whole in the picture: the camera closes in only while the key slides home.
+    wide = st.fit(["Lock"], side=-90, above=10, margin=0.15, frames=[1, 110], pan=(-0.07, -0.03))
     near = st.fit(["Case", "Base"], side=-90, above=8, margin=0.12, frames=[110], pan=(0.05, -0.04))
-    X.zoom(st, wide, near, 30, 100)
+    X.zoom(st, wide, near, 126, 190)
     X.label(st, "L.driver", "Driver pins", (0.86, 0.62), "Driver.5", (0, -R, 0.12), 100, 256)
     X.label(st, "L.keypin", "Key pins", (0.86, 0.40), "KeyPin.5", (0, -R, 0.12), 106, 256)
     X.label(st, "L.shear", "Shear line", (0.14, 0.70), "ShearLine", (-0.80, 0, 0), 112, 344)
-    X.label(st, "L.step1", "No key: blue pins block the line", (0.5, 0.91), f0=66, f1=166, step=1)
-    X.label(st, "L.step2", "The right key lifts each gap to the line", (0.5, 0.91), f0=172, f1=262, step=2)
+    X.label(st, "L.step1", "No key: blue pins block the shear line", (0.5, 0.91), f0=66, f1=166, step=1)
+    X.label(st, "L.step2", "The right key lifts each gap to the shear line", (0.5, 0.91), f0=172, f1=266, step=2)
     X.label(st, "L.step3", "Now the plug can turn", (0.5, 0.91), f0=270, f1=360, step=3)
     X.focus(st, ["KeyPin.%d" % n for n in range(1, 6)], [], 176, 264, glow=0.5)
     return st
