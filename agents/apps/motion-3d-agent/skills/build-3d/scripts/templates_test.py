@@ -497,6 +497,8 @@ def main():
                 checks["lively"] = [{"object": "Step2", "frames": [100, 101]}]  # nothing gets anywhere in one frame
                 assert any("nothing but the camera" in str(x) for x in run(path, checks)[0])
                 print("ok  warned: process: a step in which nothing moves")
+                buried = source.replace('("Vapour cools and forms clouds", None)', '("Vapour cools and forms clouds", "Stone")').replace("def scenery(st, name):\n", 'def scenery(st, name):\n    st.part("Stone", S.ball(0.1), "#888888", name, (1.9, 0, 0.8))\n')
+                refused("process: a label for a part inside another", d, buried, rows, "'Land' covers it", "leave a side of that open")
                 refused("process: FREE of another scene", d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Kite"]'), rows, "FREE names")
             if name == "sizes":
                 arrivals(d, source, rows)
@@ -504,6 +506,8 @@ def main():
                 path = shot(d, re.sub(r"(?m)^PLACE, TURN, CLOSE = .*$", 'PLACE, TURN, CLOSE = "studio", (24, -20), None', source), rows, 4)
                 assert abs(np.degrees(load(path).channels[re.search(r'(?m)^NAME.*?"(\w+)"', source)[1], "rz"][-1]) + 20) < 1e-6
                 print("ok  mechanism: TURN = (24, -20) stays turned")
+                buried = source.replace('["Driver.5", "KeyPin.5", "ShearLine"]', '"Stone"').replace('    st.part("Base"', '    st.part("Stone", S.ball(0.03), "#888888", name, (0, 0, 0.08))\n    st.part("Base"')
+                refused("mechanism: a label for a part inside another", d, buried, rows, "covers it", "TURN = (24, -50)")
                 crank_and_piston(d, source)
                 pedals_and_chain(d, source)
                 gear_train(d, source)

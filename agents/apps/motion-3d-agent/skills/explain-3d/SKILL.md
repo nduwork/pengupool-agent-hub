@@ -65,7 +65,8 @@ A template that `new` does not know is not ready: take another row that fits, or
 ```
 
 4. No page says it? Delete the row and take the claim out of the scene and the spoken lines.
-5. Go back to step 8 of `plan-3d` if there is no voice yet. Then let the script open the pages:
+5. The script needs the voice before it opens the pages. If you have not made it yet: write the facts of the other shots
+   first, then make the voice (step 8 of `plan-3d`), then go on here. Let the script open the pages of this shot:
 
 ```bash
 python3 <helper>/skills/plan-3d/scripts/movie.py sources <movie> <shot>

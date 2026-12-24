@@ -103,6 +103,7 @@ def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None,
     or to the second angle of (24, -50) and stays there."""
     st = Shot(file, steps, place, mute)
     st.lively = True
+    st.reveal = "turn the whole thing: TURN = (24, -50) ends at -50 degrees and stays there"
     if len(steps) < 2:
         raise ValueError("mechanism: give at least two steps: the whole thing first, then how it moves")
     st.make(name, build)
@@ -132,6 +133,7 @@ def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, pl
     [(part, mesh, colour, sink)]; sink: how far it goes down into the part below, in the meshes' own units.
     colour: "#RRGGBB", or ("#RRGGBB", 0.25) for something clear."""
     st = Shot(file, steps, place, mute)
+    st.reveal = "turn the whole thing further with TURN, such as TURN = 50"
     if not 2 <= len(parts) <= 7:
         raise ValueError(f"exploded: 2 to 7 parts, not {len(parts)}. Join small ones with S.join")
     close_step = close_step or len(steps)

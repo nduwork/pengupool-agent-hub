@@ -55,6 +55,7 @@ class Shot(Stage):
         self.file = os.path.abspath(file)
         self.folder = os.path.dirname(self.file)
         self.blocks, self.origin = marked(self.file), {}
+        self.reveal = "leave a side of that open, so that one can look in"  # what else helps when a part is hidden; some templates can turn
         self.sheet = sheet.load(self.folder)
         if place not in PLACES:
             raise ValueError(f"place is one of: {', '.join(PLACES)}; not {place!r}")
@@ -414,7 +415,7 @@ class Shot(Stage):
         out = [eye[:3, 3] + t * (p - eye[:3, 3]) for p, t in hits if t is not None] or out
         if not out:
             front = solids[np.bincount(who[who >= 0]).argmax()] if (who >= 0).any() else "something"
-            raise ValueError(f"the camera never sees {part!r} when its label shows: {front!r} covers it. Show it in another step, move what hides it, or turn the whole thing: in mechanism, TURN = (24, -50) ends at -50 degrees and stays there")
+            raise ValueError(f"the camera never sees {part!r} when its label shows: {front!r} covers it. Show it in another step, move what hides it, or {self.reveal}")
         looks = [k - self.first for k in frames] if len(frames) < 6 else [frames[k] - self.first for k in np.linspace(0, len(frames) - 1, 5).astype(int)]
         if len(out) > 60:
             out = out[:20] + out[20::len(out) // 40 + 1]
