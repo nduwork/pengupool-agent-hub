@@ -46,12 +46,13 @@ def _lash(radius, thick, spread=78, n=40, m=10):
 
 class Eye:
     OPEN, SHUT = -158, -52  # degrees the lid turns about X
-    LOW, HIGH = 90, 65  # the lower lid rises to meet it, or the shut lash sinks into the cheek
+    LOW, HIGH = 170, 123  # the lower lid rises to meet it; both hinge at the eye's corners, so no white shows
 
     def __init__(self, look, name, parent, at, size, lid, white=None, dark=None, glint=None, pupil=34, turn=0.0, tilt=0.0):
         self.name = name
         white = white or look.material(name + "White", "#FFFFFF", rough=0.25)
         dark = dark or look.material(name + "Dark", "#241F3A", rough=0.15)
+        lash = look.flat(name + "Lash", "#241F3A")  # unlit: a glossy lash shows a light line when shut
         glint = glint or look.flat(name + "Glint", "#FFFFFF")
         self.root = self._empty(name, parent, at)
         self.root.scale, self.root.rotation_euler = size, (-tilt, 0, turn)
@@ -59,9 +60,9 @@ class Eye:
         for part, shape, mat, holder in (("Ball", _cap(1.0, 180), white, self.root),
                                          ("Pupil", _cap(1.018, pupil), dark, self.gaze),
                                          ("Lid", _cap(1.075, 90), lid, self.lids),
-                                         ("Lash", _lash(1.075, 0.05), dark, self.lids)):
+                                         ("Lash", _lash(1.075, 0.05), lash, self.lids)):
             self._mesh(look, name + part, shape, mat, holder)
-        self.lower = self._mesh(look, name + "Lower", _cap(1.07, 34), lid, self.root)
+        self.lower = self._mesh(look, name + "Lower", _cap(1.07, 90), lid, self.root)
         g = self._mesh(look, name + "Glint", _cap(1.035, 9), glint, self.gaze)
         g.rotation_euler = (math.radians(-14), 0, math.radians(12))
 
