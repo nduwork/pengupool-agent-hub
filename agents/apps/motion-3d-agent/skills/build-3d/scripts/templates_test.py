@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Every template must build at any length and size, give the same checks.json twice, and answer wrong input in plain words.
+
+Usage, in the sandbox: templates_test.py [-- <template> ...]
+"""
+import glob
+import json
+import os
+import re
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "check-3d", "scripts")]
+import make_checks  # noqa: E402
+from preflight import load, run  # noqa: E402
+
+TEMPLATES = os.path.join(HERE, "..", "..", "explain-3d", "templates")
+
+
+def shot(folder, source, rows, seconds=None, size=(1280, 720), fps=24):
+    """Write a shot as movie.py does: scene.py, facts.json and the voice.json of a silent movie."""
+    path = os.path.join(folder, "scene.py")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(source)
+    with open(os.path.join(folder, "facts.json"), "w", encoding="utf-8") as f:
+        json.dump(rows, f)
+    if seconds:
+        steps = {}
+        exec(re.search(r"(?ms)^STEPS = .*?(?=^# END)", source)[0], steps)
+        n, long = len(steps["STEPS"]), round(seconds * fps)
+        with open(os.path.join(folder, "voice.json"), "w", encoding="utf-8") as f:
+            json.dump({"fps": fps, "frames": n * long, "size": size, "cues": {}, "mouth": [0.0] * n * long,
+                       "lines": [[k * long + 1, (k + 1) * long, ""] for k in range(n)]}, f)
+    return path
+
+
+def refused(what, folder, source, rows, *say, **more):
+    try:
+        make_checks.make(load(shot(folder, source, rows, **{"seconds": 4, **more})))
+    except (ValueError, NameError) as e:
+        assert all(s in str(e) for s in say), f"{what}: {e}"
+        print(f"ok  refused: {what}")
+        return
+    raise AssertionError(f"accepted: {what}")
+
+
+def main():
+    names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    names = names or sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(TEMPLATES, "*.py")))
+    with tempfile.TemporaryDirectory() as d:
+        for name in names:
+            with open(os.path.join(TEMPLATES, name + ".py"), encoding="utf-8") as f:
+                source = f.read()
+            with open(os.path.join(TEMPLATES, name + ".facts.json"), encoding="utf-8") as f:
+                rows = json.load(f)
+            for seconds, size, fps in ((3, (1280, 720), 24), (9, (1920, 1080), 30), (4, (1080, 1080), 24)):
+                path = shot(d, source, rows, seconds, size, fps)
+                checks = make_checks.make(load(path))
+                assert json.dumps(checks) == json.dumps(make_checks.make(load(path))), f"{name}: not the same twice"
+                found, _, st = run(path, checks)
+                assert (st.size, st.fps) == (size, fps)
+                wrong = [x[1:] for x in found if "no exact check" not in str(x)]
+                print(f"ok  {name}: {seconds} s a step, {size[0]}x{size[1]}, {fps} fps" + (f"; warns: {wrong[:3]}" if wrong else ""), flush=True)
+                assert not any(x[0] == "FAIL" for x in found), name
+            row = next(i for i, r in enumerate(rows) if r.get("check") != "plain")
+
+            def change(**more):
+                return [{**r, **more} if i == row else r for i, r in enumerate(rows)]
+            refused(f"{name}: an unknown key", d, source, change(colour="red"), "colour", f"row {row + 1}")
+            refused(f"{name}: a claim without a source", d, source, change(source=""), "source", f"row {row + 1}")
+            refused(f"{name}: words that no label says", d, source, [*rows, {"words": "Nobody says this", "check": "plain"}], "Nobody says this")
+            refused(f"{name}: words on the screen without a row", d, source, [{k: v for k, v in r.items() if k != "words"} for r in rows if r.get("check") != "plain"], "no row of facts.json")
+            refused(f"{name}: a step that names no part", d, re.sub(r"(?m)^STEPS = \[\(\"([^\"]*)\", None\)", r'STEPS = [("\1", "Nobody")', source, count=1), rows, "Nobody")
+            refused(f"{name}: a line too short to show", d, source, rows, "lasts", seconds=1)
+            refused(f"{name}: a picture higher than wide", d, source, rows, "at least as wide", size=(720, 1280))
+            refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^PLACE\b.*\n", "", source), rows, "not defined")
+    print("templates selftest: every template builds at every length and size")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

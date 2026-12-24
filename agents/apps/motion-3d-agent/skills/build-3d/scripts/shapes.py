@@ -106,8 +106,9 @@ def skin(f, lo, hi, cell=0.03):
     grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1)
     d = f(grid)
     d = np.where(d == 0, 1e-9, d)
-    if min(e.min() for e in (d[0], d[-1], d[:, 0], d[:, -1], d[:, :, 0], d[:, :, -1])) < 0:
-        raise ValueError("skin: the shape sticks out of the box lo..hi")
+    out = [f"{end}[{k}]" for k, a in enumerate((d, d.swapaxes(0, 1), d.swapaxes(0, 2))) for end, e in (("lo", a[0]), ("hi", a[-1])) if e.min() < 0]
+    if out:
+        raise ValueError(f"skin: the shape sticks out of the box lo..hi, at {', '.join(out)} (0 is x, 1 is y, 2 is z): make lo smaller or hi larger there")
     if d.min() > 0:
         raise ValueError("skin: nothing inside the box, or cell is too coarse")
     # Each grid edge that crosses the surface gives a point and a normal to the four cells around it.

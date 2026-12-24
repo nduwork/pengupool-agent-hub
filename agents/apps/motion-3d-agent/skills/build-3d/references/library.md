@@ -58,6 +58,12 @@ and the mouth curve. Read all three in `scene.py`, never type them. It uses the 
 licence covers personal, non-commercial use only: a published video needs the real voice, put through
 the same `voice_draft.write`.
 
+## `shot.py` and `templates.py`: finished shots
+
+What the templates of `explain-3d` call. How to fill them: [templates.md](templates.md). For a new kind of shot, take
+`Shot(__file__, steps, place)`: `st.put(name, on, tall)` sets a thing on another, `st.subject(names)` frames it,
+`st.label(part, words, step)` finds a free spot, `st.arrow(a, b, step)` goes from one to the other, `st.finish()` ends it.
+
 ## `explain.py`: showing an idea
 
 `layers`, `explode`, `flow`, `arrow`, `appear`, `focus`, `to_scale`, `zoom`, `label`. Use them through the

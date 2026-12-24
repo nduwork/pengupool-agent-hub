@@ -149,6 +149,8 @@ FAULTS = [
      'scene.py: move the middle points of X.arrow(st, "{what}", points, ...) beside or above it.'),
     (20, r"camera is inside", "The camera is inside this thing.",
      'scene.py: set the camera with st.fit, or move {what} out of the line between camera and subject.'),
+    (20, r"stray part", "Most of it is hidden behind the subject, and the end that shows looks like a loose piece.",
+     "scene.py: move {what} clear of the subject, or make it so wide that it leaves the picture on both sides."),
     (21, r"never shown", "The label is hidden during the whole shot.", 'scene.py: correct f0 and f1 in X.label(st, "{what}", ...).'),
     (21, r"safe area", "The label is too close to the edge of the picture.",
      'scene.py: move place=(across, up) of X.label(st, "{what}", ...) towards (0.5, 0.5), or shorten its text.'),
@@ -245,6 +247,8 @@ ERRORS = [
     (r"needs the key|needs one of", "The check of this fact is not complete.", "Add the key: references/facts.md of check-3d says what it means."),
     (r"^checks: .* missing", "checks.json is not complete.", "Add the key. Write [] when there is nothing to check: that is a decision."),
     (r"could not convert string", "Words stand where numbers belong: two values may be swapped.", "Compare the order of the values with the form below."),
+    (r"^make_checks: ", "The template cannot use what the marked parts or facts.json say.",
+     "Make the one change that the message names, in that line of scene.py or that row of facts.json."),
     (r"could not decode", "A frame is damaged.", "Render again: broken frames are made anew."),
 ]
 
@@ -372,6 +376,9 @@ def selftest():
         for n in ast.walk(tree):
             place = f"{os.path.basename(path)}:{getattr(n, 'lineno', 0)}"
             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "bad" and n.args:
+                if len(n.args) == 1 and path.endswith("sheet.py"):  # it raises: make_checks.py prints it
+                    assert all(pick(ERRORS, "make_checks: " + t)[0] for t in texts(n.args[0])), place
+                    continue
                 rule, said = ("15 facts", n.args[0]) if path.endswith("facts.py") else (n.args[0].value, n.args[3])
                 for t in texts(said):
                     # a signed number prints its sign
@@ -388,6 +395,8 @@ def selftest():
                             faults += 1
             if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and n.exc.args and getattr(n.exc.func, "id", "") in ("BadInput", "ValueError", "RuntimeError"):
                 for t in texts(n.exc.args[0]):
+                    if os.path.basename(path) in ("shot.py", "sheet.py", "templates.py", "make_checks.py"):  # only make_checks.py prints these
+                        t = "make_checks: " + t
                     assert pick(ERRORS, t)[0], f"{place}: no advice for the error {t!r}"
                     errors += 1
     assert faults > 80 and errors > 40, (faults, errors)

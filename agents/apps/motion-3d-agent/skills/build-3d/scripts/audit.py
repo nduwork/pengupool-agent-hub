@@ -53,6 +53,54 @@ def ray(st, spot):
     return np.array([(spot[0] - 0.5) * k, (spot[1] - 0.5) * k * st.size[1] / st.size[0], -1.0])
 
 
+def raster(st, i, names, lo=(0, 0), hi=(1, 1), cols=96, rows=54):
+    """What the camera sees in a piece of the picture: (distance, index into names or -1) for each cell [col, row]."""
+    view, (lo, hi), cells = np.linalg.inv(st.world("Camera", i)), np.array([lo, hi], float), np.array([cols, rows])
+    depth, own = np.full((cols, rows), np.inf), np.full((cols, rows), -1)
+    k = st.lens / 36 * np.array([1, st.size[0] / st.size[1]])
+    for n, name in enumerate(names):
+        q = np.einsum("ij,nj->ni", view[:3, :3], st.verts(name, i)) + view[:3, 3]
+        t = q[np.array(tris(st.nodes[name].mesh))]
+        done = []
+        for _ in range(12):  # halve every triangle until it fits in one cell
+            far = -t[..., 2]
+            t, far = t[far.max(axis=1) > 0.05], far[far.max(axis=1) > 0.05]
+            at = (0.5 + t[..., :2] * k / np.maximum(far, 0.05)[..., None] - lo) / (hi - lo) * cells
+            near = ((at.max(axis=1) >= 0) & (at.min(axis=1) <= cells)).all(axis=1) | (far.min(axis=1) < 0.05)
+            t, at, far = t[near], at[near], far[near]
+            small = (np.ptp(at, axis=1).max(axis=1) <= 0.9) & (far.min(axis=1) >= 0.05)
+            done.append(t[small].mean(axis=1))
+            t = t[~small]
+            if not len(t):
+                break
+            a, b, c = t[:, 0], t[:, 1], t[:, 2]
+            d, e, f = (a + b) / 2, (b + c) / 2, (c + a) / 2
+            t = np.concatenate([np.stack(x, axis=1) for x in ((a, d, f), (d, b, e), (f, e, c), (d, e, f))])
+        m = np.concatenate(done)
+        far = -m[:, 2]
+        at = np.floor((0.5 + m[:, :2] * k / far[:, None] - lo) / (hi - lo) * cells).astype(int)
+        ok = ((at >= 0) & (at < cells)).all(axis=1)
+        mine = np.full((cols, rows), np.inf)
+        np.minimum.at(mine, tuple(at[ok].T), far[ok])
+        own[mine < depth] = n
+        depth = np.minimum(depth, mine)
+    return depth, own
+
+
+def pieces(mask):
+    """The connected pieces of a grid of True and False, each a list of cells."""
+    left, out = set(zip(*np.nonzero(mask))), []
+    while left:
+        todo = [left.pop()]
+        for a, b in todo:
+            for c in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+                if c in left:
+                    left.remove(c)
+                    todo.append(c)
+        out.append(todo)
+    return out
+
+
 def words(x):
     """Every text inside a fact's check."""
     return {x} if isinstance(x, str) else set().union(*map(words, x.values() if isinstance(x, dict) else x)) if isinstance(x, (dict, list)) else set()
@@ -211,6 +259,22 @@ def judge(st, checks):
             slant = np.degrees(np.arctan2((b[1] - a[1]) * st.size[1], (b[0] - a[0]) * st.size[0]))
             if turn > 25 or far.min() > 0 and abs(slant) > 1:
                 bad("20 framing", "Camera facing", i, f"looks {turn:.0f} degrees off the back wall: the horizon slants; turn the subject instead", "WARN")
+    main = {n: e["object"] for e in checks["in_frame"] for n in st.family(e["object"])}
+    drawn = [p.name for p in solid + [p for p in st.nodes.values() if p.role == "eye"]]
+    for i in {0, n // 2} if any(p.role == "backdrop" for p in solid) else ():
+        names = [k for k in drawn if seen(k, i)]
+        own = raster(st, i, names)[1]
+        for j in sorted(set(own.ravel()) - {-1}):
+            parts = pieces(own == j) if st.nodes[names[j]].role == "backdrop" else ()
+            for cells in parts if len(parts) < 8 else ():  # stars are scattered by nature
+                if not 3 <= len(cells) <= 50 or {0, 95} & {a for a, _ in cells}:
+                    continue
+                # hidden on one side by a subject, and ending in the open on the other: not a gap between two subjects
+                sides = [[main.get(names[own[a + x, b]]) if own[a + x, b] >= 0 else None for a, b in cells if own[a + x, b] != j] for x in (-1, 1)]
+                covered = [sum(q is not None for q in s) / len(s) for s in sides]
+                if max(covered) > 0.5 and min(covered) < 0.3:
+                    who = next(q for q in sides[covered.index(max(covered))] if q)
+                    bad("20 framing", names[j], i, f"a small piece of it shows beside {who} and looks like a stray part: move it", "WARN")
     for name, ends in st.arrows.items():
         on = [i for i in range(n) if seen(name, i)]
         if not on or not ends[0]:
@@ -259,7 +323,7 @@ def judge(st, checks):
         boxes[p.name] = (lo, hi, set(on))
         if lo.min() < 0.05 or hi.max() > 0.95:
             bad("21 labels", p.name, on[0], "leaves the safe area, 5% from each edge")
-        k = 0.3 * 36 / st.lens * st.size[1] / st.size[0]
+        k = 0.3 * 36 / st.lens * min(st.size[1] / st.size[0], 9 / 16)  # of a wide picture; a square one is read from as near
         if text.fit[0] / k < 0.045:
             bad("21 labels", p.name, on[0], f"letters are {text.fit[0] / k:.1%} of the frame height; use 4.5% or more", "WARN")
         ratio = contrast(st.paints[p.paint[0]]["base"], st.paints[text.paint[0]]["base"])
@@ -310,7 +374,7 @@ def judge(st, checks):
                 if not any(fnmatch.fnmatchcase(k, w) for k in kin for w in about):
                     bad("21 labels", p.name, on[0], f"points at {p.points_at[0]}, which its fact {e['id']!r} does not check", "WARN")
             told = re.findall(r"\d+", re.sub(r"^\d+[.)] ", "", text.text).replace(",", ""))  # not the number of a step
-            known = re.findall(r"\d+", json.dumps([e["claim"], e.get("note"), e["check"]]).replace(",", ""))
+            known = re.findall(r"\d+", json.dumps([e["claim"], e.get("number"), e.get("note"), e["check"]]).replace(",", ""))
             if set(told) - set(known):
                 bad("21 labels", p.name, on[0], f"says {' '.join(sorted(set(told) - set(known)))}, a number its fact {e['id']!r} does not hold", "WARN")
     names = sorted(boxes)

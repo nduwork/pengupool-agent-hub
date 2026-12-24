@@ -73,8 +73,8 @@ def outdoors(st, grass="#A9D88F", sky="#8CCDEA", hills=True, clouds=2, seed=2):
     _paint(st, "Grass", grass, rough=0.95)
     _paint(st, "SkyWall", sky)
     st.ground("Grass", "SkyWall")
-    if hills:
-        for i, (x, y, z, sx, sy, sz, c) in enumerate(((-4.6, 5.0, -0.1, 3.2, 1.6, 1.2, "#8CCB85"), (4.9, 5.3, -0.1, 3.6, 1.7, 1.4, "#8CCB85"), (0.5, 6.6, 0.4, 4.4, 1.3, 1.15, "#A9DAB4"))):
+    if hills:  # each runs out of the picture on both sides: the end of a hill beside a subject looks like a stray part of it
+        for i, (x, y, z, sx, sy, sz, c) in enumerate(((-3.6, 5.0, -0.1, 11, 1.6, 1.15, "#8CCB85"), (4.4, 6.4, 0.1, 12, 1.4, 1.75, "#A9DAB4"))):
             st.add(f"Hill.{i}", S.ball(sx, sy, sz), _paint(st, "Hill" + c[1:], c, rough=0.95), at=(x, y, z), role="backdrop")
     rng = np.random.default_rng(seed)
     for i in range(clouds):
@@ -101,14 +101,14 @@ def indoors(st, wall="#F3D9B8", floor="#C98F5B", rug="#5BA8A0", width=7.0, depth
             st.add(f"Room.frame{i}", S.block((sx, 0.09 + 0.004 * i, sz), 0.015), trim, at=(-1.9 + dx, depth - 0.05, 2.0 + dz), line=0, shadow=False, role="set")
 
 
-def space(st, stars=160, seed=4):
+def space(st, stars=1500, seed=4):
     """Black all round, with stars. No floor: declare `space` as the support of everything in it."""
     night = _paint(st, "Night", "#0B1030", flat=True)
     b = S.ball(60, seg=32)
     st.add("Sky", S.mesh(b.v, [q[::-1] for q in b.f]), night, line=0, role="backdrop")
     way = np.random.default_rng(seed).normal(size=(stars, 3))
     way /= np.linalg.norm(way, axis=1)[:, None]
-    sizes = np.random.default_rng(seed + 1).uniform(0.05, 0.14, stars)
+    sizes = np.random.default_rng(seed + 1).uniform(0.04, 0.10, stars)
     st.add("Stars", S.join(*[(S.ball(s, seg=6), w * 55, 0) for w, s in zip(way, sizes)]), _paint(st, "Star", "#FFFFFF", flat=True), line=0, role="backdrop")
 
 
