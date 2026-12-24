@@ -237,11 +237,27 @@ def lines_of(m):
     return rows
 
 
-def named(m, line):
-    """The whole name that plan.md gives on this line, or None: missing, empty or a no names nobody."""
+# Words in place of a name. No list is complete, so the guide says to leave FILL IN there until a name was given.
+# "No Min-woo" cannot be told from "No approval": refused, and the message says how to write such a name.
+NOBODY = re.compile(r"(no|none|nobody|not|never|n[./]?a|tb[acd]|to ?do|to be|unknown|ask|pending|later|waiting|yes|ok|someone|somebody|anyone|anybody)(?![^\W_])", re.I)
+
+
+def written(m, line):
+    """What plan.md says on this line."""
     hit = re.search(rf"^{line}:[ \t]*(.*)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)  # never the line below it
-    name = " ".join(hit.group(1).split()) if hit else ""
-    return name if re.search(r"[^\W\d_]", name) and not re.match(r"(no|none|nobody|not|never|no-one|n/a|tbd|unknown|ask|<.*)(?![\w-])", name, re.I) else None
+    return " ".join(hit.group(1).split()) if hit else ""
+
+
+def named(m, line):
+    """The whole name that plan.md gives on this line, or None: missing, empty or a word that names nobody."""
+    name = written(m, line)
+    bare = re.sub(r"^[\W_]+", "", name)
+    return name if re.search(r"[^\W\d_]", bare) and "<" not in name and not NOBODY.match(bare) else None
+
+
+def unnamed(m, line):
+    text = written(m, line)
+    return f"plan.md does not name anybody at \"{line}:\"" + (f": {text!r} reads like nobody. Is it a real name? Then write its first word last" if text else "")
 
 
 STILLS, CODE = "Stills approved by", "Scene code may run on this machine, says"
@@ -262,7 +278,7 @@ def todo(m, stop_at=None):
                 return
         for line in (STILLS, CODE) if name == "plan.md" else ():
             if not named(m, line):
-                yield "plan", None, f"plan.md does not name anybody at \"{line}:\"", f"ask who decides that, and write \"{line}: <name>\" on one line of {m.path(name)}. Never fill in a name that you were not given"
+                yield "plan", None, unnamed(m, line), f"ask who decides that, and write \"{line}: <name>\" on one line of {m.path(name)}. Never fill in a name that you were not given"
                 return
     v = m.state["voice"]
     lines_of(m)
@@ -1088,7 +1104,7 @@ def do_answer(m, a):
 def do_approve(m, a):
     who, words = named(m, STILLS), " ".join((a.words or "").split())
     if not who:
-        raise Refused(f"plan.md does not name anybody at \"{STILLS}:\"", f"ask who decides that, and write it in {m.path('plan.md')}")
+        raise Refused(unnamed(m, STILLS), f"ask who decides that, and write it in {m.path('plan.md')}")
     if not words.lower().startswith(who.lower() + ":") or not words[len(who) + 1:].strip() or "<" in words:
         raise Refused("write the whole name from plan.md, a colon, and the words that this person really said; never write an approval you did not get",
                       f"ask {who}, then: {me()} approve {m.arg} {shlex.quote(who + ': <their words>')}")

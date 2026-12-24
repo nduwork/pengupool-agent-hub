@@ -106,6 +106,14 @@ def selftest():
             for text in ("", "Scene code may run on this machine, says:\n| 01 | Kim |\n", "Scene code may run on this machine, says: nobody, ask first\n", "Scene code may run on this machine, says: no\n"):
                 write(os.path.join(p, "plan.md"), PLAN[:PLAN.index("Scene")] + text)
                 refused(f"scene code that nobody allowed: {text.strip()!r}", "check", p, "01", why="does not name anybody")
+            nobody = ("pending", "TODO", "to do", "TBA", "NA", "n.a.", "N/A", '"nobody"', "(nobody)", "**nobody**", "`none`", "- none", "not-yet", "to be decided", "waiting for the owner", "later", "yes", "<name>", "?", "No Min-woo")
+            real = ("Min-woo No", "Nora", "Noah Kim", "Nathan", "Todd", "Tobias", "Askja", "Yesenia", "Okan", "the owner", "team", "Ana (owner)", "\u041d\u0438\u043d\u0430", "\u91ce\u53e3")
+            for text in nobody + real:
+                write(os.path.join(p, "plan.md"), PLAN.replace("Kim", text))
+                assert movie.named(movie.Movie(p), movie.CODE) == (text if text in real else None), text
+            write(os.path.join(p, "plan.md"), PLAN.replace("Kim", "No Min-woo"))
+            refused("scene code allowed by a word that reads like nobody", "check", p, "01", why="write its first word last")
+            print("ok  names: words in place of a name are not one; Nora, Todd and Min-woo No are")
             write(os.path.join(p, "plan.md"), PLAN)
 
             # a real voice: a tone for each word, and the time of each word
