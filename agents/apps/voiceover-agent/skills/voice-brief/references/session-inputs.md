@@ -5,7 +5,7 @@ previous episode or the agent's own taste. If a field is missing, ask once and w
 
 | Field | What to ask for |
 | --- | --- |
-| Engine | Which engine, and how the session calls it: an API, a CLI, or a local server. When the session has none, recommend a local Ollama speech model (free, offline, no key) and ask. For Ollama also its host URL |
+| Engine | Which engine, and how the session calls it: an API, a CLI, or a local server. When the session has none, recommend a local one (free, offline, no key) as `voice-passages` says, and ask. For Ollama also its host URL, for Qwen3-TTS its folder |
 | Model id | The model id, only if the engine requires one |
 | Voice id | The voice to use, or that the session wants an audition first |
 | Brief text | The brief text, or the direction the brief must follow |

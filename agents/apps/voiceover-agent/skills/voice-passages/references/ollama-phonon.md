@@ -1,7 +1,8 @@
-# Ollama speech model (recommended local engine)
+# Ollama speech model
 
-Recommend it when the session has no engine; use it once the session says yes. It is local, free and needs no
-key. Any other engine the session names stays valid. For the whole job in one run, see `local-run.md`. If the engine or model
+Use it once the session says yes. It is local, free, needs no key and is quick to install. Be honest about the sound: a listener
+found one of the Phonon voices robot-like in a finished recording, although every check was clean. For more life
+and a tone instruction, see `qwen-tts.md`. Any other engine the session names stays valid. For the whole job in one run, see `local-run.md`. If the engine or model
 changes, the model name, voices and limits here change with it.
 
 ## Before the first passage
