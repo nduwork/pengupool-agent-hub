@@ -154,6 +154,23 @@ def arrivals(folder, source, rows):
     print("ok  sizes: long words stay clear of the caption when the camera arrives")
     to_blender.prove(st, *to_blender.build(st))
     print("ok  sizes: no eyes in the air before their animal comes")
+    signs = {"Wind": 'X.wind(st, "Wind", n, (0, -3, 2), (1, 0, 0), 2, 4, 5)', "Flow": 'X.flow(st, "Flow", [(-3, -3, 1), (3, -3, 1)], 5, 2, 0.2, st.colour("#FFD21F"), parent=n)',
+             "Wire": 'X.wire(st, "Wire", n, [(-3, -3, 1), (3, -3, 1)], 0.1)', "Rays": 'X.rays(st, "Rays", (-3, -3, 4), (0, -3, 1), 0.3, 0.6, parent=n)'}
+    path = shot(folder, *two('[("", "House"), ("", "Tower")]', 100, f'[("House", P.house), ("Tower", lambda st, n: [P.house(st, "Hut", n), {", ".join(signs.values())}])]'), 4)
+    st = load(path)
+    hung = [n for n, p in st.nodes.items() if p.role == "sign"]
+    assert {n.split(".")[0] for n in hung} == set(signs) and all(st.value(n, "fade", i) == 1 for n in hung for i in range(st.step(2)[0] - st.first)), "an arrow or a bead shows before its tower comes"
+    px = [np.ptp(audit.project(st, st.verts(n, i)[1:13], i)[0][:, 1]) * 720 for n in st.winds[0][0] for i in range(st.there(2) - st.first, len(st.frames), 6) if st.value(n, "sx", i) == 1]
+    assert len(px) > 10 and 11 < min(px) and max(px) < 16, f"arrows of X.wind {min(px):.1f} to {max(px):.1f} pixels thick beside a tower that stands"
+    print("ok  sizes: wind, flow, wire and rays come with their thing; the wind is measured when it stands full-grown")
+    checks = make_checks.make(st)
+    early = lambda: {(x[0], x[2].split(".")[0]) for x in audit.judge(st, checks) if "shows before" in x[4]}  # noqa: E731
+    st.camera(*st.fit(["Tower"], frames=[st.first]))  # planted: the camera looks where the tower will stand, and nothing hides what hangs on it
+    assert not early(), early()
+    for n in hung:
+        st.move(n, fade=0)
+    assert early() == {("FAIL", k) for k in signs}, early()
+    print("ok  caught: sizes: each of the four when it shows before its thing")
     refused("sizes: a small thing that comes last is a dot", folder, *two('[("", "Tower"), ("", "House")]', 7), "pixels", "before the larger things")
     refused("sizes: under 3% of the largest", folder, *two('[("", "House"), ("", "Tower")]', 4), "a second shot")
 
@@ -399,9 +416,15 @@ def gear_train(folder, source):
     print("ok  passes: mechanism: three gears; opposite ways, 32:16:24, no tooth inside a tooth")
     swap = lambda a, b: source.replace(a, b) if a in source else 1 / 0  # noqa: E731
     line = re.search(r"    P\.gears\(.*\n", source)[0]
-    st = load(shot(folder, swap(line, line + '    X.wind(st, "Wind", "Train", (0, 0, 0.5), (1, 0, 0), 2, 2, 2)\n'), rows, 4))
-    thick = [np.ptp(audit.project(st, st.verts(n, i)[1:13], i)[0][:, 1]) * 720 for n in st.winds[0][0] for i in range(0, len(st.frames), 12) if st.value(n, "sx", i) == 1]
-    assert len(thick) > 20 and min(thick) > 11, f"arrows of X.wind only {min(thick):.1f} pixels thick"
+    st = load(shot(folder, swap(line, line + '    X.wind(st, "Wind", "Train", (0, 0, 0.5), (1, 0, 0), 1, 1, 2)\n'), rows, 4))
+
+    def thick():
+        px = [np.ptp(audit.project(st, st.verts(n, i)[1:13], i)[0][:, 1]) * 720 for n in st.winds[0][0] for i in range(0, len(st.frames), 12) if st.value(n, "sx", i) == 1]
+        assert len(px) > 20
+        return min(px)
+    assert thick() > 11, f"arrows of X.wind only {thick():.1f} pixels thick"
+    st.winds[0][1](0.012 * 1)  # as X.wind makes them, before the camera has its say: too thin, or this test could not fail
+    assert thick() < 9, f"{thick():.1f} pixels without the camera: choose a smaller wind for this test"
     print("ok  passes: mechanism: the arrows of X.wind are thick enough to see")
     refused("mechanism: gears that meet, each with its own st.spin", folder, swap(line, '    st.spin("Big", st.during(2))\n    st.spin("Small", -2 * st.during(2))\n'), rows, "P.gears(st")
     refused("mechanism: the same gears turned twice", folder, swap(line, line + line), rows, "take out your other P.gears")

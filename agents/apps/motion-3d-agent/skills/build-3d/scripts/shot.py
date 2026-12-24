@@ -501,14 +501,16 @@ class Shot(Stage):
                 new = X.between(was, now, smooth((self.frames - f0) / (there - f0)))
                 at[on], aim[on] = new[0][on], new[1][on]
             self.camera(at, aim, self.lens)
-            for _, lay, parent, ends_at, blows in self.winds:  # as thick in the picture as a viewer needs, also the farthest one; settle() steps back by up to 11% more
-                need = 0.0
+            for names, lay, parent, ends_at in self.winds:  # as thick in the picture as a viewer needs, also the farthest one; settle() steps back by up to 11% more
+                fade = self.value(names[0], "fade", slice(None)) * np.ones(len(self.frames))
+                blows = np.flatnonzero(fade <= fade.min() + 0.01)
+                size = np.array([np.linalg.norm(self.world(parent, i)[:3, 0]) if parent else 1.0 for i in blows])
+                blows, need = blows[size > 0.99 * size.max()], 0.0  # what carries it stands full-grown
                 for i in blows[::max(1, len(blows) // 8)]:
                     m = self.world(parent, i) if parent else np.eye(4)
                     far = 1.12 * project(self, ends_at @ m[:3, :3].T + m[:3, 3], i)[1].max()
                     need = max(need, WIND / 2 * far * 36 / self.lens * self.size[1] / self.size[0] / np.linalg.norm(m[:3, 0]))
-                if need:
-                    lay(need)
+                lay(need)
             return stops
 
         def make_room(rooms):

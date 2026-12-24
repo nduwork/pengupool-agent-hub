@@ -42,7 +42,7 @@ class Stage:
         self.first, self.last, self.fps, self.size, self.look, self.sky = first, last, fps, size, look, sky
         self.frames = np.arange(first, last + 1)
         self.nodes, self.channels, self.paints, self.voiced, self.arrows = {}, {}, {}, set(), {}
-        self.winds = []  # see X.wind: (names, lay(radius), parent, where they end, frames on which it blows)
+        self.winds = []  # see X.wind: (names, lay(radius), parent, where they end)
         self.lens, self.key_from, self.focus, self.floor, self._cache = 50, (-4, -5, 6), None, None, {}
 
     # --- building ---

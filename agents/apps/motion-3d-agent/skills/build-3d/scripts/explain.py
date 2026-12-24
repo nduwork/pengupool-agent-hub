@@ -116,20 +116,21 @@ def wind(st, name, parent, middle, way, wide, tall, long, seconds=2.4, colour="#
     names = [f"{name}.{i + 1}" for i in range(len(spots))]
 
     def lay(thick):
-        """Give the arrows this radius, but never so much that no shaft is left."""
+        """Give the arrows this radius, but never so much that no shaft is left. Only their mesh and place: when they show is set once, below."""
         thick = min(thick, 0.08 * long)
         size = max(0.55 * long, 11 * thick)
         mesh = shapes.tube([(0, 0, 0), tuple(way * size)], thick, 12, head=5.5 * thick)
         for i, (n, (a, b)) in enumerate(zip(names, spots)):
             t = ((st.frames - st.first) / st.fps / seconds + i * 0.382) % 1
-            grow = np.clip(np.minimum(t, 1 - t) * 5, 1e-2, 1)
             at = np.array(middle, float) + side * a * wide + up * b * tall + way * ((t - 1) * (long - size) - size)[:, None]
             if n not in st.nodes:
+                grow = np.clip(np.minimum(t, 1 - t) * 5, 1e-2, 1)
                 st.add(n, mesh, paint, parent, line=0, shadow=False, role="sign")
+                st.move(n, sx=grow, sy=grow, sz=grow, fade=1 - on)
             st.nodes[n].mesh = mesh
-            st.move(n, x=at[:, 0], y=at[:, 1], z=at[:, 2], sx=grow, sy=grow, sz=grow, fade=1 - on)
+            st.move(n, x=at[:, 0], y=at[:, 1], z=at[:, 2])
     lay(0.012 * max(wide, tall))
-    st.winds.append((names, lay, parent, np.array([np.array(middle, float) + side * a * wide + up * b * tall for a, b in spots]), np.flatnonzero(on >= 1)))
+    st.winds.append((names, lay, parent, np.array([np.array(middle, float) + side * a * wide + up * b * tall for a, b in spots])))
     return names
 
 
