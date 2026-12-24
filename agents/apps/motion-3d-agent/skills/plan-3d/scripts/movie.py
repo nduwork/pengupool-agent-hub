@@ -1051,11 +1051,12 @@ def do_approve(m, a):
 
 
 def do_status(m, _):
-    left = list(todo(m))
+    left, stages = list(todo(m)), ("sources", "check", "stills", "look", "render")
+    early = any(w in ("plan", "voice") and x is None for w, x, _, _ in left)  # todo stops there and has not looked at the shots
     for s in m.shots:
         mine = {w for w, x, _, _ in left if x in (None, s)}
-        mine |= {"look"} if "stills" in mine or "render" in mine else set()
-        print(f"shot {s} ({m.state['templates'][s]}): " + ", ".join(f"{w} {'open' if w in mine else 'done'}" for w in ("sources", "check", "stills", "look", "render")))
+        mine |= set(stages) if early else {"look"} if "stills" in mine or "render" in mine else set()
+        print(f"shot {s} ({m.state['templates'][s]}): " + ", ".join(f"{w} {'open' if w in mine else 'done'}" for w in stages))
     if not left:
         print(f"finished: {m.state['export']['file']}, {m.state['export']['bytes']:,} bytes")
     return 0

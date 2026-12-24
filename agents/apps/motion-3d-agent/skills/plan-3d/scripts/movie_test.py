@@ -87,12 +87,14 @@ def selftest():
             refused("a template that does not exist", "new", p, "--shots", "cube", "--size", "64x36", "--fps", "24", why="no template")
             refused("a picture taller than wide", "new", p, "--shots", "ball", "--size", "36x64", "--fps", "24", why="taller than wide")
             ok("new", p, "--shots", "ball,ball", "--size", "64x36", "--fps", "24")
+            assert " done" not in ok("status", p)  # nothing has run yet
             refused("blanks in the plan", "check", p, "01", why="FILL IN")
             write(os.path.join(p, "plan.md"), "Goal: See both\nStills approved by: Alex\n")
             write(os.path.join(p, "lines.json"), json.dumps(SAY))
             for s in ("01", "02"):
                 write(os.path.join(p, "shots", s, "scene.py"), TEMPLATE.replace("FILL IN", s))
                 write(os.path.join(p, "shots", s, "facts.json"), "[]")
+            assert " done" not in ok("status", p)
             refused("no voice yet", "check", p, "01", why="lines.json is new")
 
             # a real voice: a tone for each word, and the time of each word

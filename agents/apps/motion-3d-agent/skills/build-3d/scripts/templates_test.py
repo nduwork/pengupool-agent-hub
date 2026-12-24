@@ -186,7 +186,7 @@ def crank_and_piston(folder, source):
         got = [x for x in found if x[0] == level and (say or "") in str(x)]
         assert bool(got) == bool(say), (what, found)
         print(f"ok  {'caught' if say else 'passes'}: mechanism: {what}" + (f": {got[0][1:]}" if say else ""))
-    none = load(shot(folder, re.sub(r"(?m)^JOINTS = .*$", "JOINTS = []", source), rows, 4)).loose  # then the motion sheet asks about them
+    none = load(shot(folder, re.sub(r"(?m)^JOINTS = .*$", "JOINTS = []", source), rows, 4)).loose  # then the last stills sheet asks about them
     one = load(shot(folder, re.sub(r"(?m)^JOINTS = .*$", 'JOINTS = [("Rod", (0, 0, -L / 2), "Pin", (0, -0.22, 0))]', source), rows, 4)).loose
     assert sorted(none) == ["Crank", "Piston", "Rod"] and one == ["Piston"], (none, one)
     print("ok  asked: mechanism: the moving parts that are in no joint")
