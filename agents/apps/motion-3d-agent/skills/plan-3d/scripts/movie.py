@@ -315,9 +315,17 @@ def whole(m):
     return sha([m.hash(s) for s in m.shots], m.state["voice"])
 
 
+def whole_film(m):
+    """One question for the film, asked again when the goal or a row changes. The answer stands in the report."""
+    plan = re.findall(r"^(?:Goal:.*|\|\s*\d+\s*\|.*)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
+    return {**finding("WARN", "plan.md: do the shots together show everything that the goal and the request ask for?",
+                      ["  " + x for x in plan] + ["  cause:  no script can judge this", "  change: No: correct plan.md, and the shot that must show it. Yes: answer with the shot that shows each thing of the request."],
+                      "\n".join(plan)), "shot": "all"}
+
+
 def findings(m, s, stages):
     """The warnings of one shot, with those that came from the answers about its pictures."""
-    out, h = [], m.hash(s)
+    out, h = [whole_film(m)] if s == m.shots[0] and "sources" in stages else [], m.hash(s)
     for stage in stages:
         r = m.shot(s).get(stage, {})
         if stage != "sources" and r.get("hash") != h or stage == "sources" and r.get("hash") != sha(data(m.path("shots", s, "facts.json"))):
@@ -328,7 +336,7 @@ def findings(m, s, stages):
                 if a.partition("@")[0] != q["good"]:
                     out.append(finding("WARN", f"picture {sheet['id']}: {q['ask']} {a.replace('@', ', frame ')}",
                                        ["  cause:  you saw it in the picture", f"  change: {q['fix']}"], h))  # a changed scene is judged anew
-    return [{**w, "shot": s} for w in out]
+    return [{"shot": s, **w} for w in out]
 
 
 def open_warnings(m, shots, stages=("sources", "check", "stills", "render")):
@@ -1086,7 +1094,7 @@ def next_line(m):
     if first:
         what, s, why, do = first
         if what == "answer":
-            show([w for w in open_warnings(m, [s]) if w["id"] in why][:1])
+            show([w for w in open_warnings(m, m.shots) if w["id"] in why][:1])
         print(f"\nNOW:  {why}\nNEXT: {do}")
     else:
         print(f"\nNEXT: nothing. Report {m.state['export']['file']} and the .md file beside it.")

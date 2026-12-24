@@ -164,12 +164,19 @@ def selftest():
                 write(os.path.join(p, "plan.md"), f"Goal: See both\nStills approved by: {who}\n")
                 assert not [w for w, *_ in movie.todo(movie.Movie(p)) if w == "approve"], who
             write(os.path.join(p, "plan.md"), "Goal: See both\nStills approved by: Alex\n| 01 | A hot ball |\n| 02 | A cold ball |\n")
+            film = lambda: [w for w in movie.open_warnings(movie.Movie(p), ["01", "02"]) if w["shot"] == "all"]  # noqa: E731
+            assert len(film()) == 1 and "together" in ok("status", p) and "A cold ball" in ok("status", p)  # before any render
+            ok("answer", p, film()[0]["id"], "shot 01 hot and shot 02 cold")
+            assert not film()
+            plan = movie.data(os.path.join(p, "plan.md")).decode()
+            write(os.path.join(p, "plan.md"), plan.replace("A cold ball", "A blue ball"))
+            assert len(film()) == 1  # another plan is asked about again
             ok("approve", p, "Alex: looks good")
             for s in ("01", "02"):
                 ok("render", p, s)
             refused("warnings without an answer", "export", p, why="has no answer")
             ids = [w["id"] for w in movie.open_warnings(movie.Movie(p), ["01", "02"])]
-            assert len(set(ids)) == 3, ids  # the same warning in both shots, and one seen in a picture
+            assert len(set(ids)) == 4, ids  # the whole film, the same warning in both shots, and one seen in a picture
             refused("an answer without a reason", "answer", p, ids[0], "ok", why="at least 4 words")
             refused("a claim that it is fixed", "answer", p, ids[0], "fixed it in the scene", why="still finds it")
             for i in ids:
@@ -209,7 +216,7 @@ def selftest():
             assert movie.facts_sheet(movie.Movie(p), "01", [1], d, d, {"facts": []}) is None
 
             last = movie.motion_sheet(movie.Movie(p), "02", 1, [1], d, d, True)["questions"][-1]["ask"]
-            assert "A cold ball" in last and "See both" not in last and "hot ball" not in last, last  # the shot's own row, not the goal of the film
+            assert "A blue ball" in last and "See both" not in last and "hot ball" not in last, last  # the shot's own row, not the goal of the film
 
             # changing one shot leaves the other one's work in place
             two = os.path.join(p, "shots", "02", "scene.py")

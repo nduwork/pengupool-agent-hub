@@ -52,6 +52,9 @@ python3 <helper>/skills/plan-3d/scripts/movie.py answer <movie> <id> "<reason, o
 
 The owner reads every reason in the report.
 
+One question is about the whole film: do the shots together show everything that the goal and the request ask for? Read
+the request again. If something is missing, correct it now, before a shot is rendered. If not, answer with the shot that shows each thing.
+
 The sheet `<shot>-facts-1` lists the facts that no number can decide. Open the page of each row, then answer `yes` only
 when the page and the picture both say it. These go into the report as one list.
 
