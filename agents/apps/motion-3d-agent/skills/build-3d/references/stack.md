@@ -70,6 +70,8 @@ subject, such as `--front=-Y,+X`.
 **Workers.** Start with 3 processes. Time the same block with 1, 2, 3, 4 and 6, and keep the fastest
 that leaves memory free. Several processes share one GPU, so more is not always faster. To compare two renders of a
 frame, compare the decoded pixels: the PNG files differ in their stored time.
+In the `round` look the pixels may also differ by rounding from run to run, too little to see: compare
+with a tolerance.
 
 ## Mouth from loudness
 
