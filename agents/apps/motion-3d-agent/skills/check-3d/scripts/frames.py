@@ -14,6 +14,8 @@ import sys
 import tempfile
 import zlib
 
+import advice
+
 W, H = 64, 36
 
 
@@ -83,7 +85,8 @@ def report(found):
     groups = {}
     for level, rule, f, what in found:
         groups.setdefault((level, rule), []).append((f, what))
-    return [f"{level} {rule}: frame {hits[0][0]} ({len(hits)} frame(s)): {hits[0][1]}" for (level, rule), hits in sorted(groups.items())]
+    return [line for (level, rule), hits in sorted(groups.items())
+            for line in (f"{level} {rule}: frame {hits[0][0]} ({len(hits)} frame(s)): {hits[0][1]}", *advice.lines(rule, None, *hits[0]))]
 
 
 # --- selftest ---

@@ -1,7 +1,8 @@
 # Faults: how to spot and fix them
 
 "Exact" may block. "Hint" only warns. Rules 1-9 and 11-15 come from `check.py`, 10 and 16-21 from `build-3d`'s
-`preflight.py`, 22-26 from `frames.py`. "Eye" means look at the still named in the row.
+`preflight.py`, 22-26 from `frames.py`, 27 from `sources.py` of `plan-3d`. "Eye" means a question about the sheets.
+Each printed fault has its own `cause:` and `change:` lines; this table is the overview.
 
 ## Shape and parts
 
@@ -64,7 +65,7 @@
 | A light, symbol, arrow or bead casts a shadow | 19, hint | Leave `shadow` unset in `st.add`; it decides |
 | Arrow starts or ends beside what it describes, or crosses it | 20, hint | Give `ends`; show it before the thing moves along it |
 | Magenta, burnt out or black areas | 24, hint | Missing image or shader; lower the light |
-| Frozen frames | 25, hint | Expected in a hold: pass `--still` |
+| Frozen frames | 25, hint | Expected in a hold: accept it and name the hold |
 | One frame flashes | 26, hint | Look for flicker (19) or a part with one bad key |
 
 ## Truth
@@ -77,5 +78,6 @@
 | Subject at the wrong size, or squashed | 15 with `ratio`, exact; 20 with `tall`, hint; 10 when neither is given | Fix the scale; for a round thing use `"size": "all"` |
 | Inner part pokes out of the outer one | 15 with `inside`, exact | Move or shrink it |
 | Label covers scenery that is itself the subject | 21, hint, when a fact or `in_frame` names it | Move the label |
-| Claim without a source, or a label no fact covers | 15, exact | Open a source, or drop the claim |
+| Page does not say what the row quotes, or its number | 27, hint | Another page, or no claim |
+| Claim without a source, or a label no fact covers | 15 and 27, exact | Open a source, or drop the claim |
 | Simplified without saying so | 15, exact when marked; else eye | Add the note, and a label if not to scale |

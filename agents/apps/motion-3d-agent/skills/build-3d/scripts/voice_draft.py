@@ -24,6 +24,7 @@ import numpy as np
 from motion import mouth
 
 RATE, LEAD, TAIL = 22050, 0.5, 1.0  # samples a second; seconds of quiet at both ends
+MARK = b"DRFT"  # the name of an empty part at the end of every draft file
 DRAWN = 0.08  # a phrase said alone draws out its last word by about this much
 
 
@@ -79,6 +80,18 @@ def save(samples, path):
     with wave.open(path, "wb") as w:
         w.setparams((1, 2, RATE, 0, "NONE", ""))
         w.writeframes(samples.tobytes())
+    with open(path, "r+b") as f:  # a mark that says what this file is, whatever it is renamed to
+        f.seek(0, 2)
+        f.write(MARK + b"\0\0\0\0")
+        size = f.tell() - 8
+        f.seek(4)
+        f.write(size.to_bytes(4, "little"))
+
+
+def is_draft(path):
+    with open(path, "rb") as f:
+        f.seek(max(0, os.path.getsize(path) - 8))
+        return f.read(4) == MARK
 
 
 def selftest():
@@ -89,6 +102,7 @@ def selftest():
     assert abs(cues["two"] - (LEAD + 0.1 - DRAWN)) < 0.01 and abs(cues["four"] - (LEAD + 0.6)) < 0.01, cues
     with tempfile.TemporaryDirectory() as d:
         save(samples, os.path.join(d, "v.wav"))
+        assert is_draft(os.path.join(d, "v.wav"))
         v = write(os.path.join(d, "v.wav"), spans, cues, 24, os.path.join(d, "v.json"))
     m = v["mouth"]
     assert len(m) == v["frames"] and max(m[:10]) == 0 and max(m[13:18]) > 0.5 and m[-1] == 0, m

@@ -17,10 +17,12 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "check-3d", "scripts")]
+import advice  # noqa: E402
 import audit  # noqa: E402
 import check  # noqa: E402
 import meshes  # noqa: E402
 from physics import SECTIONS, BadInput, report  # noqa: E402
+from stage import Stage  # noqa: E402
 
 
 def load(path, mute=False):
@@ -28,7 +30,10 @@ def load(path, mute=False):
     m = importlib.util.module_from_spec(spec)
     sys.path.insert(0, os.path.dirname(os.path.abspath(path)))
     spec.loader.exec_module(m)
-    return m.build(mute)
+    st = m.build(mute) if hasattr(m, "build") else None
+    if not isinstance(st, Stage):
+        raise ValueError("scene.py must define build(mute) and return the stage")
+    return st
 
 
 def sample(st, checks):
@@ -37,7 +42,7 @@ def sample(st, checks):
     measure = meshes.watcher(2 * checks["tolerance"]["metres"])
     for n in names:
         if n not in st.nodes:
-            raise BadInput(f"checks: {n!r} is not in the scene")
+            raise BadInput(f"checks: {n!r} is not in the scene.{advice.near(n, st.nodes)}")
     frames, close = {}, {}
     for i, f in enumerate(st.frames):
         mesh = {}
@@ -64,7 +69,7 @@ def run(path, checks):
         raise BadInput(f"checks: frames {checks['frames']}, but the scene has {[st.first, st.last]}")
     samples, close = sample(st, checks)
     muted = sample(load(path, True), checks)[0] if checks["talking"] else None
-    return audit.judge(st, checks) + check.judge(checks, samples, muted), close
+    return audit.judge(st, checks) + check.judge(checks, samples, muted), close, st
 
 
 def main():
@@ -78,13 +83,17 @@ def main():
     try:
         with open(a.checks, encoding="utf-8") as f:
             checks = json.load(f)
-        found, close = run(a.scene, checks)
-    except (BadInput, KeyError, OSError, ValueError) as e:
-        print(f"BAD INPUT: {e!r}")
+        found, close, st = run(a.scene, checks)
+    except BadInput as e:
+        print("\n".join(advice.error(str(e))))
         return 2
+    except Exception as e:  # whatever scene.py did wrong, the answer is a line and a change, not a traceback
+        print("\n".join(advice.scene_error(e, a.scene)))
+        return 3
+    print(f"SCENE frames {st.first}-{st.last}, {st.fps} fps, {st.size[0]}x{st.size[1]}")
     for (x, y), f in close.items():
         print(f"MEASURE 8 passing through: {x} and {y} come close at frame {f}: read_scene.py must decide")
-    print("\n".join(report(found)) or "PASS: no exact rule broke")
+    print("\n".join(report(found, checks)) or "PASS: no exact rule broke")
     return 1 if any(x[0] == "FAIL" for x in found) else 0
 
 
@@ -96,7 +105,6 @@ def moving_scene():
     """One of everything in the motion library, and the declarations it must satisfy."""
     import motion as M
     import shapes as S
-    from stage import Stage
     st = Stage(1, 150)
     f = st.frames
     st.paint("P", "#E8483F")
@@ -156,7 +164,7 @@ def selftest():
     moving()
     import shapes as S
     from explain import arrow, label, to_scale
-    from stage import Stage, rotation
+    from stage import rotation
 
     def scene(plant=""):
         st = Stage(1, 72)

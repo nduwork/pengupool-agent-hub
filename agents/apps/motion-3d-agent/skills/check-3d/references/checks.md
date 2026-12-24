@@ -1,6 +1,6 @@
 # checks.json and samples.json
 
-`plan-3d` writes one `checks.json` per shot. Metres, degrees, Z up. Every key below is required; write
+`make_checks.py` writes one `checks.json` per shot; nobody edits it by hand. Metres, degrees, Z up. Every key below is required; write
 `[]` when a rule has nothing to measure: that is a decision a reviewer can question. `frames` inside an entry is optional and defaults to the
 whole shot. A 2-frame window is the least a motion rule can judge.
 

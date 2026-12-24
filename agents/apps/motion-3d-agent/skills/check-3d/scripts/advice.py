@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""Say in plain words what a fault means and the exact change to try.
+
+Usage: advice.py --selftest      (physics.report and frames.report add these lines to every fault)
+The selftest reads the other scripts and fails when one of them can print a fault or an error that has no row here.
+"""
+import ast
+import difflib
+import glob
+import inspect
+import itertools
+import linecache
+import os
+import re
+import sys
+
+ADD = 'st.add("{what}", ...)'
+SEE = "Look at this frame. "
+
+# (rule number, pattern in the measured text, likely cause, change to try). First match wins.
+# {what} the thing, {a} and {b} its two halves in "a and b", {frame}, and the pattern's named groups.
+FAULTS = [
+    (1, r"^\+(?P<n>[\d.]+) m from (?P<on>.+)", "It floats {n} m above what should hold it up ({on}).",
+     "scene.py: take {n} off the z of {what} on this frame: at=(x, y, z) in " + ADD + ', or z= in st.move("{what}", ...). If it is meant to be in the air then, give those frames their own entry in "support" in checks.json, such as {{"object": "{what}", "on": "jumps", "frames": [first, last]}}.'),
+    (1, r"^-(?P<n>[\d.]+) m from (?P<on>.+)", "It sinks {n} m into what should hold it up ({on}).",
+     "scene.py: add {n} to the z of {what} on this frame: at=(x, y, z) in " + ADD + ', or z= in st.move("{what}", ...).'),
+    (1, r"not over (?P<on>.+)", "It is beside {on}, not on top of it.",
+     'scene.py: move the x and y of {what} until its middle is above {on}. Or, if something else holds it up, write that name as "on" in "support" in checks.json.'),
+    (1, r"tolerance of", '"tolerance" is more than a tenth of the height of {what}, so a gap would not be seen.',
+     'checks.json: set "tolerance": {{"metres": 0.003, "degrees": 1.0}}, or smaller. Never raise it to make a rule pass.'),
+    (1, r"falling curve", '"support" says it is thrown, but its height does not follow gravity.',
+     'scene.py: z, landing = fall(st.frames, st.fps, f0, drop) and st.move("{what}", z=ground + z); for a throw upwards, hop(st.frames, f0, f1, height). Both are in motion.py.'),
+    (1, r"nothing declared", 'From this frame on, no entry in "support" covers {what}.',
+     'checks.json: add {{"object": "{what}", "on": <height or name>, "frames": [{frame}, <last frame>]}} to "support".'),
+    (2, r"", "The wheel turns more or less than the distance it travels.",
+     'scene.py: st.move("{what}", ry=roll(st.path("{what}"), yaw, radius)), with roll from motion.py, after the vehicle has its motion. "radius" in "wheels" in checks.json is the same number as in the wheel\'s shape.'),
+    (3, r"", "The vehicle slides sideways or backwards.",
+     'scene.py: at, yaw, climb = along(points, drive(st.frames, f0, f1, distance)) from motion.py, then st.move("{what}", x=at[:, 0], y=at[:, 1], rz=yaw). If it really reverses, list the frames as "reversing": [[first, last]] in "vehicles" in checks.json.'),
+    (4, r"did not fall", "It stops, waits or rises during the frames declared as a fall.",
+     'scene.py: z, landing = fall(st.frames, st.fps, f0, drop) and st.move("{what}", z=ground + z). checks.json: "frames" in "falling" is [f0, landing].'),
+    (4, r"from where it lands", "It lands at another height or on another frame than declared, or passes below the ground first.",
+     'checks.json: "frames" in "falling" ends on the landing frame that fall() returned, and "lands_at" is the height of its lowest point there. If those are right, correct z of {what} in scene.py by the number printed.'),
+    (5, r"", "The liquid stands still or runs the wrong way on this frame.",
+     'scene.py: give {what} a steady motion along "direction" with st.move or X.flow. If it flows only for a while, add "frames": [first, last] to its entry in "liquid" in checks.json.'),
+    (6, r"", "The voice moves something that is not the face.",
+     'scene.py: use the mouth curve only in st.talk([("<face patch>", "<key>")], curve). Take it out of every st.move, st.key and st.camera that touches {what}. If {what} is a face control, add it to "talking" in checks.json.'),
+    (7, r"", "{a} drifts away from {b}, which should carry it.",
+     'scene.py: st.add("{a}", ..., parent="{b}") for something fixed; st.carry("{a}", "{b}", f0, f1) for something picked up. checks.json: "frames" in "attached" covers only the time it is held.'),
+    (8, r"", "{a} and {b} pass through each other.",
+     'scene.py: move one of them away on this frame by its size there. If they are meant to touch, add ["{a}", "{b}"] to "may_touch" in checks.json.'),
+    (9, r"", "One of {a} and {b} is wholly inside the other.",
+     'scene.py: move it out. If it belongs inside, add ["{a}", "{b}"] to "may_touch" in checks.json.'),
+    (10, r"holds it up", 'No list in checks.json says what holds {what} up, so nobody checks whether it floats.',
+     'checks.json: add {{"object": "{what}", "on": 0.0}} to "support": "on" is the height or the name of what is under it, or one of flies, swims, floats, space, jumps.'),
+    (10, r"whole does not name it", "{what} is made of several parts, and one could hang loose without being seen.",
+     'checks.json: add {{"object": "{what}"}} to "whole". If its parts really move apart, add {{"object": "{what}", "apart": "<why>"}} instead.'),
+    (10, r"how big", "Nothing says how big {what} should be, so a wrong size would pass.",
+     'checks.json: add "tall": <its planned height in metres> to {what} in "in_frame".'),
+    (11, r"under the ground", "The foot goes through the ground.",
+     'scene.py: take the height of {what} from gait(...)["feet"][leg][1] in motion.py, and add the distance from the pivot of the foot down to its sole.'),
+    (11, r"slides", "The foot moves while it stands on the ground.",
+     'scene.py: use gait(...) from motion.py: x of {what} from ["feet"][leg][0], x of the body from ["body"]. Do not add any other motion to the foot.'),
+    (11, r"needs", "Too few feet are on the ground for this gait.",
+     'scene.py: use gait(...) with duty=0.62 for a walk. checks.json: "gait" is "run" if all feet may leave the ground, "stand" if none may.'),
+    (12, r"bent", "The joint bends further than it can, or backwards.",
+     'scene.py: turn the sign of the angle of {what}, or bring what it reaches for nearer. checks.json: "degrees" in "joints" is [lowest, highest] about its own axis; rest is 0.'),
+    (12, r"off its hinge", "The joint also turns about another axis than its own.",
+     'scene.py: drive only one of rx, ry, rz of {what}, the one named as "axis" in "joints". For a shoulder or a hip, add "hinge": false there.'),
+    (13, r"", "It grows or shrinks when it is squashed.",
+     'scene.py: z = squash(st.frames, <hit frame>); w = keep_volume(z); st.move("{what}", sx=w, sy=w, sz=z). Both are in motion.py.'),
+    (14, r"", "It moves much further in this one frame than in the frames beside it.",
+     'scene.py: look in the st.move calls of {what} for two keys on one frame, or an angle that goes from 359 back to 0 degrees (use np.unwrap). If it is meant to blink from place to place, add "{what}" to "may_jump" in checks.json.'),
+    (15, r"does not say what was changed", 'The fact is marked as changed, but "note" is missing.',
+     'checks.json: add "note": "<what differs from the real thing>" to fact {what}.'),
+    (15, r"no label on the screen", "The viewer is not told that this is not to scale.",
+     'scene.py: X.label(st, "Note", "Not to scale", (0.85, 0.07)). checks.json: "labels": ["Note"] in fact {what}.'),
+    (15, r"the word 'scale'", 'The labels of this fact do not contain the word "scale".',
+     'scene.py: put "not to scale" in the text of one of the labels that fact {what} lists.'),
+    (15, r"^label .* is not in the scene", 'The fact lists a label that scene.py does not make.',
+     'checks.json: "labels" in fact {what} holds the first name given to X.label(st, "<name>", ...). Correct the spelling, or make the label.'),
+    (15, r"no exact check", "A number cannot decide this fact, so somebody must compare the picture with the source.",
+     'Open the source of fact {what} and compare it with the still. When they agree, accept this warning and say what you compared.'),
+    (15, r"^(?P<n>\d+) of (?P<p>.+), should be (?P<m>.+)", "{n} matching parts can be seen, not {m}.",
+     'scene.py: make exactly {m} visible parts whose names match {p}. If they are shown only for a while, add "frames": [first, last] to the check of fact {what}. Change "equals" only if the source says so.'),
+    (15, r"does not come after", "The order in the scene is not the order in the fact.",
+     'scene.py: move the parts into the order of "names" in fact {what}. If the order holds only for a while, add "frames": [first, last] to its check.'),
+    (15, r"along [XYZ], should be", "It has the wrong size along that side.",
+     'scene.py: change the size of the first thing in "of" along that side, in its shape or with sx, sy, sz, until it is "equals" times the second.'),
+    (15, r"squashed", "Its longest side is right, but another side is not: it may be flattened.",
+     'checks.json: add "size": "all" to the check of fact {what} if both have the same shape, or "size": "X", "Y" or "Z" for the side that counts.'),
+    (15, r"turns .* times as fast", "The two turn at the wrong speeds, or in the wrong directions.",
+     'scene.py: multiply the turning speed of the second thing in "of" by "equals" of fact {what} and use that for the first. A negative "equals" means opposite directions.'),
+    (15, r"times .*, should be", "The size or distance is wrong compared with the other thing.",
+     'scene.py: change the size (or the distance) of the first thing in "of" until it is "equals" times the second. X.to_scale gives sizes from true ones.'),
+    (15, r"does not move", "It stands still during the frames of the fact.",
+     'scene.py: give it motion with st.move in those frames, or correct "frames" in the check of fact {what}.'),
+    (15, r"moves the wrong way", "It goes in another direction than the fact says.",
+     'scene.py: turn its motion round. In "way", +X is right, +Y is away from the camera, +Z is up.'),
+    (15, r"the wrong way or not at all", "It turns the other way, or does not turn.",
+     'scene.py: change the sign of its angle (rz for the upright axis). "sense": 1 is counter-clockwise seen from the tip of "about".'),
+    (15, r"never changes", "One thing in the sequence never moves or appears.",
+     'scene.py: give it motion with st.move or let it appear with X.appear. If a larger thing carries it, add "on": "<that thing>" to the check of fact {what}.'),
+    (15, r"starts at frame", "It starts too early.",
+     'scene.py: start its motion later than the one before it in "names" of fact {what}.'),
+    (15, r"^.+ (crosses|does not cross) ", "A part is on the wrong side of the line, or does not reach it.",
+     'scene.py: move the part until it crosses the middle of "at" when "equals" is true, or stays clear of it when false.'),
+    (15, r"is outside|is not inside", "The inner thing sticks out of the outer one.",
+     'scene.py: make the inner thing smaller or move it to the middle of the outer one. For an open container such as a cup, add "opening": true to the check of fact {what}.'),
+    (15, r"does not end where it began", "The cycle does not close.",
+     "scene.py: give its motion the same value on the last frame as on the first, for example as the last key of track()."),
+    (15, r"belongs to no fact", "A label says something that no fact backs up.",
+     'checks.json: add "{what}" to "labels" of the fact it states. If it is only a name or a title, add "{what}" to "plain_labels".'),
+    (16, r"pinched", "The surface touches itself along a sharp rim.",
+     "scene.py: use a wider k in S.union or S.cut, or a smaller cell in S.skin, for {what}."),
+    (16, r"one or three faces", "The surface has a hole, or a face too many.",
+     "scene.py: build {what} with S.skin, S.lathe, S.tube, S.block, S.ball, S.prism or S.strip: they are always closed. For S.lathe the radius is 0 at both ends. For S.skin the box lo..hi is larger than the shape."),
+    (16, r"inside out|opposite ways", "Faces of the surface point the wrong way.",
+     "scene.py: list the outline of S.prism counter-clockwise and the profile of S.lathe from bottom to top. Do not write faces by hand."),
+    (16, r"crushed", "Some faces have no area.", "scene.py: remove repeated points from the outline or path of {what}."),
+    (16, r"scale of zero", "A scale of 0 or below turns it inside out.",
+     'scene.py: keep sx, sy, sz of {what} at 0.02 or more, and hide it with X.appear(st, "{what}", f0, f1).'),
+    (17, r"", "{a} does not touch the rest of {b}.",
+     'scene.py: move {a} towards the part beside it until they overlap by 0.02 m. If the parts are apart on purpose, add "frames": [first, last] or "apart": "<why>" to {b} in "whole" in checks.json.'),
+    (18, r"", "The left and the right part are not mirror images.",
+     'scene.py: use the same shape for "{what}.L" and "{what}.R", at the same place with the sign of x turned. If they differ on purpose, accept the warning and say why.'),
+    (19, r"share a flat plane", "Two surfaces lie in the same place and will flicker.",
+     "scene.py: move one of {a} and {b} by 0.002 m, so that it stands clear of the other."),
+    (19, r"casts a shadow", "Something that shines, or is only a symbol, throws a shadow.",
+     "scene.py: take shadow=True out of " + ADD + "."),
+    (20, r"no camera", "scene.py never sets a camera.",
+     'scene.py: before the labels, add at, aim = st.fit(["<main subject>"]) and st.camera(at, aim).'),
+    (20, r"m tall, planned", 'Its height in the scene is not the "tall" in checks.json.',
+     "scene.py: change the size of the shape until the height is as planned. Change \"tall\" only if the plan was wrong."),
+    (20, r"reaches the camera", "It comes too close to the camera, or goes behind it.",
+     'scene.py: at, aim = st.fit(["{what}"], margin=0.12), then st.camera(at, aim). st.fit looks at the whole shot.'),
+    (20, r"^spans", "Part of it leaves the picture: 0.00 is the left or bottom edge, 1.00 the right or top one.",
+     'scene.py: add "{what}" to the names in st.fit([...]) and use a larger margin, such as 0.15. If it should leave the picture, add "frames": [first, last] to its entry in "in_frame" in checks.json.'),
+    (20, r"^only", "It is very small in the picture.",
+     'scene.py: name fewer things in st.fit([...]) or use a smaller margin, so that the camera comes closer.'),
+    (20, r"tilted sideways", "The camera leans.", "scene.py: set the camera only with st.camera or X.zoom, never with st.move(\"Camera\", ...)."),
+    (20, r"horizon slants", "The camera looks at the back wall from an angle.",
+     'scene.py: use side=-90 in st.fit, and turn the subject instead: st.move("<subject>", rz=...).'),
+    (20, r"never shown", "The arrow is hidden during the whole shot.", 'scene.py: correct f0 and f1 in X.arrow(st, "{what}", ...).'),
+    (20, r"no start and end", "Nothing says what the arrow leaves and reaches.",
+     'scene.py: add ends=("<from>", "<to>") to X.arrow(st, "{what}", ...).'),
+    (20, r"^its .+ m from", "The arrow starts or ends too far from the thing it names.",
+     'scene.py: move the first or last point of X.arrow(st, "{what}", points, ...) next to that thing.'),
+    (20, r"drawn across", "The arrow covers the thing it describes.",
+     'scene.py: move the middle points of X.arrow(st, "{what}", points, ...) beside or above it.'),
+    (20, r"camera is inside", "The camera is inside this thing.",
+     'scene.py: set the camera with st.fit, or move {what} out of the line between camera and subject.'),
+    (21, r"never shown", "The label is hidden during the whole shot.", 'scene.py: correct f0 and f1 in X.label(st, "{what}", ...).'),
+    (21, r"safe area", "The label is too close to the edge of the picture.",
+     'scene.py: move place=(across, up) of X.label(st, "{what}", ...) towards (0.5, 0.5), or shorten its text.'),
+    (21, r"letters are", "The letters are too small to read on a phone.", 'scene.py: height=0.05 in X.label(st, "{what}", ...), with a shorter text.'),
+    (21, r"contrast", "The letters are too pale for the plate behind them.",
+     'scene.py: leave plate and ink out of X.label(st, "{what}", ...); the default is readable.'),
+    (21, r"its words need", "The label is gone before a viewer can read it.",
+     'scene.py: move f0 earlier or f1 later in X.label(st, "{what}", ...), or use fewer words.'),
+    (21, r"^covers part of (?P<o>.+)", "The label hides part of {o}.",
+     'scene.py: move place=(across, up) of X.label(st, "{what}", ...) to an empty side of the picture.'),
+    (21, r"^its marker hides (?P<o>.+), which", "{o} is so small that the dot of the label covers it.",
+     "scene.py: bring the camera closer with X.zoom, or use a point beside {o}."),
+    (21, r"outside the picture", "The label points at something that is not in the picture then.",
+     'scene.py: show the label only while the thing is visible (f0, f1 of X.label(st, "{what}", ...)), or make the camera hold it with st.fit.'),
+    (21, r"^covers the spot", "The label lies on top of the spot it points at.",
+     'scene.py: move place=(across, up) of X.label(st, "{what}", ...) at least 0.15 away from the thing.'),
+    (21, r"but (?P<o>.+) hides that spot", "{o} is in front of the spot the label points at.",
+     'scene.py: use a point on the side of the part that faces the camera, such as point=(0, -<half its depth>, 0), in X.label(st, "{what}", ...).'),
+    (21, r"does not check", "The label points at one thing and its fact is about another.",
+     'scene.py: give X.label(st, "{what}", ...) the part that the fact names. Or list the label under the right fact in checks.json.'),
+    (21, r"a number its fact", "The label shows a number that its fact does not contain.",
+     'scene.py: correct the number in the text of label {what}. Or, if the source says so, correct the claim in checks.json.'),
+    (21, r"overlap or touch", "Two labels lie on each other.",
+     "scene.py: move place=(across, up) of one of them by 0.12 or more, or show them one after the other with f0 and f1."),
+    (22, r"", "The render of this frame did not finish.", "Render again: only missing or broken frames are made."),
+    (23, r"", "The whole picture is one colour.",
+     "scene.py: the camera may be inside something, or everything may be hidden. Set the camera with st.fit and look at f0 and f1 of X.appear on this frame."),
+    (24, r"magenta", "Bright pink: a colour is missing, or the scene itself uses this pink.", "scene.py: give every part a paint made with st.paint. If the pink is meant, accept the warning."),
+    (24, r"burnt out", "Large areas are pure white.", "scene.py: use a darker colour than #FFFFFF for large parts and a lower glow in st.paint."),
+    (24, r"black", "Large areas are pure black.", "scene.py: use a lighter colour for the large dark parts, and look whether something stands in front of the camera."),
+    (25, r"", "The picture stands still.", "If this is a planned pause, accept the warning and name the pause. If not, scene.py: give the subject a small motion with sway(st.frames, st.fps)."),
+    (26, r"", "Something flashes for one frame.",
+     SEE + "scene.py: look for a key on this one frame in track(), X.appear or st.move, and for two surfaces in the same place."),
+]
+
+# (pattern in an error's text, likely cause, change to try)
+ERRORS = [
+    (r"skin: the shape sticks out", "The box lo..hi of S.skin is smaller than the shape.", "Make lo smaller and hi larger by 0.1 on every side."),
+    (r"skin: nothing inside", "S.skin found no surface.", "Put the box lo..hi around the shape, or use a cell a tenth as large as its thinnest part."),
+    (r"tube: the arrow head", "The path is shorter than its arrow head.", "Use a longer path or a smaller radius."),
+    (r"patch: shape", "The patch reaches past the edge of the body.", "Make its oval smaller, or move its centre away from the edge."),
+    (r"patch: cannot clear", "The patch cannot lie on the surface without cutting into it.", "Make the patch smaller, or give a larger lift, such as lift=0.02."),
+    (r"no look named|look is 'ink'", "The look has a name that does not exist.", 'Write look="round" in Stage(...).'),
+    (r"ink outline cannot fade", "The ink look cannot fade a part that has an outline.", "Add line=0 to the st.add of that part."),
+    (r"off the checked scene", "Blender placed a part elsewhere than the check saw it. This is a fault of the helper, not of your scene.", "Do not work around it. Report this message."),
+    (r"along: the path", "The move is longer than its path.", "Use a longer path, or a shorter distance in drive(...)."),
+    (r"gait: needs frames", "The walk is not finished when the shot ends.", "Use a higher speed or a shorter distance in gait(...), or a longer shot."),
+    (r"16-bit PCM", "The voice file has a format this script cannot read.", "Make the project with `movie.py new --voice <file>`: it converts the voice."),
+    (r"is not in the scene", "checks.json names something that scene.py does not make.", "Write the name exactly as in st.add, capital letters and dots included."),
+    (r"but the scene has", "checks.json and scene.py have different frame ranges.", 'Make "frames" in checks.json equal to the first two numbers of Stage(first, last, ...).'),
+    (r"two parts are named", "The same name is used twice in st.add.", "Give each part its own name, such as Leaf.1 and Leaf.2."),
+    (r"no parent", "The parent does not exist yet.", "Add the parent with st.add before its parts, spelled the same."),
+    (r"no paint", "The paint does not exist yet.", 'Call st.paint("<name>", "#RRGGBB") before the st.add that uses it, spelled the same.'),
+    (r"paint slot", "The shape has more colour slots than paints were given.", "Give st.add a list of paints, one for each slot used in S.join."),
+    (r"no channel", "st.move got a name that is not a motion.", "Use x, y, z, rx, ry, rz, sx, sy, sz, fade, dim or glow."),
+    (r"not a number", "A motion holds an empty or infinite value.", "Look for a division by zero in the line."),
+    (r"no shape key", "The part has no key with that name.", "Give st.add keys={...} with that name, from S.patch."),
+    (r"only move a face patch", "The voice may move only the face.", "Give the mouth its own part: st.add(..., patch=True, keys=keys), and name it in st.talk."),
+    (r"must be loose", "st.carry needs a thing without a parent.", "Take parent= out of the st.add of that thing."),
+    (r"to_scale", "The sizes differ too much for one picture.", "Show them in two steps with X.zoom, or mark the fact as not to scale."),
+    (r"wider than the picture", "The text of the label is too long for one line.", "Use fewer words, or break it with \\n."),
+    (r"behind the camera", "The label points at a spot behind the camera.", "Set the camera with st.fit before the labels, and show the label only while the part is in the picture."),
+    (r"build\(mute\)", "scene.py does not define build(mute), or does not return the stage.", "Write def build(mute=False): and end it with return st."),
+    (r"views: give one front", "The fronts do not match the subjects.", "Give one of -Y, +X, +Y, -X for all, or one for each."),
+    (r"views: .*no object|read_scene: no object", "Blender has no object with that name.", "Write the name exactly as in st.add."),
+    (r"has nothing to render|no renderable surface", "The named thing is an empty pivot without parts.", "Name a part that has a shape, or put parts under it with parent=."),
+    (r"marked outline", "A hand-made outline is not a copy of its part.", "Make the outline a child that shares the mesh of its parent."),
+    (r"needs its own id", "A fact has no id, or two facts share one.", 'Give every fact its own "id".'),
+    (r"facts: .* is missing", "The fact is not complete.", "Add the missing key: references/facts.md of check-3d shows a whole fact."),
+    (r"shown is one of", '"shown" has a value that does not exist.', 'Use "true", "simplified" or "not to scale".'),
+    (r"both checked and not to scale", "The fact says the size is wrong and asks to check it.", 'Make the size right and "shown": "true", or use "check": "eye".'),
+    (r"no check kind", "The kind of check does not exist.", "Use one of count, order, ratio, inside, crosses, moves, turns, orbits, rate, sequence, returns."),
+    (r"two supports", "Two entries in \"support\" cover the same frame.", 'Give each its own "frames": [first, last], with no frame in both.'),
+    (r"hangs in the air", '"hangs" needs a reason.', 'Name what holds it up as "on", or add "why": "<reason>".'),
+    (r"is not walk, run or stand", "The gait does not exist.", 'Use "walk", "run" or "stand".'),
+    (r"needs an axis X, Y or Z", "The joint entry is not complete.", 'Write "axis": "Y", "degrees": [0, 140] with the lower number first.'),
+    (r"zero-length direction|zero scale", "A direction is [0, 0, 0], or a thing has the scale 0.", "Give the direction one number that is not 0, and keep every scale at 0.02 or more."),
+    (r"bad axis", "The axis has a name that does not exist.", "Use +X, -X, +Y, -Y, +Z or -Z."),
+    (r"samples: .*was not measured|samples: no |samples: frame|muted scene has different", "The measured scene is not the one in checks.json.",
+     "Correct the name in checks.json, or, if parts are made only without mute, make the same parts with mute and without."),
+    (r"bad frames", "The frames of an entry lie outside the shot, or are too few.", "Use [first, last] inside the shot. A motion needs at least 2 frames; thrown needs 4."),
+    (r"frames end before", "The last frame is before the first.", 'Write "frames": [first, last].'),
+    (r"tolerances must be", "A tolerance is 0 or negative.", 'Write "tolerance": {"metres": 0.003, "degrees": 1.0}.'),
+    (r"needs a declared vehicle", "The wheel belongs to no vehicle, or has no radius.", 'List the vehicle in "vehicles" and give "radius" in metres.'),
+    (r"does not lie across", "The axle does not point sideways.", 'Use the axis of the wheel that points to the side of the vehicle, usually "Y".'),
+    (r"pass --muted", "Someone talks, but there is no scene without the voice.", "Use `movie.py check`: it makes both."),
+    (r"face control", '"talking" names something that is not in the scene.', 'Write "<part>#<key>" with the names used in st.talk.'),
+    (r"names a pair not in solids", '"may_touch" names something that is not in "solids".', 'Add both names to "solids", or remove the pair.'),
+    (r"the sandbox does not hold", "The sandbox let something through that it must block.", "Stop. Do not run any scene. Report this message."),
+    (r"is off the edge of the body", "A part of the face lies outside the body.", "Give face(...) a height z where the body is wide enough, a smaller scale, or a smaller apart."),
+    (r"came out silent", "The system voice made no sound.", "Give voice_draft.py --voice a voice that this machine has: `say -v '?'` lists them."),
+    (r"starred twice", "The same word has *stars* in two places in lines.json, so its time is not clear.", "Star it once, or star a longer phrase in one of the two places."),
+    (r"unknown key", "A key is misspelt or does not belong to this kind of check.", "Use only the keys that references/facts.md of check-3d lists for this kind."),
+    (r"needs the key|needs one of", "The check of this fact is not complete.", "Add the key: references/facts.md of check-3d says what it means."),
+    (r"^checks: .* missing", "checks.json is not complete.", "Add the key. Write [] when there is nothing to check: that is a decision."),
+    (r"could not convert string", "Words stand where numbers belong: two values may be swapped.", "Compare the order of the values with the form below."),
+    (r"could not decode", "A frame is damaged.", "Render again: broken frames are made anew."),
+]
+
+
+def pick(rows, *key):
+    for row in rows:
+        if len(key) == 1 or row[0] == key[0]:
+            m = re.search(row[-3], key[-1])
+            if m:
+                return row, m
+    return None, None
+
+
+def origin(rule, what, checks):
+    """Which line of facts.json or part of scene.py makes the thing that has the fault, when make_checks.py wrote that down."""
+    parts = (checks or {}).get("parts", {})
+    names = [what or "", *re.split(r" on | of | and | size$| facing$", what or "")]
+    facts = [e.get("from") for e in (checks or {}).get("facts", []) if rule.startswith("15") and e.get("id") == what]
+    return next((x for x in facts + [parts.get(n) for n in names] if x), None)
+
+
+def lines(rule, what, frame, measured, checks=None):
+    """The lines under a fault: cause, where, change. rule: '1 support'."""
+    row, m = pick(FAULTS, int(rule.split()[0]), measured)
+    if row is None:
+        return ["  cause:  not known", "  change: report this message"]
+    a, _, b = re.sub(r" (on|of|and) ", "\0", what or "", count=1).partition("\0")
+    say = {**m.groupdict(), "what": what or "it", "a": a, "b": b or a, "frame": frame}
+    cause, change, where = row[2].format(**say), row[3].format(**say), origin(rule, what, checks)
+    if where == "template":
+        return [f"  cause:  {cause}", "  where:  made by the template itself, not by you", "  change: nothing. Stop and report this fault: it is a mistake in the helper."]
+    if where and "checks.json" in change:
+        change += " checks.json is made for you, so make that change through the place named in 'where'. If you cannot, stop and report."
+    return [f"  cause:  {cause}"] + [f"  where:  {where}"] * bool(where) + [f"  change: {change}"]
+
+
+def error(text, where=""):
+    """Three lines for an error message."""
+    row, _ = pick(ERRORS, text)
+    cause, change = row[1:] if row else ("Not a known mistake.", "Read the message and correct the line it names. If it names no line of yours, report it.")
+    return [f"BAD INPUT {where}{text}", f"  cause:  {cause}", f"  change: {change}"]
+
+
+def near(name, names):
+    """' Did you mean ...?' or nothing."""
+    close = difflib.get_close_matches(str(name), [str(n) for n in names], 3, 0.5)
+    return " Did you mean " + " or ".join(close) + "?" if close else ""
+
+
+def calls(source):
+    """How to call each library function that a piece of scene.py uses."""
+    out = []
+    owners = {"st": getattr(sys.modules.get("stage"), "Stage", None), "S": sys.modules.get("shapes"), "X": sys.modules.get("explain"), "": sys.modules.get("motion")}
+    for owner, name in re.findall(r"(?:\b(st|S|X)\.)?\b(\w+)\(", source):
+        fn = getattr(owners[owner], name, None) or (name == "Stage" and owners["st"])
+        if fn and callable(fn):
+            text = re.sub(r"\bself, ", "", f"{owner + '.' if owner else ''}{name}{inspect.signature(fn)}")
+            out += [text] * (text not in out)
+    return out
+
+
+def scene_error(exc, path):
+    """Plain words for any exception that scene.py raised."""
+    if isinstance(exc, SyntaxError):
+        return [f"BAD INPUT scene.py line {exc.lineno}: {exc.msg}: {(exc.text or '').strip()}", "  cause:  Python cannot read this line.",
+                "  change: look in this line and the one above it for a missing bracket, comma, colon or quote."]
+    line, tb = None, exc.__traceback__
+    while tb:
+        if os.path.abspath(tb.tb_frame.f_code.co_filename) == os.path.abspath(path):
+            line = tb.tb_lineno
+        tb = tb.tb_next
+    if line is None:
+        return error(f"{type(exc).__name__}: {exc}", "scene.py: ")
+    code = linecache.getline(path, line).strip()
+    with open(path, encoding="utf-8") as f:
+        source = f.read()
+    around = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.stmt) and n.lineno <= line <= n.end_lineno]
+    whole = ast.get_source_segment(source, max(around, key=lambda n: n.lineno)) or code
+    whole = code if len(whole) > 600 else whole
+    head = f"BAD INPUT scene.py line {line}: {type(exc).__name__}: {exc}"
+    known, _ = pick(ERRORS, str(exc))
+    cause, change = "Python stopped at this line.", "correct this line."
+    if known and not isinstance(exc, KeyError):
+        cause, change = known[1:]
+    elif isinstance(exc, KeyError):
+        cause, change = f"Nothing is named {exc} yet.", "make the part with st.add, or the paint with st.paint, above this line, spelled the same."
+    elif isinstance(exc, NameError):
+        cause = f"{exc.name!r} is not defined." + near(exc.name, ["st", "np", "S", "X", *vars(sys.modules.get("motion", sys))])
+        change = "import it at the top (from motion import ...; import shapes as S; import explain as X; import numpy as np), or correct the spelling."
+    elif isinstance(exc, AttributeError):
+        cause, change = f"There is no {exc.name!r} here.{near(exc.name, dir(exc.obj))}", "use a name from build-3d's references/library.md."
+    elif isinstance(exc, TypeError):
+        cause, change = "The call has missing, extra or misplaced values.", "compare the call with the form below."
+    elif isinstance(exc, ImportError):
+        cause, change = "This module is not there.", "use only numpy, math, and the library modules stage, shapes, motion and explain."
+    elif isinstance(exc, OSError):
+        cause, change = "The file is not there.", "put the file beside scene.py and build its path from pathlib.Path(__file__).parent."
+    elif isinstance(exc, (ValueError, IndexError)):
+        cause, change = "A list has the wrong length.", "give one number, or exactly one value per frame: compute it from st.frames."
+    return [head, f"  line:   {code}", f"  cause:  {cause}", f"  change: {change}"] + [f"  call:   {c}" for c in calls(whole)]
+
+
+# --- selftest ---
+def texts(node):
+    """A message in the source, with 7 in place of every value."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, ast.JoinedStr):
+        return ["".join(t) for t in itertools.product(*[[p.value] if isinstance(p, ast.Constant) else texts(p.value) or ["7"] for p in node.values])]
+    if isinstance(node, ast.IfExp):
+        return texts(node.body) + texts(node.orelse)
+    if isinstance(node, ast.BinOp):
+        return [a + b for a in texts(node.left) for b in texts(node.right) or ["7"]]
+    return []
+
+
+def selftest():
+    here = os.path.dirname(os.path.abspath(__file__))
+    faults = errors = 0
+    for path in sorted(glob.glob(os.path.join(here, "*.py")) + glob.glob(os.path.join(here, "..", "..", "build-3d", "scripts", "*.py"))):
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name.startswith(("selftest", "moving"))]:
+            fn.body = []
+        for n in ast.walk(tree):
+            place = f"{os.path.basename(path)}:{getattr(n, 'lineno', 0)}"
+            if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "bad" and n.args:
+                rule, said = ("15 facts", n.args[0]) if path.endswith("facts.py") else (n.args[0].value, n.args[3])
+                for t in texts(said):
+                    # a signed number prints its sign
+                    for t in ({t} if t[0] != "7" or " m from " not in t else {"+" + t, "-" + t}):
+                        assert "not known" not in "".join(lines(rule, "Hat of Head", 1, t)), f"{place}: no advice for {rule}: {t!r}"
+                        faults += 1
+            if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "append" and n.args and isinstance(n.args[0], ast.Tuple):
+                e = n.args[0].elts
+                if e and isinstance(e[0], ast.Constant) and e[0].value in ("FAIL", "WARN"):
+                    for t in texts(e[-1]) or ["missing"]:
+                        t = [t] if "%" not in t and t != "7 7" else ["7% burnt out", "7% black"]
+                        for u in t:
+                            assert "not known" not in "".join(lines(e[1].value, "Hat of Head", 1, u)), f"{place}: no advice for {e[1].value}: {u!r}"
+                            faults += 1
+            if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and n.exc.args and getattr(n.exc.func, "id", "") in ("BadInput", "ValueError", "RuntimeError"):
+                for t in texts(n.exc.args[0]):
+                    assert pick(ERRORS, t)[0], f"{place}: no advice for the error {t!r}"
+                    errors += 1
+    assert faults > 80 and errors > 40, (faults, errors)
+    assert "0.1200" in lines("1 support", "Cup", 3, "+0.1200 m from Table")[1]
+    made = {"parts": {"Cup": "scene.py, PARTS", "Tray": "template"}, "facts": [{"id": "x", "from": "facts.json, row 3"}]}
+    assert "scene.py, PARTS" in lines("8 passing through", "Cup and Pot", 1, "3 crossing faces", made)[1]
+    assert "facts.json, row 3" in lines("15 facts", "x", 1, "Cup does not move", made)[1]
+    assert "Stop and report" in lines("1 support", "Tray", 1, "+0.1 m from 0", made)[2]
+    print(f"advice selftest: all {faults} faults and {errors} errors that the scripts can print have a cause and a change")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(selftest())

@@ -9,6 +9,7 @@ import itertools
 import json
 import sys
 
+import advice
 import contacts
 import facts
 import physics
@@ -39,9 +40,9 @@ def main():
         data = [json.load(open(p, encoding="utf-8")) if p else None for p in (a.checks, a.samples, a.muted)]
         found = judge(*data)
     except (physics.BadInput, KeyError, OSError, ValueError) as e:
-        print(f"BAD INPUT: {e!r}")
+        print("\n".join(advice.error(str(e) if isinstance(e, physics.BadInput) else f"{type(e).__name__}: {e}")))
         return 2
-    print("\n".join(physics.report(found)) or "PASS: no exact rule broke")
+    print("\n".join(physics.report(found, data[0])) or "PASS: no exact rule broke")
     return 1 if any(x[0] == "FAIL" for x in found) else 0
 
 

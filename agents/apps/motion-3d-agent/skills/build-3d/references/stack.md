@@ -44,6 +44,9 @@ Run the probe once per session, before the first scene. Continue only on `PROBE 
 
 ## Commands
 
+`movie.py` of `plan-3d` runs all of these for you, in order, with the right folders. They are listed for a repair of
+the helper, or for an engine it does not cover.
+
 `<scratch>` is a folder inside a temp folder; scenes and frames go there. `<blender>` in every skill
 means `<skill folder>/scripts/blender_sandbox.sh <scratch>` for a direct run, or the Blender program
 in a VM or container. Set `BLENDER` when Blender is not in the Applications folder. Keep the options
@@ -71,8 +74,7 @@ subject, such as `--front=-Y,+X`.
 gets a `build_scene.py` instead: it takes the place of `to_blender.py -- <project>/scene.py`, must accept
 `--out` and `--mute`, and has no preflight.
 
-**Workers.** Start with 3 processes. Time the same block with 1, 2, 3, 4 and 6, and keep the fastest
-that leaves memory free. Several processes share one GPU, so more is not always faster. To compare two
+**Workers.** `movie.py` picks 1 to 3 processes from the processors and the memory: they share one GPU. To compare two
 renders of a frame, compare the decoded pixels: the PNG files differ in their stored time. In the
 `round` look the pixels may also differ by rounding from run to run, too little to see: compare with a
 tolerance.

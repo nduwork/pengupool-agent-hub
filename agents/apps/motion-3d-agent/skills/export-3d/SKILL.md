@@ -1,6 +1,6 @@
 ---
 name: export-3d
-description: Renders approved shots to frames with parallel workers and exports one video under 50 MB. Use after check-3d passes and the stills are approved.
+description: Gets the stills approved, renders every shot and joins them into one video under 50 MB. Use after check-3d passes for every shot.
 triggers:
   - render the animation
   - export the video
@@ -9,30 +9,44 @@ triggers:
 
 # Render and export
 
-1. **Split.** Divide the frame range into consecutive blocks, one per worker, with no gap and no
-   overlap. The number of workers is in `build-3d`'s `references/stack.md`. Each worker is its own
-   process and writes PNG frames named by absolute frame number into one scratch folder.
-2. **Render** each block with the frame-range command in the same file. Re-run only a block that
-   failed.
-3. **Export** with this helper's script. It needs `ffmpeg` and `ffprobe`:
+1. Ask for the next command:
 
 ```bash
-python3 <skill folder>/scripts/export.py --frames <scratch>/frames/%05d.png --start <first> --end <last> \
-  --fps <fps> --audio <voice or mix> --out <project>/final.mp4
+python3 <helper>/skills/plan-3d/scripts/movie.py status <movie>
 ```
 
-Leave out `--audio` for a silent video. The script stops on a missing or empty frame, on audio
-longer than the picture, and when `--out` already exists. It encodes in a temp folder, re-encodes
-at a lower bitrate when the file is too big, and writes `--out` only when it is under 50 MB.
+2. If it asks for approval, send the still sheets to the person it names. Wait for their answer. Write down their words:
 
-4. **Never** encode a deliverable another way or copy one out of the temp folder.
-5. If the script reports a low bitrate, look at the video at full size. If it looks poor, propose a
-   shorter cut or a smaller frame size.
-6. Look at the first, middle and last frame, both sides of every block boundary, and the sync of
-   the first and last spoken word.
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py approve <movie> "<name>: <their words>"
+```
+
+3. Render each shot. `NOT FINISHED` means: give the same command again. It goes on where it was.
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py render <movie> <shot>
+```
+
+4. Answer the questions about the rendered pictures, as in steps 2 to 6 of `check-3d`.
+5. Settle every warning that is still open, as in `check-3d`.
+6. Export. The script joins the shots, lays the voice under them and keeps the file under 50 MB, or writes nothing.
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py export <movie>
+```
+
+7. Send three things: the path of the video, its size in bytes, and the `.md` report beside it. Say whether the name
+   holds `DRAFT`, and that nobody has listened to the video yet.
+
+A new voice, line or scene makes the older steps open again. `status` says which. Only the changed shots are done again.
+
+## Never
+
+- Encode, cut or copy a video in another way.
+- Rename a `DRAFT` file.
+- Write an approval that you did not get.
 
 ## Verdict
 
-- **PASS**: the script exited 0 and the look found nothing. Send the video to `check-3d`, then
-  deliver its path, byte size and check report.
-- **FAIL**: name the frame, block or script message, fix that part and export again.
+- **PASS**: `export` printed the path and the bytes. Send them.
+- **FAIL**: a command says REFUSED. Do what its `NEXT:` line says. If it says to report, report.

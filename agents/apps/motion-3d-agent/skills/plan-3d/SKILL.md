@@ -1,6 +1,6 @@
 ---
 name: plan-3d
-description: Fixes the brief, shot list and 3D stack for one cartoon animation before anything is built. Use first for every 3D animation request.
+description: Sets up the movie folder for one 3D animation - brief, shots, spoken lines and voice. Use first for every 3D animation request.
 triggers:
   - 3D animation
   - 3D cartoon
@@ -9,33 +9,58 @@ triggers:
 
 # Plan a 3D animation
 
-1. Fill every input below from the assignment. Ask once, in one message, for what is missing.
-   Never default one.
+`<helper>` is the folder that holds this helper's `AGENTS.md`. `<movie>` is a new project folder outside it.
+Every command prints `NEXT:` with the command that follows. Give that command. Do nothing it does not name.
 
-| Input | Meaning |
+1. Fill this table from the request. Ask for everything that is missing in one message. Never choose a value yourself.
+
+| Input | Example |
 | --- | --- |
-| Goal | What the viewer knows or feels afterwards, in one sentence |
-| Story | The approved script or beats |
-| Output | Width, height, fps, length in seconds |
-| Look | Palette as hex, materials, reference pictures |
-| Facts | For a video that explains: each claim with its source, from `explain-3d` |
-| Voice | The finished voice file, or "none" |
-| Stack | The engine and its version, from the assignment or `build-3d`'s `references/stack.md` |
-| Approval | Who approves stills: the owner, or the team against written rules |
-| Paths | Project folder, scratch folder, finished video |
+| Goal: what the viewer knows afterwards, one sentence | The Earth has four layers |
+| Viewer | Children of ten |
+| Size and fps | 1280x720, 24 |
+| Voice: a finished file with word times, a draft, or silent | a draft |
+| Who says yes to the stills: a name, or `team` | the owner |
+| Who allowed scene code to run on this machine | the owner |
 
-2. Name one stack, by the table in that file. If none fits or it is not installed, stop and say
-   what is missing.
-3. When the video explains something, follow steps 1 to 4 of `explain-3d` now, then return here.
-4. Write `shots.md`: per shot, the frame range, one main action, the camera and the transition.
-   With a voice, time the shots to the finished voice file.
-5. Write one `checks.json` per shot, in the format of `check-3d`'s `references/checks.md`: what holds
-   each thing up, what rolls, falls, pours, talks, is attached, is solid and may touch, and the
-   tolerances. Add feet, joints, whole subjects and framing from its `references/contacts.md`, and every
-   fact the picture claims from its `references/facts.md`.
+2. Divide the story into shots. One shot shows one idea in one sentence. A sentence with "and" is two shots.
+3. Pick one template for each shot from the table in `explain-3d`. If none fits, stop and say what is missing.
+4. Make the folder, with the templates in the order of the shots. Add `--silent` if there is no voice.
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py new <movie> --shots <template>,<template> --size <width>x<height> --fps <fps>
+```
+
+5. Open `<movie>/plan.md`. Replace every `FILL IN`.
+6. Open `<movie>/lines.json`. Write one row for each spoken line, in order. Put a *star* on both sides of each word at
+   which a label appears. `after` is the pause in seconds.
+
+```json
+[{"shot": "01", "say": "The *crust* is the thin skin we live on.", "after": 0.5},
+ {"shot": "02", "say": "The *core* is solid metal.", "after": 0.5}]
+```
+
+   In a silent movie, one row is one step: `{"shot": "01", "seconds": 4}`.
+7. Do steps 1 to 4 of `explain-3d` for each shot.
+8. Make the voice. Use the first command for a draft or a silent movie, the second for a finished voice.
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py voice <movie>
+python3 <helper>/skills/plan-3d/scripts/movie.py voice <movie> --file <voice file> --times <words.json>
+```
+
+   `<words.json>` is `[{"word": "The", "start": 0.52, "end": 0.61}, ...]`, in seconds, every word in order.
+   A draft uses a system voice that may not be published: the video is then named `DRAFT`.
+
+9. Do steps 5 and 6 of `explain-3d` for each shot.
+
+Lost your place? This prints what is done and the next command:
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py status <movie>
+```
 
 ## Verdict
 
-- **PASS**: every input is filled, one stack is named, and every shot has its `checks.json`. Go to
-  `build-3d` with the brief, `shots.md` and those files.
-- **FAIL**: name what is missing and stop.
+- **PASS**: `voice` printed the length of every shot, and `sources` passed for each. Go to `build-3d`.
+- **FAIL**: an input is missing, or no template fits. Name it and stop.

@@ -8,6 +8,8 @@ import copy
 import math
 import sys
 
+import advice
+
 SECTIONS = ("support", "wheels", "vehicles", "falling", "liquid", "talking", "attached", "solids", "may_touch",
             "feet", "joints", "soft", "whole", "in_frame", "facts", "plain_labels")
 AXES = {"X": 0, "Y": 1, "Z": 2}
@@ -87,7 +89,7 @@ def span(entry, checks, least=1):
     return range(a, b + 1)
 
 
-# --- the rules; numbers match SKILL.md ---
+# --- the rules; numbers match ../references/faults.md ---
 def judge(checks, samples, muted=None):
     """Returns [(level, rule, what, frame, measured)], level FAIL or WARN."""
     for key in ("frames", "tolerance") + SECTIONS:
@@ -222,13 +224,14 @@ def judge(checks, samples, muted=None):
     return out
 
 
-def report(found):
-    """One line per level, rule and thing: how many frames, the first, and what it measured there."""
+def report(found, checks=None):
+    """For each level, rule and thing: how many frames, the first, what it measured there, the cause and what to change."""
     groups = {}
     for level, rule, what, f, measured in found:
         groups.setdefault((level, rule, what), []).append((f, measured))
-    return [f"{level} {rule}: {what}: frame {hits[0][0]} ({len({h[0] for h in hits})} frame(s)): {hits[0][1]}"
-            for (level, rule, what), hits in sorted(groups.items())]
+    return [line for (level, rule, what), hits in sorted(groups.items())
+            for line in (f"{level} {rule}: {what}: frame {hits[0][0]} ({len({h[0] for h in hits})} frame(s)): {hits[0][1]}",
+                         *advice.lines(rule, what, *hits[0], checks))]
 
 
 # --- selftest ---

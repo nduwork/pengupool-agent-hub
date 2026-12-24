@@ -1,0 +1,1059 @@
+#!/usr/bin/env python3
+"""Make one 3D cartoon video, stage by stage. Each stage runs only when the one before it passed on the files as they are now.
+
+  movie.py new <movie> --shots <template>,<template>... --size 1280x720 --fps 24 [--silent]
+  movie.py status <movie>                      what is done, and the one next command
+  movie.py voice <movie>                       a draft voice; or --file <voice> --times <words.json> for the real one
+  movie.py sources <movie> <shot>              open every source and look for the quote
+  movie.py check <movie> <shot>                every rule, in seconds to a few minutes
+  movie.py stills <movie> <shot>               pictures to look at
+  movie.py look <movie> [<sheet> <code> <answers>]   the next questions, or your answers to them
+  movie.py answer <movie> <id> "<reason>"      accept one warning, with a reason
+  movie.py approve <movie> "<name>: <their words>"
+  movie.py render <movie> <shot>
+  movie.py export <movie>
+  movie.py --selftest
+
+Exit 0: done. 1: a fault was found. 2: refused, with the reason and the next command. 5: still running, give the same command again.
+A movie folder holds plan.md, lines.json, voice.wav, words.json and shots/01, shots/02..., each with scene.py and facts.json.
+"""
+import argparse
+import contextlib
+import fcntl
+import glob
+import hashlib
+import json
+import os
+import random
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+SKILLS = os.path.dirname(os.path.dirname(HERE))
+BUILD, CHECK = os.path.join(SKILLS, "build-3d", "scripts"), os.path.join(SKILLS, "check-3d", "scripts")
+TEMPLATES = os.path.join(SKILLS, "explain-3d", "templates")
+MAKE = os.path.join(BUILD, "make_checks.py")
+sys.path[:0] = [CHECK, HERE]
+import advice  # noqa: E402
+import frames as pictures  # noqa: E402
+import sources  # noqa: E402
+
+BLANK = "FILL IN"
+WAIT = 90  # seconds a command waits before it says "still running"
+TRIES = 3  # failed repairs of one fault before the work stops
+MAY_GO = ("OUTSIDE", "MARK")  # marked parts that may be deleted whole
+PLAN = """# Plan
+
+Write your answer over every FILL IN. The checks do not start before.
+
+Goal: FILL IN (one sentence: what the viewer knows afterwards)
+Viewer: FILL IN (who it is for, and what they know already)
+Stills approved by: FILL IN (the name of the person who must say yes to the stills, or the word team)
+Scene code may run on this machine, says: FILL IN (who gave that approval)
+
+| Shot | What it shows |
+| --- | --- |
+"""
+
+
+class Refused(Exception):
+    """why it does not go on, and the one thing to do."""
+    def __init__(self, why, do):
+        super().__init__(why)
+        self.why, self.do = why, do
+
+
+# --- the movie folder and its state ---
+def sha(*things):
+    h = hashlib.sha256()
+    for t in things:
+        h.update(t if isinstance(t, bytes) else json.dumps(t, sort_keys=True).encode())
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def data(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def load(path):
+    try:
+        return json.loads(data(path).decode("utf-8"))
+    except FileNotFoundError:
+        raise Refused(f"{os.path.basename(path)} is missing", f"put it back: {path}") from None
+    except ValueError as e:
+        raise Refused(f"{os.path.basename(path)} is not valid JSON: {e}", f"correct that line of {path}: look for a missing comma, quote or bracket") from None
+
+
+class Movie:
+    def __init__(self, folder):
+        self.dir = os.path.abspath(folder)
+        self.file = os.path.join(self.dir, "movie.json")
+        if not os.path.exists(self.file):
+            raise Refused(f"{folder} is not a movie folder", f"{me()} new {folder} --shots <template> --size <width>x<height> --fps <fps>")
+        self.read()
+        if not os.path.isdir(self.state["scratch"]):  # the system cleared it: everything made there is made again
+            self.state["scratch"] = os.path.realpath(tempfile.mkdtemp(prefix="movie-"))
+            self.save()
+        self.scratch = self.state["scratch"]
+
+    def read(self):
+        self.state = load(self.file)
+        if self.state.pop("seal", None) != sha(self.state):
+            raise Refused("movie.json was changed by hand, so nothing in it can be trusted",
+                          f"delete {self.file} and run {me()} new on the same folder: your scenes stay, every check runs again")
+
+    def save(self):
+        with open(self.file + ".new", "w", encoding="utf-8") as f:
+            json.dump({**self.state, "seal": sha(self.state)}, f, indent=1)
+        os.replace(self.file + ".new", self.file)
+
+    @contextlib.contextmanager
+    def change(self):
+        """The newest state, written back at the end; commands and background work take turns."""
+        with open(os.path.join(self.scratch, "state.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.read()
+            yield self.state
+            self.save()
+
+    def path(self, *more):
+        return os.path.join(self.dir, *more)
+
+    def shot(self, s):
+        return self.state["shots"].get(s, {})
+
+    @property
+    def shots(self):
+        return sorted(self.state["templates"])
+
+    def voice(self):
+        """[{fps, frames, lines, cues, mouth, size}] for each shot, counted from its own first frame."""
+        v = self.state["voice"]
+        return {s: {**v["shots"][s], "fps": self.state["fps"], "size": self.state["size"]} for s in self.shots}
+
+    def hash(self, s):
+        """Everything that decides what this shot looks like."""
+        mine = [[p, hashlib.sha256(data(p)).hexdigest()] for p in shot_files(self, s)]
+        return sha([[os.path.relpath(p, self.dir), h] for p, h in mine], self.voice()[s], helper())
+
+    def work(self, s, h=None):
+        return os.path.join(self.scratch, f"{s}-{(h or self.hash(s))[:12]}")
+
+
+def shot_files(m, s):
+    return sorted(p for p in glob.glob(m.path("shots", s, "**"), recursive=True) if os.path.isfile(p) and "__pycache__" not in p)
+
+
+def helper(_known={}):  # noqa: B006
+    """The scripts that build and judge: when they change, old results no longer count."""
+    if not _known:
+        _known["hash"] = sha(*[data(p) for p in sorted(glob.glob(os.path.join(SKILLS, "*", "scripts", "*.*"))) if os.path.basename(p) not in ("movie.py", "movie_test.py", "advice.py")])
+    return _known["hash"]
+
+
+def me():
+    return f"python3 {os.path.abspath(__file__)}"
+
+
+def finding(level, text, more, seen=""):
+    return {"id": ("W" if level == "WARN" else "F") + sha(text, seen)[:5], "level": level, "text": text, "more": more}
+
+
+# --- what is still to do, in order; status and every gate read this one list ---
+def marked(source):
+    """[(line number, text, block name or None)]: every line outside the marked parts, and one entry for each part."""
+    out, inside = [], None
+    for i, line in enumerate(source.splitlines(), 1):
+        start = re.match(r"\s*# CHANGE ([A-Z]+): ", line)
+        if inside is None:
+            out.append((i, line.rstrip(), start and start.group(1)))
+            inside = start and start.group(1)
+        elif re.match(r"\s*# END$", line.rstrip()):
+            inside = None
+    return out
+
+
+def outside(source, template):
+    """What was changed outside the marked parts, or None."""
+    mine, theirs = marked(source), marked(template)
+    k = 0
+    for _, text, name in theirs:
+        if k < len(mine) and mine[k][1] == text:
+            k += 1
+        elif name not in MAY_GO:
+            where = f"line {mine[k][0]} is: {mine[k][1].strip() or '(empty)'}" if k < len(mine) else "the end is missing"
+            return f"{where}\n  it must be: {text.strip() or '(empty)'}"
+    return f"line {mine[k][0]} is new: {mine[k][1].strip()}" if k < len(mine) else None
+
+
+def lines_of(m):
+    """lines.json, checked."""
+    rows, silent = load(m.path("lines.json")), m.state["silent"]
+    fix, want = f"correct {m.path('lines.json')}", '{"shot": "01", "seconds": 4}' if silent else '{"shot": "01", "say": "The *crust* is thin.", "after": 0.5}'
+    if not isinstance(rows, list) or not rows:
+        raise Refused("lines.json must be a list with at least one line", f"{fix}: [{want}]")
+    order = []
+    for i, r in enumerate(rows, 1):
+        if not isinstance(r, dict) or r.get("shot") not in m.state["templates"]:
+            raise Refused(f"lines.json, line {i}: \"shot\" must be one of {', '.join(m.shots)}", f"{fix}: {want}")
+        if silent and not (isinstance(r.get("seconds"), (int, float)) and r["seconds"] > 0) or not silent and not str(r.get("say", "")).strip():
+            raise Refused(f"lines.json, line {i}: \"{'seconds' if silent else 'say'}\" is missing", f"{fix}: {want}")
+        for k in set(r) - {"shot", "seconds", "say", "after"}:
+            raise Refused(f"lines.json, line {i}: unknown key {k!r}", f"{fix}: {want}")
+        order.append(r["shot"])
+    if order != sorted(order) or set(order) != set(m.shots):
+        raise Refused("lines.json must have the shots in order, and at least one line for each of " + ", ".join(m.shots), fix)
+    return rows
+
+
+def todo(m, stop_at=None):
+    """Yield (stage, shot, why, do) for everything not done yet, first things first."""
+    for name in ["plan.md", "lines.json"] + [os.path.join("shots", s, f) for s in m.shots for f in ("scene.py", "facts.json")]:
+        if not os.path.exists(m.path(name)):
+            yield "plan", None, f"{name} is missing", f"put it back: {m.path(name)}"
+            return
+        text = data(m.path(name)).decode("utf-8", "replace")
+        if BLANK in text:
+            line = text[:text.index(BLANK)].count("\n") + 1
+            shot = name.split(os.sep)[1] if name.startswith("shots") else None
+            yield "plan", shot, f"{name} line {line} still says {BLANK}", f"write your answer there: {m.path(name)}"
+            if not shot:
+                return
+    v = m.state["voice"]
+    lines_of(m)
+    said = sha(data(m.path("lines.json")))
+    if not v or v["lines"] != said:
+        yield "voice", None, "lines.json is new or was changed", f"{me()} voice {m.dir}" + ("" if m.state["silent"] else "   (draft), or with --file <voice> --times <words.json> for the real voice")
+        return
+    if v["wav"] and (not os.path.exists(m.path("voice.wav")) or sha(data(m.path("voice.wav"))) != v["wav"]):
+        yield "voice", None, "voice.wav is not the file that movie.py put there", f"{me()} voice {m.dir}   (draft), or with --file <voice> --times <words.json> for the real voice"
+        return
+    if m.state["stop"]:
+        s, fault = next(iter(m.state["stop"].items()))
+        yield "stop", s, f"shot {s}: {TRIES} repairs of the same fault failed: {fault}", \
+            f"stop and report it to the person or agent you work for. When you have their answer: {me()} answer {m.dir} STOP \"<their answer>\""
+    for s in m.shots:
+        source, template = data(m.path("shots", s, "scene.py")).decode("utf-8", "replace"), os.path.join(TEMPLATES, m.state["templates"][s] + ".py")
+        wrong = outside(source, data(template).decode("utf-8"))
+        if wrong:
+            yield "plan", s, f"shots/{s}/scene.py was changed outside its marked parts: {wrong}", "put that line back; change only what stands between # CHANGE and # END"
+        h, r = m.hash(s), m.shot(s)
+        if r.get("sources", {}).get("hash") != sha(data(m.path("shots", s, "facts.json"))):
+            yield "sources", s, f"shot {s}: the sources have not been opened, or facts.json was changed", f"{me()} sources {m.dir} {s}"
+        elif not r["sources"]["ok"]:
+            yield "sources", s, f"shot {s}: facts.json has a wrong link or no quote", f"correct shots/{s}/facts.json as printed, then {me()} sources {m.dir} {s}"
+        if r.get("check", {}).get("hash") != h or not os.path.isdir(m.work(s, h)):
+            yield "check", s, f"shot {s}: its files were changed after the last check, or it was never checked", f"{me()} check {m.dir} {s}"
+        elif not r["check"]["ok"]:
+            yield "check", s, f"shot {s}: the last check found a fault", f"correct it as printed, then {me()} check {m.dir} {s}"
+        if r.get("stills", {}).get("hash") != h:
+            yield "stills", s, f"shot {s}: there are no stills of the scene as it is now", f"{me()} stills {m.dir} {s}"
+        elif any(x["answers"] is None for x in r["stills"]["sheets"]):
+            yield "look", s, f"shot {s}: nobody has looked at every still sheet", f"{me()} look {m.dir}"
+    who = re.search(r"^Stills approved by:\s*(.+)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
+    for w in open_warnings(m, m.shots, ("sources", "check", "stills")):
+        yield "answer", w["shot"], f"shot {w['shot']}: warning {w['id']} has no answer: {w['text']}", \
+            f"correct it and check again, or accept it: {me()} answer {m.dir} {w['id']} \"<why it is right as it is>\""
+    if not (who and re.match(r"team\b", who.group(1).strip(), re.I)):
+        for s in m.shots:
+            if m.shot(s).get("approved") != m.hash(s):
+                yield "approve", s, f"shot {s}: the stills are not approved by {who.group(1).strip() if who else 'the person named in plan.md'}", \
+                    f"show them the sheets in {m.work(s)} and wait. Then: {me()} approve {m.dir} \"<name>: <their words>\""
+    for s in m.shots:
+        h, r = m.hash(s), m.shot(s)
+        if r.get("render", {}).get("hash") != h or not os.path.isdir(os.path.join(m.work(s, h), "frames")):
+            yield "render", s, f"shot {s} is not rendered as it is now", f"{me()} render {m.dir} {s}"
+        elif not r["render"]["ok"]:
+            yield "render", s, f"shot {s}: rendered frames are broken", f"{me()} render {m.dir} {s}"
+        elif any(x["answers"] is None for x in r["render"]["sheets"]):
+            yield "look", s, f"shot {s}: nobody has looked at the rendered pictures", f"{me()} look {m.dir}"
+    for w in open_warnings(m, m.shots, ("render",)):
+        yield "answer", w["shot"], f"shot {w['shot']}: warning {w['id']} has no answer: {w['text']}", \
+            f"correct it and check again, or accept it: {me()} answer {m.dir} {w['id']} \"<why it is right as it is>\""
+    done = m.state["export"]
+    if not done or done["hash"] != whole(m) or not os.path.exists(done["file"]):
+        yield "export", None, "the video is not exported as it is now", f"{me()} export {m.dir}"
+
+
+# which open jobs stop a stage; a stage of one shot looks only at that shot and at the movie's own files
+NEEDS = {"sources": ("plan", "voice"), "check": ("plan", "voice", "stop", "sources"), "stills": ("plan", "voice", "stop", "sources", "check"),
+         "render": ("plan", "voice", "stop", "sources", "check", "stills", "look", "approve"),
+         "export": ("plan", "voice", "stop", "sources", "check", "stills", "look", "answer", "approve", "render")}
+
+
+def gate(m, stage, shot=None):
+    for what, s, why, do in todo(m):
+        if what in NEEDS[stage] and (shot is None or s in (None, shot)):
+            if what == "look" and stage == "render" and "rendered" in why:
+                continue
+            raise Refused(why, do)
+
+
+def whole(m):
+    return sha([m.hash(s) for s in m.shots], m.state["voice"])
+
+
+def findings(m, s, stages):
+    """The warnings of one shot, with those that came from the answers about its pictures."""
+    out, h = [], m.hash(s)
+    for stage in stages:
+        r = m.shot(s).get(stage, {})
+        if stage != "sources" and r.get("hash") != h or stage == "sources" and r.get("hash") != sha(data(m.path("shots", s, "facts.json"))):
+            continue
+        out += [w for w in r.get("found", []) if w["level"] == "WARN"]
+        for sheet in r.get("sheets", []):
+            for q, a in zip(sheet["questions"], sheet["answers"] or []):
+                if a.partition("@")[0] != q["good"]:
+                    out.append(finding("WARN", f"picture {sheet['id']}: {q['ask']} {a.replace('@', ', frame ')}",
+                                       ["  cause:  you saw it in the picture", f"  change: {q['fix']}"], h))  # a changed scene is judged anew
+    return [{**w, "shot": s} for w in out]
+
+
+def open_warnings(m, shots, stages=("sources", "check", "stills", "render")):
+    return [w for s in shots for w in findings(m, s, stages) if w["id"] not in m.state["answers"]]
+
+
+# --- running things ---
+def run(cmd, log, **more):
+    """(exit code, output). The whole output goes to a log file."""
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **more)
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(f"$ {' '.join(cmd)}\n{r.stdout}\nexit {r.returncode}\n")
+    return r.returncode, r.stdout
+
+
+def blender(m, *args):
+    return [os.path.join(BUILD, "blender_sandbox.sh"), m.scratch, "-b", *args]
+
+
+def script(m, name, *args, blend=None):
+    first = ["-Y", blend] if blend else ["--factory-startup"]
+    return blender(m, *first, "--python-exit-code", "3", "-P", name, "--", *args)
+
+
+def read_findings(text, code, log):
+    """The faults a script printed, each with its cause and change. A crash becomes one fault in plain words."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"(FAIL|WARN|BAD INPUT) (.*)", line)
+        if m:
+            out.append(finding("WARN" if m.group(1) == "WARN" else "FAIL", m.group(2), []))
+        elif out and re.match(r"  (cause|where|change|line|call): ", line):
+            out[-1]["more"].append(line)
+    if code and not any(f["level"] == "FAIL" for f in out):
+        said = [x.strip() for x in text.splitlines() if re.search(r"(Error|make_checks|blender_sandbox|export): ", x) and "script failed" not in x]
+        head, *more = advice.error(re.sub(r"^\w*(Error|Input): ", "", said[-1]) if said else f"a script stopped with exit {code}")
+        out.append(finding("FAIL", head.replace("BAD INPUT ", ""), more + [f"  log:    {log}"]))
+    return out
+
+
+def show(found):
+    for f in found:
+        print(f"{f['level']} {f['text']}" + (f"   [{f['id']}]" if f["level"] == "WARN" else ""))
+        print("\n".join(f["more"]))
+
+
+# --- voice ---
+def split(m, rows, spans, cues, total, mouth):
+    """Cut one voice into shots: each shot ends just before the next one's first word. Times in seconds -> frames of each shot."""
+    fps, starts = m.state["fps"], [0]
+    for i in range(1, len(rows)):
+        if rows[i]["shot"] != rows[i - 1]["shot"]:
+            starts.append(round((spans[i][0] - min(0.3, (spans[i][0] - spans[i - 1][1]) / 2)) * fps))
+    ends, out = starts[1:] + [total], {}
+    for s, a, b in zip(m.shots, starts, ends):
+        def at(t, a=a, b=b):
+            return max(1, min(b - a, round(t * fps) + 1 - a))
+        out[s] = {"frames": b - a, "lines": [[at(x), at(y), text] for r, (x, y, text) in zip(rows, spans) if r["shot"] == s],
+                  "cues": {w: at(t) for w, t in cues.items() if a <= round(t * fps) < b}, "mouth": mouth[a:b]}
+    return out
+
+
+def plain(word):
+    return re.sub(r"[^\w]", "", word).lower()
+
+
+def align(rows, times):
+    """Word times of any voice -> (spans, cues). times: [{"word", "start", "end"}], in the order they are said."""
+    times = times.get("words", times) if isinstance(times, dict) else times
+    try:
+        said = [(plain(str(t["word"])), float(t["start"]), float(t["end"])) for t in times]
+    except (TypeError, KeyError, ValueError):
+        raise Refused("the word times have another form", 'write [{"word": "The", "start": 0.52, "end": 0.61}, ...], in seconds') from None
+    said, spans, cues, k = [t for t in said if t[0]], [], {}, 0
+    for i, r in enumerate(rows, 1):
+        words, text = [], r["say"]
+        for piece in re.finditer(r"\*([^*]+)\*|[^\s*]+", text):
+            new = [plain(w) for w in piece.group().replace("*", "").split() if plain(w)]
+            if piece.group(1) and new:
+                if piece.group(1) in cues:
+                    raise Refused(f"lines.json: {piece.group(1)!r} is starred twice", "star it once, or star a longer phrase")
+                cues[piece.group(1)] = len(words) + k
+            words += new
+        got = [w for w, _, _ in said[k:k + len(words)]]
+        if got != words:
+            j = next((j for j, (a, b) in enumerate(zip(got + [None] * len(words), words)) if a != b), 0)
+            raise Refused(f"lines.json, line {i} says {words[j]!r} where the word times say {(got + ['nothing'] * len(words))[j]!r}",
+                          "make lines.json and the voice say the same words, then run voice again")
+        spans.append((said[k][1], said[k + len(words) - 1][2], text.replace("*", "")))
+        k += len(words)
+    if k != len(said):
+        raise Refused(f"the voice goes on after the last line, with {said[k][0]!r}", "add the missing words to lines.json, then run voice again")
+    return spans, {w: said[i][1] for w, i in cues.items()}
+
+
+def do_voice(m, a):
+    rows, fps = lines_of(m), m.state["fps"]
+    wav, record = m.path("voice.wav"), {"lines": sha(data(m.path("lines.json"))), "wav": None, "draft": False}
+    if m.state["silent"]:
+        t, spans = 0.0, []
+        for r in rows:
+            spans.append((t, t + r["seconds"], ""))
+            t += r["seconds"]
+        cut = {s: round(sum(r["seconds"] for r in rows if r["shot"] < s) * fps) for s in m.shots}
+        total = round(t * fps)
+        shots = {}
+        for s, b in zip(m.shots, [cut[x] for x in m.shots[1:]] + [total]):
+            mine = [x for r, x in zip(rows, spans) if r["shot"] == s]
+            shots[s] = {"frames": b - cut[s], "lines": [[round(x * fps) + 1 - cut[s], round(y * fps) - cut[s], ""] for x, y, _ in mine], "cues": {}, "mouth": [0.0] * (b - cut[s])}
+    else:
+        sys.path.append(BUILD)
+        import voice_draft
+        with tempfile.TemporaryDirectory() as d:
+            new = os.path.join(d, "voice.wav")
+            if a.file:
+                if not a.times:
+                    raise Refused("a real voice needs the time of every word", f"{me()} voice {m.dir} --file {a.file} --times <words.json>")
+                spans, cues = align(rows, load(a.times))
+                code, out = run(["ffmpeg", "-v", "error", "-y", "-i", a.file, "-ac", "1", "-c:a", "pcm_s16le", new], os.path.join(m.scratch, "voice.log"))
+                if code:
+                    raise Refused(f"{a.file} is not a sound file that ffmpeg can read", "give another file")
+            else:
+                try:
+                    samples, spans, cues = voice_draft.assemble(rows, lambda text: voice_draft.spoken(text, a.voice, 165, d))
+                except (ValueError, OSError, subprocess.CalledProcessError) as e:
+                    raise Refused("the draft voice could not be made: " + str(e), "correct lines.json, or name a voice of this machine with --voice") from None
+                voice_draft.save(samples, new)
+                record["draft"] = True
+            v = voice_draft.write(new, spans, cues, fps, os.path.join(d, "voice.json"))
+            old = m.state["draft_mouth"]
+            if a.file:
+                same = len(old) == v["frames"] and sum(abs(x - y) for x, y in zip(old, v["mouth"])) / len(old) < 0.03 if old else False
+                if voice_draft.is_draft(a.file) or same:
+                    raise Refused("this file is the draft voice, which may not be published", "give the real voice, or run voice without --file to go on with a draft")
+                if spans[-1][1] > v["frames"] / fps + 0.1:
+                    raise Refused("the word times run past the end of the voice", "give the times that belong to this file")
+            shutil.copyfile(new, wav)
+        shots, record["wav"] = split(m, rows, spans, cues, v["frames"], v["mouth"]), sha(data(wav))
+        with open(m.path("words.json"), "w", encoding="utf-8") as f:
+            json.dump({"lines": spans, "cues": cues}, f, indent=1)
+    with m.change() as state:
+        state["voice"] = {**record, "shots": shots}
+        if record["draft"]:
+            state["draft_mouth"] = v["mouth"]
+    print("voice: " + ", ".join(f"shot {s} is {shots[s]['frames'] / fps:.1f} s" for s in m.shots) + ("" if not record["draft"] else ". This is a DRAFT: the video will be named DRAFT"))
+    return 0
+
+
+# --- the slow stages; each returns a record for movie.json ---
+def do_sources(m, s, h):
+    rows = data(m.path("shots", s, "facts.json"))
+    found = [finding(level, text, [f"  cause:  {cause}", f"  change: {change}"]) for level, text, cause, change in sources.judge(rows, os.path.join(m.scratch, "pages"))]
+    return {"sources": {"hash": sha(rows), "ok": not any(f["level"] == "FAIL" for f in found), "found": found}}
+
+
+def do_check(m, s, h):
+    d = m.work(s, h)
+    for old in glob.glob(os.path.join(m.scratch, s + "-*")):  # pictures of an older version of this shot
+        shutil.rmtree(old, ignore_errors=True)
+    shutil.copytree(m.path("shots", s), d, ignore=shutil.ignore_patterns("__pycache__", ".*"))
+    with open(os.path.join(d, "voice.json"), "w", encoding="utf-8") as f:
+        json.dump(m.voice()[s], f)
+    if m.hash(s) != h:
+        raise Refused("a file of the shot was changed while the check began", f"{me()} check {m.dir} {s}")
+    log, scene, checks = os.path.join(d, "check.log"), os.path.join(d, "scene.py"), os.path.join(d, "checks.json")
+
+    def result(found):
+        # one fault may be printed by two scripts
+        found = list({f["text"]: f for f in found}.values())
+        return {"check": {"hash": h, "ok": not any(f["level"] == "FAIL" for f in found), "found": found}}
+    ready = os.path.join(m.scratch, "sandbox-ok")
+    if not os.path.exists(ready):
+        code, out = run([os.path.join(BUILD, "blender_sandbox.sh"), m.scratch, "--probe"], log)
+        if code or "PROBE PASSED" not in out:
+            return result(read_findings(out, code or 1, log))
+        open(ready, "w").close()
+    code, out = run(script(m, MAKE, scene, os.path.join(d, "facts.json"), "--out", checks), log)
+    if code:
+        return result(read_findings(out, code, log))
+    code, out = run(script(m, os.path.join(BUILD, "preflight.py"), scene, checks), log)
+    found = read_findings(out, code, log)
+    if code:
+        return result(found)
+    v = m.voice()[s]
+    want = f"SCENE frames 1-{v['frames']}, {v['fps']} fps, {v['size'][0]}x{v['size'][1]}"
+    if want not in out:
+        got = re.search(r"SCENE .*", out)
+        return result(found + [finding("FAIL", f"the scene does not have the length, speed or size of the movie: {got.group() if got else 'none'}; wanted {want}",
+                                       ["  cause:  Stage(...) in scene.py does not take them from voice.json", "  change: nothing, if you did not change that line. Stop and report it: it is a mistake in the helper."])])
+    talking = bool(load(checks).get("talking"))
+
+    def sample(mute):
+        name = os.path.join(d, "muted" if mute else "scene")
+        code, out = run(script(m, os.path.join(BUILD, "to_blender.py"), scene, "--out", name + ".blend", *["--mute"] * mute), name + ".log")
+        if not code:
+            code, out = run(script(m, os.path.join(CHECK, "read_scene.py"), checks, name + ".json", blend=name + ".blend"), name + ".log")
+        return read_findings(out, code, name + ".log") if code else []
+    with ThreadPoolExecutor(2) as pool:
+        broken = sum(pool.map(sample, [False] + [True] * talking), [])
+    if broken:
+        return result(found + broken)
+    code, out = run([sys.executable, os.path.join(CHECK, "check.py"), checks, os.path.join(d, "scene.json"), *["--muted", os.path.join(d, "muted.json")] * talking], log)
+    return result(found + read_findings(out, code, log))
+
+
+def do_stills(m, s, h):
+    d = m.work(s, h)
+    samples, checks = load(os.path.join(d, "scene.json")), load(os.path.join(d, "checks.json"))
+    picks = moments(samples, checks)
+    folder, log = os.path.join(d, "stills"), os.path.join(d, "stills.log")
+    shutil.rmtree(folder, ignore_errors=True)
+    subjects = [e["object"] for e in checks["in_frame"]]
+    front = {e["object"]: e["forward"] for e in checks["vehicles"]}
+    blend = os.path.join(d, "scene.blend")
+
+    def shown(name):
+        return next((f for f in range(1, checks["frames"][1] + 1) if samples["frames"][str(f)]["show"].get(name, 1) > 0.5), 1)
+    # -f takes a list; split over the workers
+    n = min(workers(), len(picks))
+    jobs = [blender(m, "-Y", blend, "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1", "-f", ",".join(map(str, picks[k::n]))) for k in range(n)]
+    jobs += [script(m, os.path.join(BUILD, "views.py"), os.path.join(folder, "views-" + str(k)), name, "--frame", str(shown(name)), "--front=" + front.get(name, "-Y"), blend=blend)
+             for k, name in enumerate(subjects)]
+    with ThreadPoolExecutor(n) as pool:
+        bad = [read_findings(out, code, log) for code, out in pool.map(lambda j: run(j, log), jobs) if code]
+    if bad or not all(os.path.exists(os.path.join(folder, f"{f:05d}.png")) for f in picks):
+        show(sum(bad, []) or [finding("FAIL", "a still was not rendered", [f"  log:    {log}"])])
+        return None
+    sheets = [views_sheet(m, s, k, name, os.path.join(folder, f"views-{k}", "views.png"), d) for k, name in enumerate(subjects)]
+    for k in range(0, len(picks), 6):
+        sheets.append(stills_sheet(m, s, k // 6 + 1, picks[k:k + 6], folder, d, samples, subjects))
+    return {"stills": {"hash": h, "sheets": sheets}}
+
+
+def workers():
+    """How many Blender processes at once. They share one GPU, so more than 3 rarely helps."""
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
+    return max(1, min(3, (os.cpu_count() or 1) // 4, int(memory // 6)))
+
+
+def whole_frame(path):
+    return os.path.exists(path) and not isinstance(pictures.header(path), str)
+
+
+def do_render(m, s, h):
+    d, last = m.work(s, h), m.voice()[s]["frames"]
+    folder, log = os.path.join(d, "frames"), os.path.join(d, "render.log")
+    os.makedirs(folder, exist_ok=True)
+    for attempt in range(2):  # a block that failed is tried once more
+        left = [f for f in range(1, last + 1) if not whole_frame(os.path.join(folder, f"{f:05d}.png"))]
+        blocks = []
+        for f in left:  # runs of at most 24 frames, so a stop loses little
+            if blocks and blocks[-1][-1] == f - 1 and len(blocks[-1]) < 24:
+                blocks[-1].append(f)
+            else:
+                blocks.append([f])
+        with ThreadPoolExecutor(workers()) as pool:
+            list(pool.map(lambda b: run(blender(m, "-Y", os.path.join(d, "scene.blend"), "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1",
+                                                "-s", str(b[0]), "-e", str(b[-1]), "-a"), log), blocks))
+    size = "x".join(map(str, m.state["size"]))
+    code, out = run([sys.executable, os.path.join(CHECK, "frames.py"), folder, "--start", "1", "--end", str(last), "--size", size], log)
+    found = read_findings(out, code, log)
+    ok = not any(f["level"] == "FAIL" for f in found)
+    sheets = []
+    if ok:
+        step = 6
+        picks = list(range(1, last + 1, step))
+        for k in range(0, len(picks), 24):
+            sheets.append(motion_sheet(m, s, k // 24 + 1, picks[k:k + 24], folder, d, k + 24 >= len(picks)))
+    else:  # broken frames are made again; a scene that is wrong needs a change first
+        for f in range(1, last + 1):
+            p = os.path.join(folder, f"{f:05d}.png")
+            if os.path.exists(p) and not whole_frame(p):
+                os.remove(p)
+    return {"render": {"hash": h, "ok": ok, "found": found, "sheets": sheets}}
+
+
+def join(folders, out):
+    """All frames in one folder, numbered through: [(folder, how many)] in order. Returns how many."""
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
+    n = 0
+    for folder, count in folders:
+        for f in range(1, count + 1):
+            n += 1
+            os.link(os.path.join(folder, f"{f:05d}.png"), os.path.join(out, f"{n:05d}.png"))
+    return n
+
+
+def do_export(m, s, h):
+    v, final = m.voice(), os.path.join(m.scratch, "all")
+    total = join([(os.path.join(m.work(x), "frames"), v[x]["frames"]) for x in m.shots], final)
+    draft = m.state["voice"]["draft"]
+    stem, k = m.path("final-DRAFT" if draft else "final"), 1
+    out = stem + ".mp4"
+    while os.path.exists(out):  # never over an older video
+        k += 1
+        out = f"{stem}-{k}.mp4"
+    cmd = [sys.executable, os.path.join(SKILLS, "export-3d", "scripts", "export.py"), "--frames", os.path.join(final, "%05d.png"), "--start", "1", "--end", str(total),
+           "--fps", str(m.state["fps"]), "--out", out] + ([] if m.state["silent"] else ["--audio", m.path("voice.wav")])
+    code, said = run(cmd, os.path.join(m.scratch, "export.log"))
+    if code:
+        show(read_findings(said, code, os.path.join(m.scratch, "export.log")))
+        return None
+    notes = [x for x in said.splitlines() if x.startswith("WARN")]
+    size = os.path.getsize(out)
+    accepted = [f"- Shot {w['shot']}: {w['text']}\n  Accepted: {m.state['answers'][w['id']]}" for x in m.shots for w in findings(m, x, ("sources", "check", "stills", "render"))]
+    report = [f"# {os.path.basename(out)}", "", f"{size:,} bytes, {total} frames, {total / m.state['fps']:.1f} s, {len(m.shots)} shot(s). No exact rule broke.",
+              *(["", "DRAFT: the voice is a system voice of this machine. Its licence does not cover a published video. Give the real voice with `movie.py voice --file`."] if draft else []),
+              *(["", "Nobody has listened to it: play it once with sound and watch the mouth and the labels."] if not m.state["silent"] else []),
+              *(["", *notes] if notes else []), "", "## Accepted warnings", "", *(accepted or ["None."]), ""]
+    with open(out[:-4] + ".md", "w", encoding="utf-8") as f:
+        f.write("\n".join(report))
+    print(f"export: {out}, {size:,} bytes\nreport: {out[:-4]}.md")
+    if draft:
+        print("It is named DRAFT because the voice is a system voice, whose licence does not cover a published video.")
+    return {"export": {"hash": h, "file": out, "bytes": size}}
+
+
+# --- sheets of pictures, and the questions about them ---
+FONT = {k: v for k, v in zip("0123456789", ("75557", "26227", "71747", "71717", "55711", "74717", "74757", "71111", "75757", "75717"))}
+
+
+def bar(width, height, text, back=(255, 255, 255), ink=(20, 24, 40)):
+    """A strip of pixels with a number on it, as rows of bytes."""
+    k = max(1, (height - 4) // 5)
+    rows = []
+    for y in range(height):
+        row, line = bytearray(bytes(back) * width), (y - 2) // k
+        if 0 <= line < 5:
+            for i, ch in enumerate(text):
+                for c in range(3):
+                    if int(FONT[ch][line]) >> (2 - c) & 1:
+                        x = 6 + (i * 4 + c) * k
+                        row[3 * x:3 * (x + k)] = bytes(ink) * k
+        rows.append(bytes(row[:3 * width]))
+    return rows
+
+
+def scaled(path, w, h):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", f"scale={w}:{h}:flags=area", "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True)
+    return [r.stdout[y * w * 3:(y + 1) * w * 3] for y in range(h)]
+
+
+def sheet(path, cells, across, w, h, tag=26):
+    """Draw pictures [(file, number)] in a grid under a yellow bar with a code. The code shows that the sheet was opened."""
+    code = f"{random.randrange(1000, 10000)}"
+    with ThreadPoolExecutor(6) as pool:
+        tiles = list(pool.map(lambda c: (bar(w, tag, str(c[1])) if c[1] else []) + scaled(c[0], w, h), cells))
+    rows = bar(w * across, 48, code, (255, 214, 64))
+    blank = bytes((255, 255, 255)) * w
+    for k in range(0, len(tiles), across):
+        line = tiles[k:k + across]
+        for y in range(len(line[0])):
+            rows.append(b"".join(t[y] for t in line) + blank * (across - len(line)))
+    raw = zlib.compress(b"".join(b"\0" + r for r in rows), 3)
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w * across, len(rows), 8, 2, 0, 0, 0)) + chunk(b"IDAT", raw) + chunk(b"IEND", b""))
+    return sha(code)  # only the picture shows the digits
+
+
+def ask(question, good, fix):
+    return {"ask": question, "good": good, "fix": fix}
+
+
+def views_sheet(m, s, k, name, path, d):
+    file = os.path.join(d, f"views-{k + 1}.png")
+    code = sheet(file, [(path, 0)], 1, 1536, 384)
+    return {"id": f"{s}-views-{k + 1}", "file": file, "code": code, "about": f"{name} from the front, three-quarter, side and back", "answers": None, "questions": [
+        ask(f"Does one of the four sides of {name} look flat, empty or unfinished?", "no", f"scene.py: finish that side of {name}"),
+        ask(f"Does a part of {name} hang in the air beside it?", "no", "scene.py: move the part until it overlaps its neighbour by 0.02 m"),
+        ask("Is there a dark hole or a torn edge in a surface?", "no", "scene.py: use a smaller cell in S.skin, or a wider k in S.union")]}
+
+
+def stills_sheet(m, s, k, picks, folder, d, samples, subjects):
+    file = os.path.join(d, f"stills-{k}.png")
+    w, h = 768, round(768 * m.state["size"][1] / m.state["size"][0])
+    code = sheet(file, [(os.path.join(folder, f"{f:05d}.png"), f) for f in picks], 2, w, h)
+    everything = samples["frames"]["1"]["pose"]
+    q = [ask(f"Is a part of {' or '.join(subjects) or 'the subject'} cut off by the edge of a picture?", "no", "scene.py: a larger margin, or the frames in which it may leave"),
+         ask("Does a thing float above what should hold it, or sink into it?", "no", "scene.py: correct its height"),
+         ask("Do two things pass through each other that should not?", "no", "scene.py: move them apart"),
+         ask("Is a picture almost black, washed out or a single colour?", "no", "scene.py: other colours, or another camera place")]
+    if any(re.search(r"\.(eye|mouth)\b", n) for n in everything):
+        q += [ask("Is an eye, a brow or the mouth missing, doubled or off the face?", "no", "scene.py: use characters.face as the template does"),
+              ask("Could an arm or hand pose be read as rude?", "no", "scene.py: replace the pose by a sign, a tick or an arrow")]
+    for name, text in samples["labels"].items():
+        on = [f for f in picks if samples["frames"][str(f)]["show"].get(name, 0) > 0.9]
+        if on:
+            text = " ".join(text.split())
+            q.append(ask(f"Frame {on[0]}: can you read every word of the label \"{text}\"?", "yes", f"scene.py: a shorter text or another place for label {name}"))
+            if name + ".line" in everything:
+                q.append(ask(f"Frame {on[0]}: does the line of the label \"{text}\" end on the thing that the label names?", "yes", f"scene.py: another part or point for label {name}"))
+    return {"id": f"{s}-stills-{k}", "file": file, "code": code, "about": f"frames {', '.join(map(str, picks))}; the frame number stands above each picture", "answers": None, "questions": q}
+
+
+def motion_sheet(m, s, k, picks, folder, d, last):
+    file = os.path.join(d, f"motion-{k}.png")
+    code = sheet(file, [(os.path.join(folder, f"{f:05d}.png"), f) for f in picks], 6, 256, round(256 * m.state["size"][1] / m.state["size"][0]), 20)
+    q = [ask("Does a thing jump to another place from one picture to the next?", "no", "scene.py: look for two keys on neighbouring frames"),
+         ask("Does a thing vanish or flash in a single picture?", "no", "scene.py: correct f0 and f1 where it appears"),
+         ask("Does a foot, wheel or base slide over the ground?", "no", "scene.py: use gait for feet and roll for wheels"),
+         ask("Do two things pass through each other that should not?", "no", "scene.py: move one path away"),
+         ask("Is the face broken or the body torn in a picture?", "no", "scene.py: a smaller motion of that part")]
+    if last:
+        goal = re.search(r"^Goal:\s*(.+)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
+        q.append(ask(f"Do all pictures of this shot fit this goal: \"{goal.group(1).strip() if goal else ''}\"?", "yes", "change the shot, not the goal"))
+    return {"id": f"{s}-motion-{k}", "file": file, "code": code, "about": f"frames {picks[0]} to {picks[-1]}, every 6th", "answers": None, "questions": q}
+
+
+def moments(samples, checks):
+    """The frames worth a look: both ends, every label, every contact and fact, the widest mouth, and at least six."""
+    first, last = checks["frames"]
+    frames = samples["frames"]
+    must, may = {first, last}, set()
+    for n in samples["labels"]:
+        on = [f for f in range(first, last + 1) if frames[str(f)]["show"].get(n, 0) > 0.95]
+        must |= {on[len(on) // 2]} if on else set()
+    for e in checks["falling"] + checks["attached"]:
+        may |= set(e.get("frames", []))
+    for e in checks["facts"]:
+        c = e["check"] if isinstance(e["check"], dict) else {}
+        may |= {c["frame"]} if "frame" in c else {sum(c["frames"]) // 2} if "frames" in c else set()
+    for k in checks["talking"]:
+        if k in frames[str(first)]["keys"]:
+            may.add(max(range(first, last + 1), key=lambda f: frames[str(f)]["keys"][k]))
+    out = set(must)
+    for f in sorted(may):
+        if all(abs(f - g) > 4 for g in out):
+            out.add(f)
+    while len(out) < min(6, last - first + 1):
+        run_ = sorted(out)
+        a, b = max(zip(run_, run_[1:]), key=lambda p: p[1] - p[0])
+        out.add((a + b) // 2)
+    return sorted(out)
+
+
+def do_look(m, a):
+    h = {s: m.hash(s) for s in m.shots}
+    sheets = [(s, stage, x) for s in m.shots for stage in ("stills", "render") if m.shot(s).get(stage, {}).get("hash") == h[s] for x in m.shot(s)[stage]["sheets"]]
+    if a.sheet:
+        hit = next((t for t in sheets if t[2]["id"] == a.sheet), None)
+        if not hit:
+            raise Refused(f"there is no sheet {a.sheet} of the scene as it is now", f"{me()} look {m.dir}")
+        s, stage, x = hit
+        again = f"{me()} look {m.dir} {a.sheet} <code> <{len(x['questions'])} answers>"
+        if sha(a.code) != x["code"]:
+            raise Refused("that is not the code in the yellow bar of this sheet", f"open the picture {x['file']} and read the four digits. Then: {again}")
+        got = (a.answers or "").replace(" ", "").lower().split(",")
+        if len(got) != len(x["questions"]) or not all(re.fullmatch(r"(yes|no)(@\d+)?", g) for g in got):
+            raise Refused(f"sheet {a.sheet} has {len(x['questions'])} questions; the answers are yes or no, with commas and no spaces", again)
+        for i, (g, q) in enumerate(zip(got, x["questions"]), 1):
+            if g in ("yes", "no") and g != q["good"] and "-views-" not in a.sheet and not q["ask"].startswith(("Frame", "Do all")):
+                raise Refused(f"question {i}: say in which frame you saw it, such as {g}@120", again)
+        with m.change() as state:
+            for y in state["shots"][s][stage]["sheets"]:
+                if y["id"] == a.sheet:
+                    y["answers"] = got
+        bad = [w for w in findings(m, s, (stage,)) if w["text"].startswith(f"picture {a.sheet}:")]
+        print(f"look: {a.sheet} is answered" + (f", with {len(bad)} fault(s) seen" if bad else ""))
+        show(bad)
+        return 0
+    x = next((x for _, _, x in sheets if x["answers"] is None), None)
+    if x is None:
+        print("look: every sheet that exists is answered")
+        return 0
+    print(f"SHEET {x['id']}: {x['about']}\nOpen this picture: {x['file']}\nAnswer each question from the picture alone, with yes or no:")
+    for i, q in enumerate(x["questions"], 1):
+        print(f"  {i}. {q['ask']}")
+    print("When you see a fault, add the frame, such as yes@120. The code is the four digits in the yellow bar.")
+    print(f"NEXT: {me()} look {m.dir} {x['id']} <code> <{len(x['questions'])} answers, such as no,no,yes>")
+    return None  # its own next line stands
+
+
+# --- slow work goes on in the background; the same command again picks it up ---
+STAGES = {"sources": do_sources, "check": do_check, "stills": do_stills, "render": do_render, "export": do_export}
+INLINE = False
+
+
+def finish(m, stage, s, h):
+    """Do the work and write down its result. Returns the exit code."""
+    got = STAGES[stage](m, s, h)
+    if got is None:
+        return 1
+    if "export" not in got:
+        own(m, s, got[stage].get("found", []))
+    ok = True
+    with m.change() as state:
+        if "export" in got:
+            state["export"] = got["export"]
+        else:
+            r = state["shots"].setdefault(s, {})
+            before = r.get("check", {})
+            r.update(got)
+            record = got[stage]
+            ok = record.get("ok", True)
+            if stage == "check" and before.get("hash") != h:  # the same fault after a change is a failed repair
+                key = {f["text"].split(": frame")[0][:80] for f in record["found"] if f["level"] == "FAIL"}
+                r["tries"] = {k: r.get("tries", {}).get(k, -1) + 1 for k in key}
+                worst = [k for k, n in r["tries"].items() if n >= TRIES]
+                if worst:
+                    state["stop"][s] = worst[0]
+    if "export" not in got:
+        show(got[stage].get("found", []))
+        n = len([f for f in got[stage].get("found", []) if f["level"] == "WARN"])
+        print(f"{stage} {s}: " + ("FAULT FOUND" if not ok else "passed" + (f", with {n} warning(s) to answer" if n else "")))
+    return 0 if ok else 1
+
+
+def own(m, s, found):
+    """An answer holds for one shot, and for a fact only while its row says the same."""
+    try:
+        rows = json.loads(data(m.path("shots", s, "facts.json")))
+    except ValueError:
+        rows = []
+    for f in found:
+        row = re.search(r"facts\.json, row (\d+)", f["text"] + " ".join(f["more"]))
+        row = int(row.group(1)) if row else 0
+        f["id"] = f["id"][0] + sha(f["text"], s, rows[row - 1] if 0 < row <= len(rows) else "")[:5]
+
+
+def busy(m):
+    """Is background work going on? It holds a lock for as long as it lives."""
+    with open(os.path.join(m.scratch, "job.lock"), "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def work(m, stage, s):
+    job, log = os.path.join(m.scratch, "job.json"), os.path.join(m.scratch, "job.log")
+    now = load(job) if os.path.exists(job) else None
+    if now and busy(m) and [now["stage"], now["shot"]] != [stage, s]:
+        raise Refused(f"{now['stage']} {now['shot'] or ''} is still running", f"wait for it: {me()} {now['stage']} {m.dir} {now['shot'] or ''}")
+    if not (now and [now["stage"], now["shot"]] == [stage, s]):
+        gate(m, stage, s)
+        h = whole(m) if stage == "export" else m.hash(s)
+        if INLINE:
+            return finish(m, stage, s, h)
+        now = {"stage": stage, "shot": s, "hash": h}
+        with open(job, "w") as f:
+            json.dump(now, f)
+        with open(log, "w") as f:
+            subprocess.Popen([sys.executable, os.path.abspath(__file__), "_work", m.dir], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+        time.sleep(0.5)
+    until = time.time() + WAIT
+    while busy(m):
+        if time.time() > until:
+            done = ""
+            if stage == "render":
+                done = f": {len(glob.glob(os.path.join(m.work(s, now['hash']), 'frames', '*.png')))} of {m.voice()[s]['frames']} frames"
+            print(f"NOT FINISHED{done}. It goes on by itself.\nNEXT: give the same command again: {me()} {stage} {m.dir} {s or ''}")
+            return 5
+        time.sleep(0.5)
+    os.remove(job)
+    said = data(log).decode("utf-8", "replace")
+    end = re.search(r"\nEXIT (\d+)\n$", said)
+    if not end:
+        tail = [x for x in said.splitlines() if x.strip()][-1:] or ["no message"]
+        raise Refused(f"the {stage} stopped before its end: {tail[0]}", f"give the same command once more. If it stops again, report this and the log {log}")
+    if "Traceback (most recent" in said:  # the log keeps it
+        said = said[said.rindex("\nthe ") + 1:]
+        end = re.search(r"\nEXIT (\d+)\n$", said)
+    print(said[:end.start()])
+    return int(end.group(1))
+
+
+def background(m):
+    with open(os.path.join(m.scratch, "job.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        j = load(os.path.join(m.scratch, "job.json"))
+        try:
+            code = finish(m, j["stage"], j["shot"], j["hash"])
+        except Refused as e:
+            print(f"REFUSED: {e.why}\nNEXT: {e.do}")
+            code = 2
+        except Exception as e:
+            traceback.print_exc()
+            print(f"the {j['stage']} itself failed: {type(e).__name__}: {e}. Report this, with the file {m.scratch}/job.log")
+            code = 2
+        print(f"\nEXIT {code}", flush=True)
+
+
+# --- the quick commands ---
+def do_new(a):
+    folder, names = os.path.abspath(a.movie), a.shots.split(",")
+    have = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(TEMPLATES, "*.py")))
+    wrong = [n for n in names if n not in have]
+    if wrong:
+        raise Refused(f"there is no template {wrong[0]!r}", f"use one of: {', '.join(have)}")
+    size = re.fullmatch(r"(\d+)x(\d+)", a.size)
+    if not size or int(size[1]) % 2 or int(size[2]) % 2 or not 1 <= a.fps <= 60:
+        raise Refused("the size must be two even numbers such as 1280x720, and fps 1 to 60", "correct --size or --fps")
+    if os.path.exists(os.path.join(folder, "movie.json")):
+        raise Refused(f"{a.movie} is a movie already", f"{me()} status {folder}")
+    if any(folder.startswith(os.path.realpath(p) + os.sep) for p in (SKILLS,)):
+        raise Refused("a movie may not lie inside the helper", "choose a project folder")
+    ids = [f"{i:02d}" for i in range(1, len(names) + 1)]
+
+    def put(path, text):
+        if not os.path.exists(path):  # after movie.json was deleted, the author's files stay
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+    put(os.path.join(folder, "plan.md"), PLAN + "".join(f"| {s} | FILL IN |\n" for s in ids))
+    first = {"seconds": 5} if a.silent else {"say": BLANK + ": one spoken line, with a *star* on both sides of each word that needs a label", "after": 0.5}
+    put(os.path.join(folder, "lines.json"), "[\n" + ",\n".join("  " + json.dumps({"shot": s, **first}) for s in ids) + "\n]\n")
+    row = {"claim": BLANK, "source": BLANK, "quote": BLANK, "shown": "true"}
+    for s, n in zip(ids, names):
+        put(os.path.join(folder, "shots", s, "scene.py"), data(os.path.join(TEMPLATES, n + ".py")).decode("utf-8"))
+        facts = os.path.join(TEMPLATES, n + ".facts.json")
+        put(os.path.join(folder, "shots", s, "facts.json"), data(facts).decode("utf-8") if os.path.exists(facts) else json.dumps([row], indent=1) + "\n")
+    state = {"size": [int(size[1]), int(size[2])], "fps": a.fps, "silent": a.silent, "templates": dict(zip(ids, names)), "scratch": os.path.realpath(tempfile.mkdtemp(prefix="movie-")),
+             "voice": None, "draft_mouth": [], "shots": {}, "answers": {}, "stop": {}, "export": None}
+    with open(os.path.join(folder, "movie.json"), "w", encoding="utf-8") as f:
+        json.dump({**state, "seal": sha(state)}, f, indent=1)
+    print(f"new: {folder} with shots {', '.join(f'{s} ({n})' for s, n in zip(ids, names))}")
+    return 0
+
+
+def do_answer(m, a):
+    reason = (a.reason or "").strip()
+    again = f"{me()} answer {m.dir} {a.id} \"<why it is right as it is>\""
+    if len(reason.split()) < 4 or "<" in reason:
+        raise Refused("the reason must be a sentence of at least 4 words", again)
+    if a.id == "STOP":
+        with m.change() as state:
+            for s in state["stop"]:
+                state["shots"][s]["tries"] = {}
+            state["stop"] = {}
+        print("answer: work may go on")
+        return 0
+    w = next((w for w in open_warnings(m, m.shots) if w["id"] == a.id), None)
+    if not w:
+        raise Refused(f"there is no open warning {a.id}", f"{me()} status {m.dir}")
+    if re.match(r"(it is |now )?(fixed|corrected|repaired)\b", reason, re.I):
+        raise Refused("the last check still finds it, so it is not fixed", f"change the scene and check again; or accept it: {again}")
+    with m.change() as state:
+        state["answers"][a.id] = reason
+    print(f"answer: {a.id} is accepted and goes into the report")
+    return 0
+
+
+def do_approve(m, a):
+    if not re.match(r"[^:]{2,}: *\S+", a.words or ""):
+        raise Refused("write who approved it and what they said", f"{me()} approve {m.dir} \"<name>: <their words>\"")
+    for what, _, why, do in todo(m):
+        if what in ("plan", "voice", "stop", "sources", "check", "stills", "look") and "rendered" not in why:
+            raise Refused("there is nothing to approve yet: " + why, do)
+    with m.change() as state:
+        for s in m.shots:
+            state["shots"][s]["approved"] = m.hash(s)
+        state["approval"] = a.words
+    print("approve: written down for the stills as they are now")
+    return 0
+
+
+def do_status(m, _):
+    left = list(todo(m))
+    for s in m.shots:
+        mine = {w for w, x, _, _ in left if x in (None, s)}
+        mine |= {"look"} if "stills" in mine or "render" in mine else set()
+        print(f"shot {s} ({m.state['templates'][s]}): " + ", ".join(f"{w} {'open' if w in mine else 'done'}" for w in ("sources", "check", "stills", "look", "render")))
+    if not left:
+        print(f"finished: {m.state['export']['file']}, {m.state['export']['bytes']:,} bytes")
+    return 0
+
+
+def next_line(m):
+    m.read()  # background work wrote its result there
+    first = next(iter(todo(m)), None)
+    if first:
+        what, s, why, do = first
+        if what == "answer":
+            show([w for w in open_warnings(m, [s]) if w["id"] in why][:1])
+        print(f"\nNOW:  {why}\nNEXT: {do}")
+    else:
+        print(f"\nNEXT: nothing. Report {m.state['export']['file']} and the .md file beside it.")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="movie.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("new")
+    p.add_argument("movie")
+    p.add_argument("--shots", required=True)
+    p.add_argument("--size", required=True)
+    p.add_argument("--fps", type=int, required=True)
+    p.add_argument("--silent", action="store_true")
+    for name, more in (("status", ()), ("voice", ("--file", "--times")), ("sources", ("shot",)), ("check", ("shot",)), ("stills", ("shot",)), ("render", ("shot",)), ("export", ()),
+                       ("look", ("sheet?", "code?", "answers?")), ("answer", ("id", "reason")), ("approve", ("words",)), ("_work", ())):
+        p = sub.add_parser(name)
+        p.add_argument("movie")
+        for x in more:
+            p.add_argument(x.rstrip("?"), **({"nargs": "?"} if x.endswith("?") else {}))
+        if name == "voice":
+            p.add_argument("--voice", default="Daniel")
+    a = ap.parse_args(argv)
+    try:
+        if a.command == "new":
+            code = do_new(a)
+            next_line(Movie(a.movie))
+            return code
+        m = Movie(a.movie)
+        if a.command == "_work":
+            background(m)
+            return 0
+        if a.command in STAGES:
+            s = getattr(a, "shot", None)
+            if a.command != "export" and s not in m.shots:
+                raise Refused(f"there is no shot {s!r}", f"use one of: {', '.join(m.shots)}")
+            code = work(m, a.command, s)
+            if code == 5:
+                return code
+        else:
+            code = {"status": do_status, "voice": do_voice, "look": do_look, "answer": do_answer, "approve": do_approve}[a.command](m, a)
+        if code is None:
+            return 0
+        next_line(m)
+        return code
+    except Refused as e:
+        print(f"REFUSED: {e.why}\nNEXT: {e.do}")
+        return 2
+    except Exception as e:  # a mistake of this script: say so in one line, and keep the details for whoever repairs it
+        with tempfile.NamedTemporaryFile("w", prefix="movie-crash-", suffix=".log", delete=False) as f:
+            traceback.print_exc(file=f)
+        print(f"REFUSED: movie.py itself failed: {type(e).__name__}: {e}\nNEXT: stop and report this, with the file {f.name}")
+        return 2
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        import movie_test
+        sys.exit(movie_test.selftest())
+    sys.exit(main())

@@ -1,6 +1,6 @@
 ---
 name: explain-3d
-description: Chooses and builds the way 3D shows an idea - cutaway, exploded view, process, flow, scale, zoom, labels - with every claim listed and sourced. Use for encyclopedia, how-it-works and concept videos.
+description: Chooses the template for each shot and writes its fact sheet with sources and quotes. Use for encyclopedia, how-it-works and concept videos, right after plan-3d.
 triggers:
   - explain how it works
   - encyclopedia video
@@ -10,40 +10,54 @@ triggers:
 
 # Explain an idea in 3D
 
-The thing being explained must be right. A presenter beside it may be as cartoonish as you like.
+What is explained must be right. A character beside it may be as cartoonish as you like.
 
-1. **One idea per shot.** Write it as one sentence. If it needs "and", make two shots.
-2. **List the facts first.** Every count, order, direction, size, rate and sequence that the picture
-   or a label claims becomes a fact with a source, in the shot's `checks.json`:
-   `check-3d`'s `references/facts.md`. Open the source; do not work from memory. A picture claims
-   things that nobody says aloud: how many parts, which one is on top, which way it turns.
-3. **Mark what is not true to life.** For each fact: `true`, `simplified` with a note, or
-   `not to scale` with a note and a label on the screen that says so. Enlarging one part of a whole
-   is "not to scale". Leaving parts out, even colours and slower motion are "simplified".
-4. **Pick the technique** in [references/techniques.md](references/techniques.md). One main technique
-   per shot, at most one helper beside it.
-5. **Build it** with `build-3d`: the calls are in its `references/library.md`. Start from the nearest
-   worked example and change it:
-   - `examples/lock-cutaway/`: a mechanism, cut open, in three captioned steps
-   - `examples/water-cycle/`: a process that ends where it began
-   - `examples/earth-presenter/`: a character talks beside the thing, and each label arrives with its word
-6. **Pace it.** Show the whole before the part. Move one thing at a time, hold still at each step,
-   and give a label the time its words need. Pause the camera while something small and important moves.
-7. **Point.** Dim everything but the subject, or point with a label. Never leave the viewer to find it.
-   The label appears when the voice says the word, next to the part it names.
-8. **Leave out** whatever does not serve the sentence of step 1: moving scenery, a second motion, music
-   cues tied to nothing.
+## Pick a template
 
-## Check
+| The viewer should grasp | Template |
+| --- | --- |
+| What is inside, in layers | `layers` |
+| The same, told by a character | `presenter` |
+| Which parts there are and how they fit | `exploded` |
+| How a mechanism works | `mechanism` |
+| What happens in which order, or a cycle | `process` |
+| How big things are beside each other | `sizes` |
 
-Run the preflight command of `build-3d`'s `references/stack.md`: it judges labels, framing and
-every fact before a frame is rendered. Then ask someone who does not know the subject to watch the
-stills without sound and say what they learned. If it is not the sentence of step 1, change the
-technique, not the caption.
+`new` prints the names it knows. More about each way of showing: [references/techniques.md](references/techniques.md).
+
+## Write the fact sheet: `<movie>/shots/<shot>/facts.json`
+
+1. List every claim of the shot: each number, order, direction and size, each label, and what the picture shows
+   without words (how many parts, which one is on top, which way it turns).
+2. Find a page for each claim. Open it. Copy one sentence from it that says the same. Never write from memory.
+3. Write one row for each claim:
+
+```json
+[{"claim": "The outer core reaches about 3,480 km from the middle and is liquid",
+  "source": "https://...", "quote": "<the sentence, copied exactly>", "shown": "true",
+  "part": "OuterCore", "measure": "radius", "number": 3480, "unit": "km", "words": "Outer core:\nliquid"}]
+```
+
+| Key | Write |
+| --- | --- |
+| `shown` | `true`; `simplified` when something is left out or changed; `not to scale` when a size is wrong on purpose |
+| `note` | What differs from life. Needed unless `shown` is `true` |
+| `words` | The exact text of the label. Every text on the screen needs a row |
+| `part`, `measure`, `number`, `unit` | The size of a part. The same `measure` and `unit` in the whole sheet |
+| `drawn` | The size it is drawn at. Only with `not to scale` |
+| `check` | `"plain"` for a title that claims nothing: it needs only `words`. Leave it out otherwise |
+
+4. No page says it? Delete the row and take the claim out of the scene and the spoken lines.
+5. Go back to step 8 of `plan-3d` if there is no voice yet. Then let the script open the pages:
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py sources <movie> <shot>
+```
+
+6. Correct each FAIL and each WARN as printed. Give the command again. A page that a script cannot read keeps its
+   warning: open it yourself, find the quote, and say so with `answer`, as in `check-3d`.
 
 ## Verdict
 
-- **PASS**: every claim is a fact with an opened source, every departure from life is marked,
-  preflight shows no FAIL, and the silent viewer names the idea. Go on with `build-3d`'s stills.
-- **FAIL**: name the claim without a source, the fact the scene breaks, or what the viewer
-  misunderstood. A source you cannot find means the claim leaves the picture.
+- **PASS**: `sources` printed `passed`. Do the next shot; after the last one, go to `build-3d`.
+- **FAIL**: a claim has no page. Take it out. If the shot makes no sense without it, stop and report.

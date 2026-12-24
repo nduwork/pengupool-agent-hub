@@ -9,10 +9,17 @@ import fnmatch
 import math
 import sys
 
+from advice import near
 from contacts import solid
 from physics import AXES, BadInput, column, cross, dot, matrix, reader, relative, report, span, sub, unit, wrap
 
 SHOWN = ("true", "simplified", "not to scale")
+# kind: (keys it needs, one of these, keys it may have)
+KINDS = {"count": ("match equals", "", "frame frames"), "order": ("names", "along from size", "frame frames"),
+         "ratio": ("of equals", "", "size from tolerance frame frames"), "inside": ("inner outer", "", "opening frame frames"),
+         "crosses": ("names at along", "", "equals frame frames"), "moves": ("object", "way towards", "frames"),
+         "turns": ("object about sense", "", "frames"), "orbits": ("object around about sense", "", "frames"),
+         "rate": ("of about equals", "", "around tolerance frames"), "sequence": ("names", "", "on"), "returns": ("names", "", "")}
 
 
 def turned(look, name, about, frames):
@@ -34,6 +41,22 @@ def orbited(look, name, centre, about, frames):
     for a, b in zip(arm, arm[1:]):
         total += wrap(math.atan2(dot(cross(a, b), way), dot(a, b)))
     return total
+
+
+def known(ident, c):
+    """The kind of a fact's check, once all its keys are right."""
+    kind = c.get("kind") if isinstance(c, dict) else c
+    if kind not in KINDS:
+        raise BadInput(f"facts: {ident}: no check kind {kind!r}")
+    need, either, more = (k.split() for k in KINDS[kind])
+    for k in need:
+        if k not in c:
+            raise BadInput(f"facts: {ident}: a {kind} check needs the key {k!r}")
+    if either and not set(either) & set(c):
+        raise BadInput(f"facts: {ident}: a {kind} check needs one of {either}")
+    for k in sorted(set(c) - {"kind", *need, *either, *more}):
+        raise BadInput(f"facts: {ident}: a {kind} check has the unknown key {k!r}.{near(k, need + either + more)}")
+    return kind
 
 
 def judge(checks, samples):
@@ -78,7 +101,7 @@ def judge(checks, samples):
         if c == "eye":
             bad("no exact check: a reviewer compares it with the source", grade="WARN")
             continue
-        kind = c["kind"]
+        kind = known(ident, c)
         during = span({"frames": [c["frame"]] * 2} if "frame" in c else c, checks)  # a claim holds on every one of these
         tol = c.get("tolerance", 0.05)
         if kind == "count":
@@ -187,8 +210,6 @@ def judge(checks, samples):
                 a, b = (look(g, "pose", n) for g in (first, last))
                 if max(abs(x - y) for x, y in zip(a, b)) > metres:
                     bad(f"{n} does not end where it began", last)
-        else:
-            raise BadInput(f"facts: {ident}: no check kind {kind!r}")
     # every label that teaches something belongs to a fact
     for n, m in samples.get("labels", {}).items():
         if n not in told and n not in checks.get("plain_labels", []):
@@ -201,6 +222,8 @@ def names(checks):
     out = set()
     for e in checks.get("facts", []):
         c = e.get("check")
+        if c and c != "eye":
+            known(e.get("id"), c)
         if isinstance(c, dict) and c.get("kind") in ("order", "ratio", "moves", "orbits", "rate", "inside", "crosses"):
             spin = c["kind"] == "rate" and not c.get("around")
             out |= set() if spin else set(c.get("names", []) + c.get("of", []))

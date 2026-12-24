@@ -1,49 +1,54 @@
 ---
 name: build-3d
-description: Builds or fixes the 3D scene, rig and animation from code, with stills reviewed before any full render. Use after plan-3d passes, or when check-3d names a defect.
+description: Fills the marked parts of a shot's scene.py and repairs it until every rule passes. Use after the voice is made, or when a check or a picture shows a fault.
 triggers:
   - build the 3D scene
-  - rig a character
   - fix the animation
+  - repair a fault
 ---
 
 # Build the scene
 
-Use the one stack the plan named. Its commands and limits are in
-[references/stack.md](references/stack.md), and its look in
-[references/look.md](references/look.md).
+Do this for one shot at a time.
 
-Write the scene with the library in [references/library.md](references/library.md), starting from the
-nearest example in `explain-3d`'s `examples/`. When none is near, work through
-[references/new-subject.md](references/new-subject.md) first.
+1. Open `<movie>/shots/<shot>/scene.py`.
+2. Find the marked parts. Each begins with `# CHANGE <NAME>:` and ends with `# END`. The text after the name says what
+   to write.
+3. Change only the lines between those two. Leave every other line as it is: the check refuses the file otherwise.
+4. Write one step for each spoken line of this shot in `lines.json`, in the same order.
+5. Take part names, `st`, `S`, `X` and motion calls from [references/library.md](references/library.md). Do not invent one.
+6. Check the shot:
 
-1. Build the scene from a script kept in the project folder, so a fix is an edit and a re-run.
-2. A frame's picture depends only on its frame number. Seed every random value. Bake or cache every
-   simulation before rendering: parallel workers render frames out of order. Prefer motion computed
-   from the frame number (a fall, a roll, a swing) to the engine's physics solver.
-3. Set every key pose, contact and speed as a number in the script. Keep names from `shots.md` on
-   the objects, so the check can find them.
-4. **Parts.** Parent every face part (eyes, brows, mouth, teeth) to the character's root, directly
-   or through its head. Join and skin only the parts that bend; keep the rest rigid.
-5. **Four views first.** Before animating anything, run the four-view command in `stack.md` on every
-   subject: characters, vehicles and the object being explained. Look at all four sides and fix flat,
-   missing or unfinished ones.
-6. **Talking.** Drive only the face controls (jaw, lips, cheeks, brows, eyes) from the voice. Never
-   connect the voice to the head, body, limbs or root.
-7. **Idle sway.** One slow, small loop on the body root, with its own fixed period. Attach hats,
-   glasses, bags and other parts to the rig so they move with it.
-8. **Vehicles.** Travel along the forward axis. Set wheel rotation from distance divided by radius,
-   never by hand.
-9. **Signals.** Use a tick, star, light or sign, not a hand gesture.
-10. **Preflight.** Run the preflight command in `stack.md` after every change. It judges build faults,
-    framing, labels, contacts and facts before anything is built. Fix every FAIL; explain every WARN.
-11. Render one still per shot at its main pose, plus the first frame, every contact, the mouth
-    fully open, each face control at both ends, a blink both half shut and shut, and the middle of
-    every fade and label. Look at each one and fix what is wrong before any preview.
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py check <movie> <shot>
+```
+
+7. Exit 5 or `NOT FINISHED`: give the same command again. It goes on where it was.
+8. `FAIL` or `BAD INPUT`: read its `change:` line. Make that one change at the place in `where:`. Go to step 6.
+9. `passed`: go to `check-3d`.
+
+Repair one fault at a time, the first one printed first. One change often removes several.
+
+## Stop rule
+
+After 3 failed repairs of the same fault, `check` refuses to go on. Then:
+
+1. Report the shot, the whole fault as printed, and the three changes you tried.
+2. Wait for the answer. Do not try a fourth change.
+3. Give the command it printed, with the answer you got.
+
+Also stop and report when a line says `made by the template itself` or `Report this`. Do not work around it.
+
+## Never
+
+- Change `movie.json`, or a file of this helper.
+- Raise a tolerance, or change a fact, to make a rule pass.
+- Run `scene.py` or Blender yourself: `movie.py` runs them inside the sandbox.
 
 ## Verdict
 
-- **PASS**: preflight shows no FAIL, the script rebuilds the scene from nothing, with and without the
-  voice, and you looked at the four views and every still. Go to `check-3d` with both scenes, the stills, `shots.md` and
-  each shot's `checks.json`.
-- **FAIL**: name the shot and frame, fix it, and render that still again.
+- **PASS**: `check` printed `passed`. Go to `check-3d`.
+- **FAIL**: the stop rule holds. Report and wait.
+
+What the look may be, and why: [references/look.md](references/look.md). A subject no template has:
+[references/new-subject.md](references/new-subject.md). What `movie.py` runs: [references/stack.md](references/stack.md).
