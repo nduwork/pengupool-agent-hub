@@ -1,5 +1,5 @@
 {
-  "host": "<engine address>",
+  "host": "<http address of Ollama, or the full path of the Qwen3-TTS folder>",
   "model": "<speech model>",
   "voice": "",
   "voices": ["<voice to audition>", "<voice to audition>"],

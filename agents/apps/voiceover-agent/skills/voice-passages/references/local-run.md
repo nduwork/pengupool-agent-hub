@@ -1,6 +1,6 @@
 # One run, from script to finished voice
 
-For an Ollama speech model. One script does the takes, checks, retakes, joins, mastering and word
+For an Ollama speech model or Qwen3-TTS. One script does the takes, checks, retakes, joins, mastering and word
 times. Run every command from this helper's folder. After every step, ask for the next one
 and do only that:
 
@@ -18,7 +18,8 @@ ollama show <model>
 ```
 
 Gate: exit 0. Any other exit: do what `ollama-phonon.md` says for that number and stop. `ollama show`
-prints the voice names and the licence; check the licence against the session's use.
+prints the voice names and the licence; check the licence against the session's use. For Qwen3-TTS, the check, the voices and the
+keys `tone` and `pick` are in `qwen-tts.md`, which replaces `ollama-phonon.md` everywhere below.
 
 ## 2. Test the scripts
 
@@ -44,7 +45,7 @@ are written without quotes. Leave `voice` empty until the session has named a vo
 missing, misspelt or wrong key.
 
 - `lines` is the ear-ready script from `voice-brief`, word for word. Follow the writing rules in
-  `ollama-phonon.md`.
+  the engine's guide.
 - `after` is the shortest pause after a line, in seconds. A longer pause the voice made itself stays.
 - `max_gap`, `pace` and `channels` are the session's maximum internal gap, pace band and channel count. A take with a
   longer silence fails; a finished file outside the pace band, or outside `seconds` when given, ends with exit 1.
@@ -53,7 +54,7 @@ missing, misspelt or wrong key.
   | Key | Propose | Why |
   | --- | --- | --- |
   | `max_gap` | 1.5, or the longest `after` inside a passage plus 0.5 if that is more | Voices of this kind paused 0.6 s at most in a typical take and 1.5 s in the longest |
-  | `pace` | [140, 200] | Most voices of this kind read at 140 to 200 words per minute. The engine has no speed control, so few voices meet a slower band. Do not narrow it from the audition: a full script came out 10 to 27 faster than the audition's few lines |
+  | `pace` | [140, 200]; for Qwen3-TTS the band in `qwen-tts.md` | For Ollama: most voices of this kind read at 140 to 200 words per minute. The engine has no speed control, so few voices meet a slower band. Do not narrow it from the audition: a full script can come out faster than the audition's few lines |
   | `channels` | 1 | One voice needs one channel. Use 2 only when the place it goes to asks for stereo |
 
   If a clean take misses one of these, tell the session the measured value and ask; do not widen the limit yourself.
@@ -66,7 +67,7 @@ missing, misspelt or wrong key.
   a person must hear it. A listed name may be heard as anything and is always LISTEN.
 - Not done by the runner: a finished format other than 16-bit WAV (encode `voice.wav` once, last), and mouth levels for
   lip-sync. `disclosure` is copied into `report.json`.
-- Use three takes or more: from three on, each is also compared with the others.
+- Use three takes or more: from three on, each is also compared with the others (not for Qwen3-TTS, where a person picks).
 - Set `new_passage` only at a scene change, or to keep a passage well under the engine's limit. One
   request read in one go has no joins to hear.
 - `whisper_model` and `confirm_model` must already be installed, usually as `~/.cache/whisper/<name>.pt`.
@@ -94,7 +95,7 @@ python3 skills/voice-passages/scripts/voice_run.py record <job.json>
 
 The runner keeps its takes and uses them again, also after a run that was cut off. After a change of `loudness`, `true_peak`,
 `rate`, `channels`, `max_gap`, `hard_words`, `after` or `disclosure`, `record` redoes only the later steps with the same reading.
-So one `out` gives one reading. For a new text or voice, or when the session refuses a place it heard, set another `out` and
+So one `out` gives one reading. For a new text, voice or tone, or when the session refuses a place it heard, set another `out` and
 run `status`: that makes new takes, and the finished recording stays. To move a recording, move the folder, then change `out`.
 
 | Exit | Meaning | Do |
@@ -103,7 +104,7 @@ run `status`: that makes new takes, and the finished recording stays. To move a 
 | 1 | A passage failed every take, one word keeps failing, or the finished file missed a target | Run `status` and do what it says. For a missed pace or a word that keeps failing it says to ask the session, not to record again |
 | 2 | Bad job, a tool that is missing or failed, or Ollama not reachable | Read the printed line; ask the session or the owner for what is missing |
 | 3 | Done, but `listen` in `report.json` is not empty | Send the listed places to the session; not finished until a person has heard them |
-| 4 to 10 | The engine | Run `status`; `ollama-phonon.md` explains the number. The takes made so far are kept |
+| 4 to 10 | The engine | Run `status`; `ollama-phonon.md` or `qwen-tts.md` explains the number. The takes made so far are kept |
 
 ## 6. Hand over
 

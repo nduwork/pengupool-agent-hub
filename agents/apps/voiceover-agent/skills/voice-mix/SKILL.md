@@ -14,7 +14,7 @@ Mix only from takes that PASS, or that were repaired and re-checked. Read the se
 first: loudness target, true-peak ceiling, maximum internal gap, sample rate, channels, output
 format and paths.
 
-For an Ollama speech model, `voice_run.py` in `voice-passages` does this whole step.
+For an Ollama speech model or Qwen3-TTS, `voice_run.py` in `voice-passages` does this whole step.
 
 ## Join
 
