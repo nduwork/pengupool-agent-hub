@@ -55,14 +55,33 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
         st.part(part, mesh, colour, body, rough=0.55, glow=0.05 * k, line=0)
     core = S.ball(*(half * share[-1])) if ball else S.skin(shape(share[-1]), lo, hi, cell)
     st.part(parts[-1][0], core, parts[-1][1], body, rough=0.5, glow=0.2, line=0)
+    out, far = np.array([half[:2].mean() * 0.5 ** 0.5, -half[:2].mean() * 0.5 ** 0.5, half[2]]), np.linspace(0, 1.6, 801)
+
+    def reach(k, way):
+        """How far layer k goes from the middle along this way, or None: it lies elsewhere."""
+        on = np.flatnonzero(shape(share[k])(far[:, None] * way) < 0)
+        return far[on[-1]] if len(on) else None
+
+    def band(k, up, side=1):
+        """The middle of what shows of layer k on one of the two upright cut faces, this high up, and half its width; or None."""
+        way = out * (side * np.cos(up), np.cos(up), np.sin(up))
+        rim, inner = reach(k, way), reach(k + 1, way) or 0.0
+        return None if rim is None or rim <= inner else ((rim + inner) / 2 * way, (rim - inner) / 2 * np.linalg.norm(way))
+    st.band = band
+    for k, up in enumerate(np.radians(np.linspace(58, 22, len(parts) - 1))):  # the dot of each cut layer: in the middle of its band on the right wall, the outermost highest, so that no two lines cross
+        if band(k, up):
+            st.dot(parts[k][0], band(k, up)[0], sure=False)
+    front = np.array([0.35, -1.0, 0.1]) * half  # the innermost one is whole: on its front, below the others
+    if reach(-1, front):
+        st.dot(parts[-1][0], reach(-1, front) * front, sure=False)
     if surface:
         surface(st, body, opening)
     st.offers["order"] = {"kind": "order", "names": [p for p, _ in reversed(parts)], "size": "X"}
     return name
 
 
-def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1), surface=None, tilt=0.0, stand=True, place="outdoors", mute=False):
-    """What is inside: a body with a quarter cut away. Each step names one layer, which lights up."""
+def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1), surface=None, tilt=0.0, stand=True, place="outdoors", views=None, mute=False):
+    """What is inside: a body with a quarter cut away. Each step names one layer, which lights up. views: see _layer_views; None makes the list."""
     st = Shot(file, steps, place, mute)
     layered(st, name, parts, measure, shape, half, surface, tilt)
     on = "space" if place == "space" else "floor"
@@ -71,18 +90,88 @@ def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1
     st.put(name, on, tall=1.65)
     if on == "space":
         st.move(name, z=1.0)
-    size = {p: st.sheet.size(p, measure) for p, _ in parts}
-    small = [p for p in size if size[p] < 0.3 * max(size.values())]
-    named = [(n, p) for n, (_, ps, _) in enumerate(st.steps, 1) for p in ps]
-    n = next((n for n, p in named if p in small), 1)
-    if n == 1 or len({p for _, p in named if p in small}) < 2 or any(p not in small for m, p in named if m >= n):
-        return _done(st, name, 1.65)
-    # several small parts at the end: move in on them, or their labels would point at one spot
-    for m, p in named:
-        if m < n and not any(w["part"] == p for w in st.wanted):
-            st.label(p, step=m, until=n - 1)
-    near = next(p for p in size if p in small)
-    return _done(st, name, 1.65, close=(n, [near]), fill=0.6)
+    return _done(st, name, 1.65, close=_layer_views(st, name, {p: st.sheet.size(p, measure) for p, _ in parts}, views))
+
+
+def _layer_views(st, name, size, views):
+    """Cuts between pictures of one cut-open body: [(step, "wide"), (step, "close", part), (step, "inside", part)], each until the next.
+    close: the place on a cut face where this layer shows. inside: from above, into the opening, as far as this layer reaches.
+    None: a wide view first and wherever a step names no layer, else the layer it names. Labels belong to one view; a wide one names again all that was named."""
+    layer, last = list(size), len(st.steps)
+    st.reveal = "give that step its own row in VIEWS; if it has one, let that row name this layer, or write \"wide\""
+    if views is None:
+        views = []
+        for n, (_, named, _) in enumerate(st.steps, 1):
+            on = [p for p in layer if p in named]  # from the outside in
+            v = ("wide",) if not on or len(on) > 1 and size[on[0]] > 0.6 * size[layer[0]] else ("inside" if len(on) > 1 or on[0] == layer[-1] else "close", on[0])
+            if views and views[-1][1:] == v and v != ("wide",):  # two lines about one layer: another picture of it
+                v = ("close" if v[0] == "inside" else "inside", v[1])
+            if n == 1 and all(set(named) & set(layer) for _, named, _ in st.steps):
+                v = ("wide",)
+            if not views or views[-1][1:] != v:
+                views.append((n, *v))
+    views = views if isinstance(views, list) else [views]
+    before = 0
+    for v in views:
+        if not (isinstance(v, tuple) and len(v) in (2, 3) and isinstance(v[0], int) and (v[1:] == ("wide",) or len(v) == 3 and v[1] in ("close", "inside") and v[2] in layer)):
+            raise ValueError(f"VIEWS: write a list such as [(1, \"wide\"), (2, \"close\", \"{layer[0]}\"), (3, \"inside\", \"{layer[-1]}\")] with the names of PARTS, or None; not {v!r}")
+        if not before < v[0] <= last or not before and v[0] != 1:
+            raise ValueError(f"VIEWS: each step once, in rising order, from 1 up to {last} at most: step {v[0]} does not fit")
+        before = v[0]
+    for a, b in zip(views, views[1:]):
+        if a[1:] == b[1:]:
+            raise ValueError(f"VIEWS: the rows of step {a[0]} and step {b[0]} show the same picture, and a cut between them looks like a slip: leave the second out")
+    if not any(v[1] == "wide" for v in views):
+        raise ValueError("VIEWS: show the whole thing at least once: (1, \"wide\")")
+    m, free, out, seen, side = st.world(name + ".body", 0), st.place_name == "space", [], [], 1
+    big = np.linalg.norm(m[:3, 0]) * np.abs(st.nodes[layer[0]].mesh.v).max()
+    for v, end in zip(views, [v[0] for v in views[1:]] + [last + 1]):
+        n, kind, part = (*v, name)[:3]
+        look, spot = {"points": None}, None
+        if kind != "wide":
+            q = st.nodes[part].mesh.v
+            k = 0.03 * np.abs(st.nodes[layer[0]].mesh.v).max()
+            spot = st.band(layer.index(part), 0.6, side) if part != layer[-1] and kind == "close" else None
+            if spot:
+                mid, w = spot[0], max(1.6 * spot[1] * np.linalg.norm(m[:3, 0]), 0.2 * big)
+                look.update(above=12, side=25 * side * free)
+                right = np.array([math.cos(math.radians(look["side"])), -math.sin(math.radians(look["side"])), 0])
+                look["points"] = m[:3, :3] @ mid + m[:3, 3] + w * np.array([(0, 0, 1), (0, 0, -1), right, -right])
+                turn, side = side, -side
+            else:
+                inner = part == layer[-1]
+                on = q if inner else q[(q[:, 2] > -k) & (q[:, 1] < k - np.abs(q[:, 0]))]
+                on = on if len(on) else q  # it lies beside the opening
+                look.update(points=on @ m[:3, :3].T + m[:3, 3], above=38 if kind == "inside" else 12)
+                if inner:  # some of what lies round it
+                    c = look["points"].mean(axis=0)
+                    look["points"] = c + 1.35 * (look["points"] - c)
+        st.cuts[n] = look
+        out.append((n, [part]))
+        for s in range(n, end):
+            for p in st.steps[s - 1][1]:
+                if not any(w["part"] == p and w["step"] >= n for w in st.wanted):
+                    st.label(p, step=s, until=end - 1, not_before=st.step(s)[0] + 4)
+                    if spot and p == part:
+                        st.wanted[-1].update(side="right" if turn > 0 else "left",  # away from the middle, so that its line crosses no other layer
+                                             others=[(True, mid + (0.004 * layer.index(part) + 0.002) * np.array([-turn, -1, 0]) / math.sqrt(2))])  # its dot lies on the cut, not on the outside
+                    elif kind != "wide" and p == part == layer[-1]:  # it is whole: its dot lies where it faces the camera
+                        e = math.radians(look["above"])
+                        st.wanted[-1]["others"] = [(True, q[(q @ m[:3, :3].T @ (0.15, -math.cos(e), math.sin(e))).argmax()])]
+                seen += [p] if p not in seen else []
+        if kind == "wide" and n > 1:
+            back = [p for p in seen if not any(w["part"] == p and w["step"] >= n for w in st.wanted)]
+            for k, p in enumerate(back):
+                st.label(p, step=n, until=end - 1, not_before=st.step(n)[0] + 6 + 8 * k)
+            a, b, back = st.step(n)[0], st.step(end - 1)[1], st.wanted[len(st.wanted) - len(back):]
+            read = [math.ceil(st.fps * max(1.0, 0.5 + 0.3 * len(w["words"].split()))) + 1 for w in back]  # frames that each needs, as the check counts them
+            if any(w["f0"] + r > b for w, r in zip(back, read)):  # a short step: closer together, or all at once
+                room = b - max(read) - a
+                if room < 2:
+                    raise ValueError(f"{f'step {n} shows' if n == end - 1 else f'steps {n} to {end - 1} show'} the whole again with {len(back)} labels for {(b - a + 1) / st.fps:.1f} s: give them {(max(read) + 3) / st.fps + 0.05:.1f} s or more, or no wide view there")
+                for w, f0 in zip(back, np.linspace(a + min(6, room), a + room, len(back)).astype(int)):
+                    w["f0"] = int(f0)
+    return out
 
 
 def _stand(st, name):
@@ -619,13 +708,13 @@ def _done(st, name, tall, close=None, dim=0.45, stay=True, **layout):
     for n, v in enumerate(views):
         if not (isinstance(v, tuple) and len(v) == 2 and isinstance(v[0], int) and v[1] and not isinstance(v[1], str)):
             raise ValueError(f"CLOSE: write (3, [\"Crank\", \"Rod\"]), or a list of them, not {v!r}")
-        if not (views[n - 1][0] if n else 1) < v[0] <= len(st.steps):
+        if not (views[n - 1][0] if n else 0 if st.cuts else 1) < v[0] <= len(st.steps):
             raise ValueError(f"CLOSE: the steps must go up, from step 2 to step {len(st.steps)}: step {v[0]} does not fit")
     st.finish(views=views, **layout)
     if views:  # the whole stays in the picture until the camera moves in, then the parts of each view
         whole, seen = st.plan["in_frame"].pop(), []
-        for (_, parts, _, there), end in zip(st.views, [v[2] for v in st.views[1:]] + [st.last]):
-            for p in parts:
+        for (n, parts, _, there), end in zip(st.views, [v[2] - (v[0] in st.cuts) for v in st.views[1:]] + [st.last]):
+            for p in parts if st.cuts.get(n, {}).get("points") is None else ():  # a close view shows a piece of its part
                 high = [float(np.ptp(st.family_verts(p, f - st.first)[:, 2])) for f in (there, (there + end) // 2, end)]
                 seen.append({**whole, "object": p, "frames": [there, end], **({} if p == name else {"least": 0.0, "tall": round(high[0], 3)})})
                 if p != name and np.ptp(high) > 0.04 * max(high):  # it turns, so its height says nothing

@@ -295,9 +295,14 @@ def todo(m, stop_at=None):
             f"stop and report it to the person or agent you work for. When you have their answer: {me()} answer {m.arg} STOP \"<their answer>\""
     for s in m.shots:
         source, template = data(m.path("shots", s, "scene.py")).decode("utf-8", "replace"), os.path.join(TEMPLATES, m.state["templates"][s] + ".py")
-        wrong = outside(source, data(template).decode("utf-8"))
-        if wrong:
-            yield "plan", s, f"shots/{s}/scene.py was changed outside its marked parts: {wrong}", "put that line back; change only what stands between # CHANGE and # END"
+        now = data(template).decode("utf-8")
+        wrong, names = outside(source, now), [{n for *_, n in marked(x) if n} for x in (source, now)]
+        gone = sorted(n for n in names[1] - names[0] if f"# CHANGE {n}:" not in source)  # one that is still there was swallowed by the part above it, which lost its # END
+        if gone:
+            yield "plan", s, f"shots/{s}/scene.py has no marked part {', '.join(gone)}: it was taken out, or the scene was made from an older version of the template", \
+                f"taken out: put it back with its # CHANGE and # END. Older version: make the shot again with {me()} new <another folder> with the same --shots, --size and --fps{', and --silent' if m.state['silent'] else ''}, then copy your marked parts, facts.json, lines.json and plan.md into it"
+        elif wrong:
+            yield "plan", s, f"shots/{s}/scene.py was changed outside its marked parts: {wrong}", "put that line back, or the # END above it if that is what is missing; change only what stands between # CHANGE and # END"
         h, r = m.hash(s), m.shot(s)
         if r.get("sources", {}).get("hash") != sha(data(m.path("shots", s, "facts.json"))):
             yield "sources", s, f"shot {s}: the sources have not been opened, or facts.json was changed", f"{me()} sources {m.arg} {s}"
@@ -612,7 +617,7 @@ def do_stills(m, s, h):
     sheets = [views_sheet(m, s, k, name, os.path.join(folder, f"views-{k}", "views.png"), d) for k, name in enumerate(subjects)]
     asked = set()
     for k in range(0, len(picks), 6):
-        sheets.append(stills_sheet(m, s, k // 6 + 1, picks[k:k + 6], folder, d, samples, checks["in_frame"], asked))
+        sheets.append(stills_sheet(m, s, k // 6 + 1, picks[k:k + 6], folder, d, samples, checks, asked))
     sheets[-1]["questions"] += loose_parts(checks.get("loose"))
     sheets += [x for x in [facts_sheet(m, s, picks, folder, d, checks)] if x]
     return {"stills": {"hash": h, "sheets": sheets}}
@@ -652,7 +657,7 @@ def do_render(m, s, h):
         step = 6
         picks = list(range(1, last + 1, step))
         for k in range(0, len(picks), 24):
-            sheets.append(motion_sheet(m, s, k // 24 + 1, picks[k:k + 24], folder, d, k + 24 >= len(picks)))
+            sheets.append(motion_sheet(m, s, k // 24 + 1, picks[k:k + 24], folder, d, k + 24 >= len(picks), load(os.path.join(d, "checks.json")).get("cuts", {}).get("frames", [])))
     else:  # broken frames are made again; a scene that is wrong needs a change first
         for f in range(1, last + 1):
             p = os.path.join(folder, f"{f:05d}.png")
@@ -768,9 +773,9 @@ def loose_parts(names):
                 'scene.py: name that point in JOINTS, once in the mesh of each part: ("Rod", (x, y, z), "Pin", (x, y, z))')] if names else []
 
 
-def cut_off(rows, picks):
-    """Ask about the edge of the picture. After CLOSE moves the camera in, only the parts that it names must be whole."""
-    several, seen = len({e["object"] for e in rows}) > 1, {}
+def cut_off(rows, picks, views=False):
+    """Ask about the edge of the picture. In a film with VIEWS only the wide ones must hold the whole. After CLOSE moves the camera in, only the parts that it names must be whole."""
+    several, seen = views or len({e["object"] for e in rows}) > 1, {}
     for name in dict.fromkeys(e["object"] for e in rows):
         when = [e.get("frames") for e in rows if e["object"] == name]
         on = tuple(f for f in picks if not several or None in when or any(a <= f <= b for a, b in when))
@@ -779,12 +784,12 @@ def cut_off(rows, picks):
                 "no", "scene.py: a larger margin, or the frames in which it may leave") for on, names in seen.items() if on]
 
 
-def stills_sheet(m, s, k, picks, folder, d, samples, in_frame, asked):
+def stills_sheet(m, s, k, picks, folder, d, samples, checks, asked):
     file = os.path.join(d, f"stills-{k}.png")
     w, h = 768, round(768 * m.state["size"][1] / m.state["size"][0])
     code = sheet(file, [(os.path.join(folder, f"{f:05d}.png"), f) for f in picks], 2, w, h)
     everything = samples["frames"]["1"]["pose"]
-    q = [*cut_off(in_frame, picks),
+    q = [*cut_off(checks["in_frame"], picks, bool(checks.get("cuts", {}).get("frames"))),
          ask("Does a thing float above what should hold it, or sink into it?", "no", "scene.py: correct its height"),
          ask("Do two things pass through each other that should not?", "no", "scene.py: move them apart"),
          ask("Does an animal, a person or a vehicle show too few or too many legs, arms, wings or wheels?", "no", "scene.py: turn it, so that all of them can be seen, or correct their number"),
@@ -792,7 +797,7 @@ def stills_sheet(m, s, k, picks, folder, d, samples, in_frame, asked):
          ask("Does the line of a label run over another thing, so that it could mean that one?", "no", "scene.py: name that part in another step, or move the thing in the way"),
          ask("Cover the labels in your mind: is there a thing, or a wire, bar or other part, that a viewer could not name?", "no", "scene.py: give it its typical shape and colour, or leave it out"),
          ask("Does a caption speak of something that is too small to see here, such as teeth, a joint or a gap?", "no",
-             "scene.py: move the camera in on that part, with CLOSE if the template has it, or make the part larger")]
+             "scene.py: move the camera in on that part, with CLOSE or VIEWS if the template has one, or make the part larger")]
     if re.search(rb"\bX\.(flow|rays|arrow)\(", data(os.path.join(d, "scene.py"))):
         q.append(ask("Does a bead or an arrow lie beside its wire, pipe or path?", "no", "scene.py: give the wire and its beads the same points and the same parent"))
     if any(re.search(r"\.(eye|mouth)\b", n) for n in everything):
@@ -828,7 +833,7 @@ def facts_sheet(m, s, picks, folder, d, checks):
     return {"id": f"{s}-facts-1", "file": file, "code": code, "about": "the whole shot; compare each claim with its page and with the picture", "answers": None, "questions": q}
 
 
-def motion_sheet(m, s, k, picks, folder, d, last):
+def motion_sheet(m, s, k, picks, folder, d, last, cuts=()):
     file = os.path.join(d, f"motion-{k}.png")
     code = sheet(file, [(os.path.join(folder, f"{f:05d}.png"), f) for f in picks], 6, 256, round(256 * m.state["size"][1] / m.state["size"][0]), 20)
     q = [ask("Does a thing jump to another place from one picture to the next?", "no", "scene.py: look for two keys on neighbouring frames"),
@@ -840,7 +845,7 @@ def motion_sheet(m, s, k, picks, folder, d, last):
         plan = data(m.path("plan.md")).decode("utf-8", "replace")
         shows = re.search(rf"^\|\s*{s}\s*\|\s*(.+?)\s*\|?\s*$", plan, re.M) or re.search(r"^Goal:\s*(.+)$", plan, re.M)
         q.append(ask(f"Do all pictures of this shot fit what plan.md says of it: \"{shows.group(1).strip() if shows else ''}\"?", "yes", "change the shot, not the plan"))
-    return {"id": f"{s}-motion-{k}", "file": file, "code": code, "about": f"frames {picks[0]} to {picks[-1]}, every 6th", "answers": None, "questions": q}
+    return {"id": f"{s}-motion-{k}", "file": file, "code": code, "about": f"frames {picks[0]} to {picks[-1]}, every 6th" + (f"; the camera cuts at {', '.join(map(str, cuts))}, and that is no jump" if cuts else ""), "answers": None, "questions": q}
 
 
 def moments(samples, checks):

@@ -93,6 +93,8 @@ class Shot(Stage):
         self.words, self.note = WORDS * small, NOTE * small
         self.quiet, self.open, self.stands = mute or self.voice is None, None, {}
         self.place_name, self.done = place, False
+        self.unsure = set()  # parts whose dot may move to another spot
+        self.cuts = {}  # {step: {"points": what the picture holds, or None for whole parts, "above", "side": degrees}}: the camera cuts there and does not move
         self.plan = {k: [] for k in ("support", "wheels", "vehicles", "talking", "attached", "solids", "may_touch", "feet", "joints", "whole", "in_frame")}
         self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd, self.loose, self.dots, self.outer, self.driven, self.turned, self.meshed = {}, {}, [], [], [], {}, [], False, [], [], [], [], {}, {}, set(), {}, set()
         if place == "studio":
@@ -319,7 +321,8 @@ class Shot(Stage):
                 new = next((w for w in self.wanted if w["part"] == p and w["step"] == n), None)
                 a = new["f0"] + round(LEAD * self.fps) if new else self.step(n)[0]
                 b = self.step(n)[1]
-                on = track(self.frames, (a, 0), (a + 8, 1), (b - 4, 1), (b + 4, 0))
+                late = -1 if n + 1 in self.cuts else 4  # nothing of this step may linger after a cut
+                on = track(self.frames, (a, 0), (a + 8, 1), (b + late - 8, 1), (b + late, 0))
                 up = self.nodes[p].parent
                 rest = [k for q in self.nodes.values() if up and q.parent == up and q.name not in named[n] for k in self.family(q.name)]
                 for names, ch, much in ((self.family(p), "glow", glow), (rest, "dim", dim)):
@@ -327,9 +330,11 @@ class Shot(Stage):
                         if self.nodes[k].mesh is not None and self.nodes[k].role == "":
                             self.move(k, **{ch: np.maximum(self.channels.get((k, ch), 0), much * on)})
 
-    def dot(self, part, point):
-        """Where the dot of this part's label sits: a point of its own mesh. Without it, a spot that the camera sees is found."""
+    def dot(self, part, point, sure=True):
+        """Where the dot of this part's label sits: a point of its own mesh. Without it, a spot that the camera sees is found.
+        sure=False: only where the camera sees it there."""
         self._known(part)
+        (self.unsure.discard if sure else self.unsure.add)(part)
         self.dots[part] = tuple(float(v) for v in point)
 
     # --- camera and layout ---
@@ -355,12 +360,12 @@ class Shot(Stage):
         self.outer[key] = pts
         return pts
 
-    def _frame(self, names, room, above, frames):
-        """(at, aim) that holds these things inside room = (left, right, low, high), shares of the picture.
-        It looks straight along +Y, so the horizon stays level."""
-        pts = self._hull(names, frames)
-        e = math.radians(above)
-        way, right = np.array([0, -math.cos(e), math.sin(e)]), np.array([1.0, 0, 0])
+    def _frame(self, names, room, above, frames, points=None, side=0.0):
+        """(at, aim) that holds these things, or these points, inside room = (left, right, low, high), shares of the picture.
+        It looks straight along +Y, so the horizon stays level; side turns it round the thing, for places without a wall."""
+        pts = self._hull(names, frames) if points is None else points
+        e, s = math.radians(above), math.radians(side)
+        way, right = np.array([-math.sin(s) * math.cos(e), -math.cos(s) * math.cos(e), math.sin(e)]), np.array([math.cos(s), -math.sin(s), 0])
         up = np.cross(way, right)
         lo, hi = pts.min(axis=0), pts.max(axis=0)
         mid, k, tall = (lo + hi) / 2, self.lens / 36, self.size[0] / self.size[1]
@@ -385,18 +390,32 @@ class Shot(Stage):
         aim = mid + right * sx + up * sz
         return aim + way * far, aim
 
+    def _solids(self, i):
+        """What can hide something on frame i."""
+        return [n for n, p in self.nodes.items() if p.mesh is not None and p.role in ("", "eye", "set", "sign") and n != "Floor" and self.value(n, "fade", i) < 0.5]
+
+    def _sees(self, part, spot, i):
+        """Does the camera see this spot on the part, on frame i?"""
+        q, solids = project(self, self._tip(part, spot, i)[None], i)[0][0], self._solids(i)
+        who = raster(self, i, solids, q - 0.003, q + 0.003, 3, 3)[1][1, 1]
+        return who >= 0 and solids[who] in self.family(part)
+
     def _spots(self, part, frames, grid=18):
         """Spots on a part for the dot of its label, the best first: seen on all these frames, calm, and far from the edge of the part.
         Each is (True, a point in the axes of the part), or (False, a way from its middle) for one that stands still while the part turns under it."""
-        if part in self.dots:
-            return [(True, np.array(self.dots[part]))]
         i = frames[len(frames) // 2] - self.first
+        if part in self.dots:
+            q, far = project(self, self._tip(part, (True, np.array(self.dots[part])), i)[None], i)
+            if self.cuts and (far[0] <= 0 or abs(q[0] - 0.5).max() > 0.49):
+                raise ValueError(f"the label for {part!r} has nothing to point at: its place on the cut is out of the picture then. Show it in another step, or {self.reveal}")
+            if part not in self.unsure or self._sees(part, (True, np.array(self.dots[part])), i):
+                return [(True, np.array(self.dots[part]))]
         fam = {n for n in self.family(part) if self.nodes[n].mesh is not None}
-        solids = [n for n, p in self.nodes.items() if p.mesh is not None and p.role in ("", "eye", "set", "sign") and n != "Floor" and self.value(n, "fade", i) < 0.5]
+        solids = self._solids(i)
         q, far = project(self, np.concatenate([self.verts(n, i) for n in fam]), i)
         lo, hi = np.maximum(q.min(axis=0), 0), np.minimum(q.max(axis=0), 1)
         if far.min() <= 0 or (hi <= lo).any():
-            raise ValueError(f"the label for {part!r} has nothing to point at: the part is out of the picture then")
+            raise ValueError(f"the label for {part!r} has nothing to point at: the part is out of the picture then" + (f". Show it in another step, or {self.reveal}" if self.cuts else ""))
         eye = self.world("Camera", i)
         depth, who = raster(self, i, solids, lo, hi, grid, grid)
         own = np.isin(who, [k for k, n in enumerate(solids) if n in fam])
@@ -478,27 +497,29 @@ class Shot(Stage):
         def width(w):
             return (max(map(len, w["words"].split("\n"))) * 0.53 + 1.1) * em
         self.views = [(1, list(start or self.subjects), self.first, self.first)]  # (step, parts, first frame, the frame on which the camera is there)
+        if views and views[0][0] == 1:
+            self.views, views = [(1, views[0][1], self.first, self.first)], views[1:]
         for n, parts in views:
             self._known(*parts)
             until = min([m for m, _ in views if m > n], default=len(self.steps) + 1)
             named = [p for _, ps, _ in self.steps[n - 1:until - 1] for p in ps]  # what these steps point at must be in the picture too
-            self.views.append((n, self.subjects if set(parts) >= set(self.subjects) else list(dict.fromkeys([*parts, *named])), self.step(n)[0], self.there(n)))
+            self.views.append((n, self.subjects if set(parts) >= set(self.subjects) else list(dict.fromkeys([*parts, *named])), self.step(n)[0], self.step(n)[0] if n in self.cuts else self.there(n)))
             for w in beside + over:
                 if w["step"] == n:  # words over a thing go along with it: room for them is made only where the camera stops
-                    w["f0"] = max(w["f0"], self.there(n) - (0 if w["above"] else 8))
+                    w["f0"] = max(w["f0"], self.views[-1][3] - (0 if w["above"] else 8))
         ends = [v[2] for v in self.views[1:]] + [self.last + 1]
         looks = [[f for f in every if there <= f < end] + sorted(set(np.linspace(there, end - 1, 16 if len(ends) > 1 else 2).astype(int).tolist())) for (*_, there), end in zip(self.views, ends)]
 
         def film(rooms):
             """The path of the camera, with the parts of every view inside its room."""
             stops = []
-            for k, ((_, names, _, _), room) in enumerate(zip(self.views, rooms)):
+            for k, ((n, names, _, _), room) in enumerate(zip(self.views, rooms)):
                 m, h = np.array([room[0] + room[1], room[2] + room[3]]) / 2, np.array([room[1] - room[0], room[3] - room[2]]) / 2 * (fill if k else 1)
-                stops.append(self._frame(names, (m[0] - h[0], m[0] + h[0], m[1] - h[1], m[1] + h[1]), above, looks[k]))
+                stops.append(self._frame(names, (m[0] - h[0], m[0] + h[0], m[1] - h[1], m[1] + h[1]), **{"above": above, "frames": looks[k], **self.cuts.get(n, {})}))
             at, aim = (np.repeat(np.array(p, float)[None], len(self.frames), axis=0) for p in stops[0])
             for was, now, (_, _, f0, there) in zip(stops, stops[1:], self.views[1:]):
                 on = self.frames >= f0
-                new = X.between(was, now, smooth((self.frames - f0) / (there - f0)))
+                new = X.between(was, now, smooth((self.frames - f0) / (there - f0)) if there > f0 else np.ones(len(self.frames)))
                 at[on], aim[on] = new[0][on], new[1][on]
             self.camera(at, aim, self.lens)
             for names, lay, parent, ends_at in self.winds:  # as thick in the picture as a viewer needs, also the farthest one; settle() steps back by up to 11% more
@@ -525,7 +546,7 @@ class Shot(Stage):
                         for w, at in self._tops(over, some, width).items():
                             x, y, w2, h2 = at.T
                             short[k] = np.maximum(short[k], [0.055 - (x - w2 / 2).min(), (x + w2 / 2).max() - 0.945, 0, (y + h2 / 2).max() - high] if len(at) else 0)
-                    if scale and rooms[k][2] < 0.17 and self._in_corner(self.views[k][1], look):
+                    if scale and rooms[k][2] < 0.17 and self.cuts.get(self.views[k][0], {}).get("points") is None and self._in_corner(self.views[k][1], look):
                         short[k][2] = 0.015
                 if short.max() < 0.002:
                     break
@@ -546,7 +567,10 @@ class Shot(Stage):
             # it never stands quite still: a slow move forward over the whole shot, along its own line of sight
             far = self.path("Camera")
             way = np.stack([self.world("Camera", i)[:3, 2] for i in range(len(self.frames))])
-            rest = np.linspace(1, 0, len(self.frames)) * 0.04 * np.linalg.norm(far - np.array(wide[1]), axis=1)
+            rest, new = np.zeros(len(self.frames)), [0] + [k for k, v in enumerate(self.views) if k and v[0] in self.cuts] + [None]
+            for k, up in zip(new, new[1:]):  # after a cut it begins again
+                on = slice(self.views[k][2] - self.first, self.views[up][2] - self.first if up else None)
+                rest[on] = np.linspace(1, 0, len(rest[on])) * 0.04 * np.linalg.norm(far[on] - np.array(stops[k][1]), axis=1)
             self.move("Camera", **dict(zip("xyz", (far + way * rest[:, None]).T)))
         when = {id(w): [f for f in every if max(w["f0"] + 8, self.first) <= f <= w["f1"] - 8] if not views else
                 np.linspace(max(w["f0"] + 8, self.first), max(w["f0"] + 9, min(w["f1"], self.last) - 8), 7).astype(int).tolist() for w in beside}
@@ -554,7 +578,10 @@ class Shot(Stage):
         # a first look from the front, to see where each label would point
         film([(0.12, 0.88, 0.08, high)] * len(self.views))
         middle = {id(w): when[id(w)][len(when[id(w)]) // 2] for w in beside}
-        target = {id(w): self._seen(w, middle[id(w)] - self.first, self._spots(w["part"], [middle[id(w)]])[0]) for w in beside}
+        for w in beside:  # a place that the template proposed, but something hides it
+            if "others" in w and not self._sees(w["part"], w["others"][0], middle[id(w)] - self.first):
+                del w["others"]
+        target = {id(w): self._seen(w, middle[id(w)] - self.first, w["others"][0] if "others" in w else self._spots(w["part"], [middle[id(w)]])[0]) for w in beside}
         # labels go on the right; on both sides when there are many or the subject is wide
         cols = []
         for (n, names, f0, _), end in zip(self.views, ends):
@@ -621,6 +648,8 @@ class Shot(Stage):
                 self._context(f"Step{n}", a)
         if scale:
             X.label(self, "Note", self._note(scale), (0.94, 0.06), height=self.note)
+            if any(v.get("points") is not None for v in self.cuts.values()):  # a close view fills the corner too
+                self.nodes["Note"].over = {k for n in self.subjects for k in self.family(n)}
         self.done = True
         return self
 
@@ -709,9 +738,10 @@ class Shot(Stage):
         """In a view of a few parts, words may lie over the rest of the subject."""
         frame = max(frame, self.first)
         for k, (_, names, f0, there) in enumerate(self.views):  # also while the camera is on its way out of such a view
-            left = f0 <= frame and (k + 1 == len(self.views) or frame <= self.views[k + 1][3])
+            left = f0 <= frame and (k + 1 == len(self.views) or frame <= self.views[k + 1][3] - (self.views[k + 1][0] in self.cuts))
             if left and names != self.subjects:
-                rest = {k for n in self.subjects for k in self.family(n)} - {k for n in names for k in self.family(n)}
+                near = label.startswith("Step") and self.cuts.get(self.views[k][0], {}).get("points") is not None  # a close view fills the picture, also under its caption
+                rest = {k for n in self.subjects for k in self.family(n)} - {k for n in names if not near for k in self.family(n)}
                 self.nodes[label].over = set(getattr(self.nodes[label], "over", ())) | rest
 
     def _points(self, w):
