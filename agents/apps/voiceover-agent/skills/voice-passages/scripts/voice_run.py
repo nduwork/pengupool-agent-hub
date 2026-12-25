@@ -347,7 +347,7 @@ def record(job, speak=None, check=None, models=()):
 
 def record_parts(job, report, before, speak, check, models):
     """`before`: the report of the finished recording in this folder; its reading is kept."""
-    out, made, parts, choice = job["out"], [], passages(job["lines"]), []
+    out, made, parts = job["out"], [], passages(job["lines"])
 
     def gone(text, path):
         raise ValueError("this take is gone")
@@ -363,11 +363,11 @@ def record_parts(job, report, before, speak, check, models):
         usable = take_order(rows)
         name = lambda r: f"{r['take'][:-4]}-{finger(r['path'])[:8]}"  # noqa: E731
         picked = [r for r in usable if name(r) in job.get("pick", [])]
+        choices = {"usable": sorted(map(name, usable)), "chosen": len(picked) == 1} if free(job) else {}
         if len(picked) != 1:
-            choice.append(f"passage {n}: {', '.join(sorted(map(name, usable)))}")
             picked = [r for r in usable if not was or r["take"] == was["used"]]
         usable = picked
-        report["passages"].append({"passage": n, "text": text_of(p), "used": best and best["take"], "tried": len(rows), "takes": [strip(r) for r in rows]})
+        report["passages"].append({"passage": n, "text": text_of(p), "used": best and best["take"], "tried": len(rows), "takes": [strip(r) for r in rows], **choices})
         again = stuck(rows)
         if again:
             report["ask"].append(f"passage {n}: {again}")
@@ -407,13 +407,10 @@ def record_parts(job, report, before, speak, check, models):
     report["seconds"] = round(len(fx) / fsr, 3)
     report["words_per_minute"] = c.reading(fx, fsr, sum(len(text_of(p).split()) for p in parts))["words_per_minute"]
     report["disclosure"], report["finished"] = job.get("disclosure", ""), True
-    if free(job) and choice:
-        report["ask"].append(f"this engine reads differently each time, so a person hears the usable takes in {os.path.join(out, 'takes')} and picks one ({'; '.join(choice)}). "
-                             "Write these names into \"pick\", one for each passage, also to keep the one used, and run status")
     off, names = outside(job, report), ["voice.wav"] + ["words.json"] * bool(models)
     if off:
         return finish(report, out, 1, f"every take used is good, but the finished file misses the session's limits: {off}", names)
-    return finish(report, out, 3 if report["listen"] else 0, "; ".join([f"voice.wav, {report['seconds']} s, {report['master']}"] + report["ask"]), names)
+    return finish(report, out, 3 if report["listen"] else 0, "; ".join([f"voice.wav, {report['seconds']} s, {report['master']}"] + report["ask"] + ["a person picks the takes; status names them"] * unchosen(report)), names)
 
 
 def outside(job, report):
@@ -598,6 +595,21 @@ def outdated(report, job, command, out):
     return report["job"].get("later") != now["later"] or not done and report["job"].get("setup") != now["setup"]
 
 
+def unchosen(report):
+    return any(p.get("chosen") is False for p in report.get("passages", []))
+
+
+def usable_takes(job, done, before):
+    """What status adds to whatever it says about a recording by Qwen3-TTS: every take a person may choose."""
+    rows = done.get("passages", [])
+    rows = rows + before.get("passages", [])[len(rows):]  # a refused change stops at its passage
+    if not any(p.get("usable") for p in rows):
+        return ""
+    tell = [f"passage {p['passage']}{'' if p['chosen'] else ', not chosen yet'}: " + ", ".join(n + " (used)" * (f"{n[:-9]}.wav" == p["used"]) for n in p["usable"] or ["none"]) for p in rows if "usable" in p]
+    return (f"\nThe usable takes, in {os.path.join(job['out'], 'takes')}: {'; '.join(tell)}. To choose, write one of these names for each passage into \"pick\", "
+            "also where the used one stays, and run status.")
+
+
 def next_step(path, ready=None):
     """The one next step, in words."""
     me, file = f"python3 {shlex.quote(os.path.relpath(os.path.abspath(__file__)))}", shlex.quote(path)
@@ -624,7 +636,7 @@ def next_step(path, ready=None):
         if bad:
             return f'Audition: {done["result"]}. Take the voices without a clean take out of "voices".'
         return f'Send {os.path.join(job["out"], "audition", "all.wav")} to the session{listen(done)}. Wait for its choice, then write that name into "voice". Do not choose it yourself.'
-    done = last(job["out"], job, "record")
+    done = before = last(job["out"], job, "record")
     if not done and kept(job["out"]):
         return OTHER.format(job["out"]) + "."
     if done and done.get("refused", {}).get("job") == mark(job, "record"):
@@ -635,6 +647,10 @@ def next_step(path, ready=None):
         return f"Run: {me} record {file} (the last run was cut off; its takes are used again. If it ends with an error, tell the owner what it printed)"
     if done.get("stopped"):
         return STOPPED.format(done["result"].rstrip(". "), f"{me} record {file}")
+    return after_record(job, done) + usable_takes(job, done, before)
+
+
+def after_record(job, done):
     off = outside(job, done) if "words_per_minute" in done else ""
     if off:
         why, more = ("the session first chooses among the takes that are there", ', another take in "pick", another "tone" in another "out"') if free(job) else ("the engine has no speed control, so a new take reads at about the same pace", "")
@@ -645,6 +661,9 @@ def next_step(path, ready=None):
             return f"Stop; do not record again. Tell the session and ask which it wants: {'; '.join(done['ask'])}."
         return f"Follow voice-repair. {done['result']}. {ANOTHER}, or raise \"max_takes\"."
     files = ", ".join(os.path.join(job["out"], f) for f in ("voice.wav", "words.json", "report.json"))
+    if unchosen(done):
+        return (f"Send {files} and the usable takes to the session{listen(done)}. Tell it: {'; '.join(done['ask'] + ['this engine reads differently each time, so a person hears the usable takes and picks one for each passage'])}. "
+                f"Wait for its answer. {ANOTHER}.")
     if done.get("ask"):
         return f"Send {files} to the session{listen(done)}. Tell it: {'; '.join(done['ask'])}; or keep the take that was used. Wait for its answer. {ANOTHER}."
     if done["listen"]:
@@ -777,8 +796,19 @@ def kept_selftest(d, job, check, sr):
             assert " record " in step(pick=pick) and run(pick=pick)[1] == 0 and [p["used"][:-4] for p in report("w")["passages"]] == [n[:-9] for n in pick]
             assert "picks one" not in step() and step().startswith(("Finished", "Send ")), step()
         first = sound("w/voice.wav")
+        assert names() == one + two and f"{one[1]} (used)" in step() and f"{two[0]} (used)" in step() and "not chosen" not in step(), step()  # to change a choice
         for pick in ([one[1]], [one[1], two[0], two[1]], [one[1], "p02_take9"]):  # passage 2 has no clear choice: keep it, and ask for that one
-            assert run(pick=pick)[1] == 0 and sound("w/voice.wav") == first and names() == two, step()
+            assert run(pick=pick)[1] == 0 and sound("w/voice.wav") == first and names() == one + two and "picks one" in step(), step()
+            assert "passage 1:" in step() and "passage 2, not chosen yet:" in step() and "or keep the take" not in step(), step()
+        for pick in ([], [one[1], two[0]], [one[1][:-9], two[0]]):  # a missed pace or length says the names too, and which name does not fit
+            for new in ({"pace": [1, 2]}, {"seconds": [900, 999]}):
+                assert run(pick=pick, **new)[0] == 1 and step().startswith("Stop; do not record again") and names() == one + two, step()
+                assert step().count("not chosen yet") == {0: 2}.get(len(pick), int(pick[:1] == [one[1][:-9]])), step()
+                job.pop("seconds", None)
+                job["pace"] = [1, 999]
+        run(pick=[one[1], two[0]])
+        assert run(max_gap=0.6, check=lambda x, sr_, t: ([("long-gap", 0, 0, "")], check(x, sr_, t)[1]))[0] == 1 and two[0] in step() and "voice.wav is as it was" in step(), step()
+        assert run(max_gap=1.5)[1] == 0 and "picks one" not in step()
         # a choice made for one reading never fits another, and the same number chosen again is a new choice
         for new in ({"out": "w2"}, {"out": "w3", "tone": "Cold."}, {"out": "w4", "voice": "Ben"}, {"out": "w5", "lines": [{"say": "Six five."}, lines[1]]}):
             assert run(**{**job, "out": "w", "pick": [one[1], two[0]], **new})[1] == 6 and "picks one" in step() and len(names()) == 6, step()
@@ -795,6 +825,8 @@ def kept_selftest(d, job, check, sr):
     for new, told in (({"pick": [1]}, '"pick" must be a list of texts'), ({"host": "http://h"}, '"tone" is only'), ({"host": "http://h", "pick": ["a"]}, '"pick" is only'), ({"host": "q"}, "full path")):
         assert told in "\n".join(wrong_keys(dict(job, **new), "record")), told
     assert not free({"host": " HTTP://h"})
+    assert run(host="http://h", tone="", pick=[], out="y", voice="Ann", takes=1, max_takes=1)[1] == 2 and "usable takes" not in step() and "usable" not in report("y")["passages"][0], step()
+    job.update(host="/q", tone="Warm.")
     asked, me = [], sys.modules[__name__]
     real = qwen_tts.speak, qwen_tts.check, ollama_tts.speak, ollama_tts.check, me.unfit
     qwen_tts.speak = lambda *a: (asked.append(a), speak(a[3], a[4]))
@@ -958,6 +990,10 @@ def cut_off_selftest(d, job, check, sr):
             with open(os.path.join(out, name), "w", encoding="utf-8") as f:
                 f.write('{"job": {"mine": 1}}')
         put(out="mine")
+        said = io.StringIO()
+        with redirect_stdout(said):
+            assert record(load(path, "record"), speak, check, [lambda: None]) in (0, 3)
+        assert all(f"{name} is not from the last finished run: kept as " in said.getvalue() for name in ("words.json", "report.json"))
         settle()
         assert {n[17:] for n in os.listdir(out) if n[16:17] == "-" and "mine" in open(os.path.join(out, n), encoding="utf-8").read()} == {"words.json", "report.json"}
     finally:

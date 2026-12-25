@@ -28,9 +28,12 @@ def check(folder, model, voice=None):
     try:
         with open(os.path.join(weights, "config.json"), encoding="utf-8") as f:
             config = json.load(f)
-    except (OSError, ValueError):
-        config = None
-    if not config or not all(os.path.exists(os.path.join(weights, n)) for n in ("model.safetensors", "speech_tokenizer/model.safetensors")):
+        there = True
+    except OSError:
+        there = False
+    except ValueError:
+        there, config = True, None
+    if not there or not all(os.path.exists(os.path.join(weights, n)) for n in ("model.safetensors", "speech_tokenizer/model.safetensors")):
         die(4, f"The weights in {weights} are missing or not complete. {GUIDE}.")
     try:
         kind, voices = config["tts_model_type"], list(map(str, config["talker_config"]["spk_id"]))
@@ -45,27 +48,35 @@ def check(folder, model, voice=None):
 def speak(folder, model, voice, text, out, tone=""):
     if len(text) > MAX_CHARS:
         die(7, f"Passage is {len(text)} characters; the limit is {MAX_CHARS}. Split it in voice-passages.")
+    if os.path.isdir(out):
+        die(2, f"{out} is a folder; give the name of a WAV file.")
     check(folder, model, voice)
+    side = f"{out}.part"  # what is in `out` stays until there is a new take
     most = min(8192, 100 + 4 * len(text))  # 12.5 steps make a second; twice the slowest reading measured, so that a take that never ends does end
-    ask = {"weights": os.path.join(folder, model), "voice": voice.lower().replace(" ", "_"), "text": text, "tone": tone, "most": most, "out": os.path.abspath(out)}
+    ask = {"weights": os.path.join(folder, model), "voice": voice.lower().replace(" ", "_"), "text": text, "tone": tone, "most": most, "out": os.path.abspath(side)}
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HOME=os.path.join(folder, "cache"))
-    if os.path.exists(out):
-        os.remove(out)  # else an old take could pass for the new one
-    try:  # ponytail: loads the model for every take, a few seconds each; keep one process open if that ever matters
+    try:
+        if os.path.exists(side):
+            os.remove(side)
+        # ponytail: loads the model for every take, a few seconds each; keep one process open if that ever matters
         r = subprocess.run([python_of(folder), "-I", "-B", os.path.abspath(__file__), "worker"], input=json.dumps(ask), capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=120 + most / 4)
+        if r.returncode:
+            die(9, f"Qwen3-TTS failed ({r.returncode}): {' '.join(r.stderr.split())[-300:]}")
+        try:
+            with wave.open(side) as w:
+                empty = not w.getnframes()
+        except (OSError, EOFError, wave.Error):
+            empty = True
+        if empty:
+            die(8, "Qwen3-TTS made no sound.")
+        os.replace(side, out)
     except subprocess.TimeoutExpired:
         die(10, f"Qwen3-TTS did not finish within {120 + most // 4} s. Run it again, or split the passage.")
     except OSError as e:
-        die(3, f"{python_of(folder)} does not start: {e}. {GUIDE}.")
-    if r.returncode:
-        die(9, f"Qwen3-TTS failed ({r.returncode}): {' '.join(r.stderr.split())[-300:]}")
-    try:
-        with wave.open(out) as w:
-            empty = not w.getnframes()
-    except (OSError, EOFError, wave.Error):
-        empty = True
-    if empty:
-        die(8, "Qwen3-TTS made no sound.")
+        die(3, f"{python_of(folder)} does not start, or {out} cannot be written: {e}. {GUIDE}.")
+    finally:
+        if os.path.exists(side):
+            os.remove(side)
 
 
 def worker():
@@ -111,17 +122,21 @@ def selftest():
         assert code(check, d, "q") == 4  # half of a download
         put("q/speech_tokenizer/model.safetensors", "")
         assert code(check, d, "q", "Ryan") == code(check, d, "q", "Ono Anna") == 0 and code(check, d, "q", "Hugh") == 6
-        for odd in (dict(config, tts_model_type="base"), dict(config, talker_config=None), {"tts_model_type": "custom_voice", "talker_config": {"spk_id": None}}, ["x"], "x"):
+        for odd in (dict(config, tts_model_type="base"), dict(config, talker_config=None), {"tts_model_type": "custom_voice", "talker_config": {"spk_id": None}}, {"tts_model_type": "custom_voice"}, {}, [], None, ["x"], "x"):
             put("q/config.json", json.dumps(odd))
             assert code(check, d, "q") == 5, odd
+        put("q/config.json", "{")
+        assert code(check, d, "q") == 5
         put("q/config.json", json.dumps(config))
         assert code(speak, d, "q", "Ryan", "x" * (MAX_CHARS + 1), out) == 7
         assert code(speak, d, "q", "Ono Anna", "Hello.", out, "Warm.") == 0
         ask, argv, offline = json.load(open(os.path.join(d, "asked")))
         assert (ask["voice"], ask["text"], ask["tone"], argv[-1]) == ("ono_anna", "Hello.", "Warm.", "worker") and offline == ["1", "1"]
+        old = open(out, "rb").read()
+        assert old[:4] == b"RIFF" and code(speak, d, "q", "Ryan", "Hello.", d) == 2
         for does, want in (("pass", 8), ("save(0)", 8), ("sys.exit('no memory')", 9), ("sys.stderr.buffer.write(bytes([255])); sys.exit(1)", 9)):
             engine(does)
-            assert code(speak, d, "q", "Ryan", "Hello.", out) == want, does
+            assert code(speak, d, "q", "Ryan", "Hello.", out) == want and open(out, "rb").read() == old and not os.path.exists(f"{out}.part"), does
         run = subprocess.run
 
         def slow(*a, **k):

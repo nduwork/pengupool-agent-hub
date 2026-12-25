@@ -79,13 +79,14 @@ and say that an accent may be heard. The session chooses.
 
 No two takes are alike, so a person picks.
 
-1. The runner builds `voice.wav` from the cleanest take, and `status` asks for a choice. Send the usable takes it names.
+1. The runner builds `voice.wav` from the cleanest take, and `status` asks for a choice. Send the usable takes; `status` names
+   those of every passage and marks the used one, also later, when the person wants another take.
 2. The runner checks each take alone: wrong, missing or added words, holes, clicks, warble, sudden jumps in pitch, and a large fall or rise in
    loudness. It does not measure a take against the others, so only a person can hear these. Ask them to listen for:
    - the voice getting quieter or louder, or higher or lower, part of the way through
    - a word that sounds robot-like, strange or half swallowed
    - something said twice in another tone
    - a mood that does not fit, and a change of mood or pace where two passages meet
-3. Write the names that `status` gives into `pick`, one for each passage, also when the one used stays. `record` then builds the
+3. Write into `pick` one name for each passage, as `status` gives it, also when the one used stays. `record` then builds the
    files from those takes and voices nothing new.
 4. A choice fits only the sound that was heard. After another text, voice, tone or `out`, `status` asks again.
