@@ -49,9 +49,10 @@ words; ask the session how to split it instead.
 ## Engine option
 
 When the session names an Ollama speech model, follow `references/ollama-phonon.md` for the check and the
-request. To do the whole job in one run, follow `references/local-run.md`, which also covers the audition when no
-voice is fixed. Any other engine the session names is used as the session says. A local Ollama speech model is the
-one to recommend when the session has no engine; it is never used without the session's yes.
+request; for Qwen3-TTS, follow `references/qwen-tts.md`. To do the whole job in one run, follow `references/local-run.md`, which also covers the audition when no
+voice is fixed. Any other engine the session names is used as the session says. When the session has no
+engine, recommend one of these two: Qwen3-TTS on a Mac with Apple silicon, because it takes a tone instruction; else an Ollama speech
+model. Neither is used without the session's yes.
 
 ## Must not
 
