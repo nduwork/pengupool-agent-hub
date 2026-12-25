@@ -297,11 +297,12 @@ def todo(m, stop_at=None):
         source, template = data(m.path("shots", s, "scene.py")).decode("utf-8", "replace"), os.path.join(TEMPLATES, m.state["templates"][s] + ".py")
         now = data(template).decode("utf-8")
         wrong, names = outside(source, now), [{n for *_, n in marked(x) if n} for x in (source, now)]
-        if names[1] - names[0]:
-            yield "plan", s, f"shots/{s}/scene.py has no marked part {', '.join(sorted(names[1] - names[0]))}: it was taken out, or the scene was made from an older version of the template", \
-                f"taken out: put it back with its # CHANGE and # END. Older version: make the shot again with {me()} new <another folder> with the same --shots, --size and --fps, then copy your marked parts, facts.json and lines.json into it"
+        gone = sorted(n for n in names[1] - names[0] if f"# CHANGE {n}:" not in source)  # one that is still there was swallowed by the part above it, which lost its # END
+        if gone:
+            yield "plan", s, f"shots/{s}/scene.py has no marked part {', '.join(gone)}: it was taken out, or the scene was made from an older version of the template", \
+                f"taken out: put it back with its # CHANGE and # END. Older version: make the shot again with {me()} new <another folder> with the same --shots, --size and --fps{', and --silent' if m.state['silent'] else ''}, then copy your marked parts, facts.json, lines.json and plan.md into it"
         elif wrong:
-            yield "plan", s, f"shots/{s}/scene.py was changed outside its marked parts: {wrong}", "put that line back; change only what stands between # CHANGE and # END"
+            yield "plan", s, f"shots/{s}/scene.py was changed outside its marked parts: {wrong}", "put that line back, or the # END above it if that is what is missing; change only what stands between # CHANGE and # END"
         h, r = m.hash(s), m.shot(s)
         if r.get("sources", {}).get("hash") != sha(data(m.path("shots", s, "facts.json"))):
             yield "sources", s, f"shot {s}: the sources have not been opened, or facts.json was changed", f"{me()} sources {m.arg} {s}"

@@ -168,7 +168,7 @@ def _layer_views(st, name, size, views):
             if any(w["f0"] + r > b for w, r in zip(back, read)):  # a short step: closer together, or all at once
                 room = b - max(read) - a
                 if room < 2:
-                    raise ValueError(f"steps {n} to {end - 1} show the whole again with {len(back)} labels for {(b - a + 1) / st.fps:.1f} s: give them {(max(read) + 3) / st.fps + 0.05:.1f} s or more, or no wide view there")
+                    raise ValueError(f"{f'step {n} shows' if n == end - 1 else f'steps {n} to {end - 1} show'} the whole again with {len(back)} labels for {(b - a + 1) / st.fps:.1f} s: give them {(max(read) + 3) / st.fps + 0.05:.1f} s or more, or no wide view there")
                 for w, f0 in zip(back, np.linspace(a + min(6, room), a + room, len(back)).astype(int)):
                     w["f0"] = int(f0)
     return out

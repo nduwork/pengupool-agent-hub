@@ -1,5 +1,6 @@
 """Try to get past every gate of movie.py, and join two shots with a voice. No Blender: the scene work is stood in for."""
 import contextlib
+import glob
 import io
 import json
 import os
@@ -159,6 +160,18 @@ def selftest():
             refused("a change outside the marked parts", "check", p, "01", why="outside its marked parts")
             write(scene, TEMPLATE.replace("FILL IN", "new words").replace("    # CHANGE MARK: a hat, or only: hat = None\n    hat = 1\n    # END\n", ""))
             refused("a marked part taken out, or a scene from an older template", "check", p, "01", why="has no marked part MARK")
+            assert "--silent" not in do("status", p)[1]
+            for t in sorted(glob.glob(os.path.join(kept[2], "*.py"))):  # a lost END: the part below it is still there, and nobody says that it is gone
+                now = movie.data(t).decode()
+                write(os.path.join(movie.TEMPLATES, "ball.py"), now)
+                ends = [e.start() for e in re.finditer(r"(?m)^ *# END$", now)]
+                assert ends, t
+                for e in ends:
+                    write(scene, now[:e] + now[e:].replace("# END\n", "", 1))
+                    code, out = do("check", p, "01")
+                    assert code == 2 and "outside its marked parts" in out and "the # END above it" in out and "has no marked part" not in out, f"{t}, line {now[:e].count(chr(10)) + 1}: {out}"
+            print("ok  refused: a marked part that lost its END, for each one in every template")
+            write(os.path.join(movie.TEMPLATES, "ball.py"), TEMPLATE)
 
             fault["on"] = True  # one discovery and three failed repairs
             for n in range(4):
@@ -310,6 +323,8 @@ def selftest():
                 ok("check", q, "01")
                 write(os.path.join(q, "shots", "01", "scene.py"), TEMPLATE.replace("FILL IN", "y"))
                 refused(f"a scene changed after its check, in {name!r}", "stills", q, "01", why="changed after the last check")
+            write(os.path.join(q, "shots", "01", "scene.py"), TEMPLATE.replace("FILL IN", "x").replace("    # CHANGE MARK: a hat, or only: hat = None\n    hat = 1\n    # END\n", ""))
+            refused("a silent movie from an older template", "check", q, "01", why="--fps, and --silent, then copy your marked parts, facts.json, lines.json and plan.md")
 
             # a draft voice can only make a file that says so
             with m.change() as state:

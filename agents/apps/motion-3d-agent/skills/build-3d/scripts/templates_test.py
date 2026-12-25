@@ -30,7 +30,7 @@ TEMPLATES = os.path.join(HERE, "..", "..", "explain-3d", "templates")
 
 
 def shot(folder, source, rows, seconds=None, size=(1280, 720), fps=24):
-    """Write a shot as movie.py does: scene.py, facts.json and the voice.json of a silent movie."""
+    """Write a shot as movie.py does: scene.py, facts.json and the voice.json of a silent movie. seconds: of each line, or a list with one for each."""
     path = os.path.join(folder, "scene.py")
     with open(path, "w", encoding="utf-8") as f:
         f.write(source)
@@ -41,10 +41,10 @@ def shot(folder, source, rows, seconds=None, size=(1280, 720), fps=24):
     if seconds:
         steps = {}
         exec(re.search(r"(?ms)^STEPS = .*?(?=^# END)", source)[0], steps)
-        n, long = len(steps["STEPS"]), round(seconds * fps)
+        ends = np.cumsum([round(s * fps) for s in (seconds if isinstance(seconds, list) else [seconds] * len(steps["STEPS"]))]).tolist()
         with open(os.path.join(folder, "voice.json"), "w", encoding="utf-8") as f:
-            json.dump({"fps": fps, "frames": n * long, "size": size, "cues": {}, "mouth": [0.0] * n * long,
-                       "lines": [[k * long + 1, (k + 1) * long, ""] for k in range(n)]}, f)
+            json.dump({"fps": fps, "frames": ends[-1], "size": size, "cues": {}, "mouth": [0.0] * ends[-1],
+                       "lines": [[a + 1, b, ""] for a, b in zip([0, *ends], ends)]}, f)
     return path
 
 
@@ -437,6 +437,23 @@ def gear_train(folder, source):
     refused("mechanism: P.gears without turns", folder, swap(line, '    P.gears(st, ["Big", "Small", "Last"])\n'), rows, "give turns")
 
 
+def behind_the_camera():
+    """A label may point at something behind the camera only while nobody sees the label."""
+    for back, fine in ((lambda f: f < 10, True), (lambda f: f > 50, True), (lambda f: f == 30, False), (lambda f: f == 11, False)):
+        st = Stage(1, 60, 24, (1280, 720))
+        st.paint("Red", "#FF0000")
+        st.camera((0, -6, 1), (0, 0, 1))
+        st.add("Box", shapes.block((1, 1, 1)), "Red", None, (0, 0, 1))
+        st.move("Box", y=np.where(back(st.frames), -12.0, 0.0))
+        try:
+            X.label(st, "L", "Some words", (0.8, 0.8), "Box", (0.1, -0.5, 0.2), f0=10, f1=50)
+        except ValueError as e:
+            assert not fine and "behind the camera" in str(e), e
+        else:
+            assert fine, "accepted: a label that is shown while its point is behind the camera"
+    print("ok  labels: a point behind the camera")
+
+
 def dots_on_the_cut(name, folder, source, rows):
     """layers and presenter: the dot of each cut layer sits on the wall of the cut, the labels stand in order from the outside in, and no two lines cross."""
     for half in ("(1, 1, 1)", "(1, 1, 1.3)", "(1.2, 0.9, 0.8)"):
@@ -595,13 +612,16 @@ def main():
                 told = lambda *steps: re.sub(r"(?ms)^STEPS = .*?(?=^# END)", f"STEPS = {[('', *s) for s in steps]}\n", source)  # noqa: E731
                 st = load(shot(d, told(("Convection", 4), ("Convection", 4), ("Convection", 4), ("Core", 4)), rows))
                 assert st.cuts[1]["points"] is None and [st.cuts[n]["above"] for n in (2, 3, 4)] == [12, 38, 38], f"first the whole, then two lines about one layer in two pictures: {st.cuts}"
-                closing = lambda last: source.replace('("Fusion here powers the Sun", "Core")]', f'("Fusion here powers the Sun", "Core"), ("", None, {last})]')  # noqa: E731
+                closing = source.replace('("Fusion here powers the Sun", "Core")]', '("Fusion here powers the Sun", "Core"), ("", None)]')
                 for last in (1.3, 1.6, 2.0, 4):  # the last picture names all again, however short it is
-                    path = shot(d, closing(last), rows)
-                    found = run(path, make_checks.make(load(path)))[0]
+                    path = shot(d, closing, rows, [4, 4, 4, 4, last - 0.25])  # a step begins 6 frames before its line
+                    st = load(path)
+                    a, b = st.step(5)
+                    assert b - a + 1 == round(24 * last), (last, a, b)
+                    found = run(path, make_checks.make(st))[0]
                     assert not any(x[0] == "FAIL" or x[1] == "21 labels" for x in found), (last, found)
                 long = [{**r, "words": "The hot core of it all"} if r.get("part") == "Core" else r for r in rows]
-                refused("layers: a last picture too short for its labels", d, closing(1.3), long, "give them 2.", "s or more", seconds=None)
+                refused("layers: a last picture too short for its labels", d, closing, long, "step 5 shows", "give them 2.", "s or more", seconds=[4, 4, 4, 4, 1.05])
                 small = [{**r, "number": {70: 55, 25: 12}.get(r["number"], r["number"])} if "number" in r else r for r in rows]
                 path = shot(d, source, small, 4, (1080, 1080))
                 assert not any(x[0] == "FAIL" for x in run(path, make_checks.make(load(path)))[0]), "a small core: the camera stands inside the outer layers"
@@ -614,6 +634,10 @@ def main():
                 deep = re.sub(r"(?m)^SHAPE, HALF = [^#\n]*", "SHAPE, HALF = lambda s: S.ellipsoid((0, 0, -0.9 * (1 - s)), (s, s, s)), (1, 1, 1)  ", source)
                 refused("layers: an inner part that the opening does not reach", d, deep, [{**r, "number": {70: 40}.get(r["number"], r["number"])} if "number" in r else r for r in rows], "never sees")
                 print("ok  layers: a short last picture, a small core, and bodies that are thin or not in the middle")
+                st = load(shot(d, own('[(1, "wide")]').replace("\noutside = None\n", '\ndef outside(st, body, opening):\n    st.dot("Convection", (0.1, 0.9, 0.2))\n'), rows, 4))
+                at = [np.asarray(p.points_at[1], float).reshape(-1, 3) for p in st.nodes.values() if hasattr(p, "points_at") and p.points_at[0] == "Convection"]
+                assert at and np.allclose(at[0], (0.1, 0.9, 0.2)), f"a dot that the author placed must stay there, even where nobody sees it: {at}"
+                behind_the_camera()
                 st = load(shot(d, own('(1, "wide")'), rows, 4))
                 assert len(st.views) == 1 and np.abs(np.diff(st.path("Camera"), axis=0)).max() < 0.1
                 refused("layers: a close view of another layer than its steps name", d, own('[(1, "wide"), (2, "close", "Convection")]'), [{**r, "number": 95} if r.get("number") == 70 else r for r in rows], "out of the picture", "VIEWS")

@@ -231,7 +231,7 @@ IN_TEMPLATE = [
     (21, r"does not check", 'facts.json: write the name of the part that the label points at in "part" of that row, or name it in "check".'),
     (21, r"a number its fact", 'Correct the number in STEPS and in "words". If the source gives this number, add it to "claim" of that row.'),
     (21, r"outside the picture|hides that spot|never shown", "scene.py: in STEPS, name the part in a step in which it can be seen, or move what hides it."),
-    (21, r"its marker hides", 'scene.py: move the camera in on {o}, with CLOSE = (step, ["{o}"]) if the template has it, or make {o} larger. {stop}'),
+    (21, r"its marker hides", 'scene.py: {nearer}, or make {o} larger. {stop}'),
     (21, r"its dot lies", "scene.py: in STEPS, name a larger part that {o} belongs to, or make {o} wider on the side that faces the camera. {stop}"),
     (21, r"its line runs across", "scene.py: in STEPS, name {p} in another step, or move {o} out of the way. {stop}"),
     (21, r"contrast|letters are|safe area|covers|overlap or touch", WORDS + ", or name the part in another step. {stop}"),
@@ -275,7 +275,7 @@ ERRORS = [
     (r"^P\.(gears?|pulley|chain)|by itself: take out your", "A ready wheel or chain got a value it cannot use.", "scene.py: make the one change that the message gives."),
     (r"\bCLOSE: ", "The marked line CLOSE is not written as the template expects.", "scene.py: correct CLOSE as the message shows, or write CLOSE = None."),
     (r"\bVIEWS: ", "The marked line VIEWS is not written as the template expects.", "scene.py: correct VIEWS as the message shows, or write VIEWS = None."),
-    (r"show the whole again with", "The last picture is too short for its labels.", "lines.json: give that line more seconds or more words, or let VIEWS end with a close picture."),
+    (r"shows? the whole again with", "This wide picture is too short for its labels.", "lines.json: give that line more seconds or more words, or show one layer there: in VIEWS, \"close\" or \"inside\" in place of \"wide\"."),
     (r"marked outline", "A hand-made outline is not a copy of its part.", "Make the outline a child that shares the mesh of its parent."),
     (r"FREE names", "FREE still names parts of the example.", "FREE: name your own parts that hang in the air, fly or fall, or write FREE = []."),
     (r"turning: give 2 to 6", "The template needs one Sun and one to five other bodies.", 'BODIES: keep one row with the look "sun" and at most six rows. Leave out what the lines do not speak about.'),
@@ -349,6 +349,7 @@ def lines(rule, what, frame, measured, checks=None, level="FAIL"):
         return ["  cause:  not known", "  change: " + (ACCEPT if warn else "stop and report this message.")]
     a, _, b = re.sub(r" (on|of|and) ", "\0", what or "", count=1).partition("\0")
     say = {**m.groupdict(), "what": what or "it", "a": a, "b": b or a, "frame": frame, "stop": ACCEPT if warn else STOP}
+    say["nearer"] = "in VIEWS, let that step show it \"close\" or \"inside\"" if (checks or {}).get("cuts", {}).get("frames") else f"move the camera in on {say.get('o')}, with CLOSE = (step, [\"{say.get('o')}\"]) if the template has it"
     cause, change, where = row[2].format(**say), row[3].format(**say), origin(rule, what, checks)
     if where == "template" and not warn:
         return [f"  cause:  {cause}", "  where:  made by the template itself, not by you", "  change: nothing. Stop and report this fault: it is a mistake in the helper."]
@@ -492,6 +493,9 @@ def selftest():
     made = {"parts": {"Cup": "scene.py, PARTS", "Tray": "template"}, "facts": [{"id": "x", "from": "facts.json, row 3"}]}
     assert "scene.py, PARTS" in lines("8 passing through", "Cup and Pot", 1, "3 crossing faces", made)[1]
     assert "facts.json, row 3" in lines("15 facts", "x", 1, "Cup does not move", made)[1]
+    small = "its marker hides Core, which is that small: move closer"
+    assert "CLOSE" in lines("21 labels", "L8.Core", 1, small, made)[-1] and "CLOSE" not in lines("21 labels", "L8.Core", 1, small, {**made, "cuts": {"frames": [9]}})[-1]
+    assert "VIEWS" in error("make_checks: VIEWS: write a list")[1]
     assert "Stop and report" in lines("1 support", "Tray", 1, "+0.1 m from 0", made)[2]
     print(f"advice selftest: all {faults} faults and {errors} errors that the scripts can print have a cause and a change")
     return 0
