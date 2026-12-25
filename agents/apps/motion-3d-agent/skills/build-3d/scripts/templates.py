@@ -27,11 +27,13 @@ TURNED = np.radians(28)
 
 
 def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surface=None, tilt=0.0):
-    """Nested bodies, cut open towards the camera. parts: [(part, colour)] from the outside in; their
+    """Nested bodies, cut open towards the camera. parts: [(part, colour)] from the outside in, or (part, colour on the cut, colour outside); their
     sizes come from the fact sheet. shape(share) -> the body at that share of the full size (a ball when
     left out); half: how far the full body reaches along x, y, z. surface(st, body, opening): adds details to the outside."""
     if len(parts) < 2:
         raise ValueError("layers: give at least two parts, from the outside in")
+    skin = [*parts[0], None][2]
+    parts = [p[:2] for p in parts]
     size = [st.sheet.size(p, measure) for p, _ in parts]
     for (a, _), (b, _), x, y in zip(parts, parts[1:], size, size[1:]):
         if y >= x:
@@ -51,8 +53,17 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
     body = name + ".body"
     share = [x / size[0] for x in size]
     cell, lo, hi = float(half.max()) / 42, -half * 1.13, half * 1.11  # uneven, so that no cut runs exactly along the grid
+    colours = [(c, None) if isinstance(c, str) else c for _, c in parts]
     for k, (mesh, (part, colour)) in enumerate(zip(X.layers([(p, shape(s)) for (p, _), s in zip(parts[:-1], share)], opening, lo, hi, cell).values(), parts)):
-        st.part(part, mesh, colour, body, rough=0.55, glow=0.05 * k, line=0)
+        if skin and not k:
+            mesh, colour = S.recolour(mesh, lambda p: opening(p) - 0.15 * cell), [skin, colour]
+        shows = share[k] - share[k + 1]
+        relief = {"relief": min(1.0, 3 * shows)} if colours[k][0] == "rock" and shows > 0.1 else {}
+        st.part(part, mesh, colour, body, rough=0.55, glow=0.05 * k, line=0, **relief)
+        if relief:  # torn where it shows: none on the outside, at its edges and under the next layer, or it would come through its neighbours
+            st.nodes[part].torn = np.clip(np.minimum(-shape(share[k])(mesh.v), shape(share[k + 1])(mesh.v)) / 0.07, 0, 1)
+        if colours[k][0] == "molten":  # it lights the walls round it
+            st.lamps.append((body, (0, -0.45 * share[k], 0.4 * share[k]), 4.0 * share[k] ** 2, "#FF8A3C"))
     core = S.ball(*(half * share[-1])) if ball else S.skin(shape(share[-1]), lo, hi, cell)
     st.part(parts[-1][0], core, parts[-1][1], body, rough=0.5, glow=0.2, line=0)
     out, far = np.array([half[:2].mean() * 0.5 ** 0.5, -half[:2].mean() * 0.5 ** 0.5, half[2]]), np.linspace(0, 1.6, 801)
@@ -82,7 +93,10 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
 
 def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1), surface=None, tilt=0.0, stand=True, place="outdoors", views=None, mute=False):
     """What is inside: a body with a quarter cut away. Each step names one layer, which lights up. views: see _layer_views; None makes the list."""
-    st = Shot(file, steps, place, mute)
+    real = [c for p in parts for c in p[1:] if isinstance(c, tuple) or not str(c).startswith("#")]
+    st = Shot(file, steps, place, mute, **({"floor": "#5A6170", "wall": "#2A3140"} if real and place == "studio" else {}))
+    if real:  # one named material is enough
+        st.look = "real"
     layered(st, name, parts, measure, shape, half, surface, tilt)
     on = "space" if place == "space" else "floor"
     if on == "floor" and stand:
@@ -90,7 +104,7 @@ def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1
     st.put(name, on, tall=1.65)
     if on == "space":
         st.move(name, z=1.0)
-    return _done(st, name, 1.65, close=_layer_views(st, name, {p: st.sheet.size(p, measure) for p, _ in parts}, views))
+    return _done(st, name, 1.65, close=_layer_views(st, name, {p[0]: st.sheet.size(p[0], measure) for p in parts}, views))
 
 
 def _layer_views(st, name, size, views):
@@ -181,7 +195,7 @@ def _stand(st, name):
     v = st.family_verts(name, 0)
     if np.ptp(v[v[:, 2] < lo[2] + 0.05 * k][:, 0]) > 0.5 * k:  # it has a broad foot and stands by itself
         return
-    places.stand(st, name + ".stand", ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] - 0.12 * k), 0.16 * k, 0.29 * k)
+    places.stand(st, name + ".stand", ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] - 0.12 * k), 0.16 * k, 0.29 * k, st.paint("Stand", "#23262D", rough=0.35) if st.look == "real" else None)
     st.nodes[name + ".stand"].parent = name
 
 

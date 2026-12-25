@@ -37,20 +37,21 @@ class Node:
 
 class Stage:
     def __init__(self, first=1, last=120, fps=24, size=(1280, 720), look="round", sky="#8CCDEA"):
-        if look not in ("ink", "round"):
-            raise ValueError("look is 'ink' or 'round'")
+        if look not in ("ink", "round", "real"):
+            raise ValueError("look is 'ink', 'round' or 'real'")
         self.first, self.last, self.fps, self.size, self.look, self.sky = first, last, fps, size, look, sky
         self.frames = np.arange(first, last + 1)
         self.nodes, self.channels, self.paints, self.voiced, self.arrows = {}, {}, {}, set(), {}
+        self.lamps = []  # look real: (part, a point in its axes, watts, colour), the light of something that glows
         self.winds = []  # see X.wind: (names, lay(radius), parent, where they end)
         self.lens, self.key_from, self.focus, self.floor, self._cache = 50, (-4, -5, 6), None, None, {}
 
     # --- building ---
-    def paint(self, name, base, rough=0.45, glow=0.0, flat=False, shell=None, shade=None, light=None, lamp=None, halo=None):
-        """A paint. flat: the exact colour, unlit. glow: gives light of its own. shell 0..1: see-through,
+    def paint(self, name, base, rough=0.45, glow=0.0, flat=False, shell=None, shade=None, light=None, lamp=None, halo=None, matter=None, file=None, relief=0.0):
+        """A paint. matter: a ready material of matter.py, for the look real; "picture" takes its colours from a file. relief: 0 .. 1, how torn rock is. flat: the exact colour, unlit. glow: gives light of its own. shell 0..1: see-through,
         that opaque in the middle and solid at the rim, so what is inside shows. shade, light: ink look steps.
         lamp: (lamp part, body part, [(other body, its radius)]), set by sunlight(). halo: a soft glow, this strong; (strength, "X", 1) dies away towards that end."""
-        self.paints[name] = dict(base=base, rough=rough, glow=glow, flat=flat, shell=shell, shade=shade, light=light, lamp=lamp, halo=halo)
+        self.paints[name] = dict(base=base, rough=rough, glow=glow, flat=flat, shell=shell, shade=shade, light=light, lamp=lamp, halo=halo, matter=matter, file=file, relief=relief)
         return name
 
     def add(self, name, mesh=None, paint=None, parent=None, at=(0, 0, 0), turn=(0, 0, 0), line=None,

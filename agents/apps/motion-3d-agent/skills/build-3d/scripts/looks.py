@@ -1,4 +1,4 @@
-"""Two looks for any cartoon scene: "round" (the default) and "ink".
+"""Three looks: "round" (the default), "ink", and "real" with the materials of matter.py.
 
     look = Look("round", floor=0.0)       # once, before any material; sets the renderer and the world
     red = look.material("Red", "#E8483F")
@@ -9,12 +9,14 @@
     glide(cam, (0.4, -6.4, 1.5), (0, 0, 0.8), 1, 192)
 
 Metres, Z up, camera looking roughly along +Y. "round": soft light, rounded edges, contact shadows,
-a blurred distance. "ink": stepped colour and drawn outlines.
+a blurred distance. "ink": stepped colour and drawn outlines. "real": path-traced, one strong light, dark surroundings.
 """
 import math
 
 import bpy
 from mathutils import Vector
+
+import matter
 
 
 def rgb(colour, scale=1.0):
@@ -56,8 +58,8 @@ def _link(tree, *pairs):
 
 class Look:
     def __init__(self, name="round", floor=0.0, scene=None):
-        if name not in ("round", "ink"):
-            raise ValueError(f"no look named {name!r}: use 'round' or 'ink'")
+        if name not in ("round", "ink", "real"):
+            raise ValueError(f"no look named {name!r}: use 'round', 'ink' or 'real'")
         self.name, self.floor, self.scene, self._ink = name, floor, scene or bpy.context.scene, None
         self._grow = {}  # outline width -> node group
         s, e = self.scene, self.scene.eevee
@@ -73,10 +75,39 @@ class Look:
             e.fast_gi_method = "GLOBAL_ILLUMINATION"
             e.fast_gi_distance = 0
             e.shadow_ray_count, e.shadow_step_count = 3, 8
+        if name == "real":
+            self._trace()
 
     @property
     def round(self):
-        return self.name == "round"
+        return self.name != "ink"
+
+    def _trace(self):
+        """Cycles, set for a film: about as fast as EEVEE, with real light. use_gpu.py finds the GPU for each render."""
+        s, c = self.scene, self.scene.cycles
+        s.render.engine, s.render.use_persistent_data = "CYCLES", True  # the scene stays in memory between two pictures
+        s.view_settings.view_transform, s.view_settings.exposure = "ACES 1.3", 0.4  # very bright orange turns yellow, not pink
+        c.samples, c.use_adaptive_sampling, c.use_animated_seed = 24, True, True  # new noise in each picture, or it stands like dirt on a lens
+        c.use_denoising, c.denoising_use_gpu = True, True
+        c.max_bounces, c.transparent_max_bounces, c.sample_clamp_indirect = 6, 12, 6
+        g = bpy.data.node_groups.new("Bloom", "CompositorNodeTree")  # what glows, glows a little past its edge
+        g.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        shot, bloom, out = (g.nodes.new(k) for k in ("CompositorNodeRLayers", "CompositorNodeGlare", "NodeGroupOutput"))
+        for key, value in (("Type", "Bloom"), ("Threshold", 1.45), ("Strength", 0.4), ("Size", 0.6)):  # the plates of the labels stay under it
+            bloom.inputs[key].default_value = value
+        _link(g, (shot.outputs[0], bloom.inputs[0]), (bloom.outputs[0], out.inputs[0]))
+        s.compositing_node_group, s.render.compositor_device = g, "GPU"
+
+    def matter(self, name, kind, colour, glow=0.0, file=None, relief=0.0):
+        """A ready material."""
+        m = bpy.data.materials.new(name)
+        t = _nodes(m)
+        surface, lift = matter.build(t, kind, rgb(colour), glow, file, relief)
+        out = t.nodes.new("ShaderNodeOutputMaterial")
+        _link(t, (surface, out.inputs["Surface"]), *([(lift, out.inputs["Displacement"])] if lift else ()))
+        m.displacement_method = "BOTH" if lift else "BUMP"
+        m.cycles.emission_sampling = "NONE"  # it still glows; to sort all its faces as lamps costs 1 to 2 s a picture
+        return m
 
     def material(self, name, colour, rough=0.45, glow=0.0, shade=None, light=None):
         """A surface in this look. glow adds its own light; shade and light override the ink steps."""
@@ -271,10 +302,13 @@ class Look:
               (down.outputs[0], put.inputs["Position"]), (put.outputs[0], out.inputs[0]))
         return g
 
-    def lights(self, key_from=(-4, -5, 6), sky="#DCEBFF"):
+    def lights(self, key_from=(-4, -5, 6), sky="#DCEBFF", dark=False):
         """Warm key from the front, cool fill, rim from behind. Suns, so the size of the set is free."""
         x, y, z = key_from
-        if self.round:
+        if self.name == "real":
+            rig = (("Key", (x * 1.2, y, z * 0.75), 4.2, "#FFF1DE", 1.5 if dark else 6, True), ("Rim", (-x * 1.2, -y * 0.5, z * 0.4), 2.6, "#7FA8FF", 6, True))
+            ambient, sky = (0.05, "#5A78C8") if dark else (0.3, "#C9D6F2")
+        elif self.round:
             rig = (("Key", key_from, 3.8, "#FFE6C4", 11, True), ("Fill", (-x, y, z * 0.5), 0.75, "#CFE0FF", 60, False),
                    ("Rim", (-x * 0.8, -y, z * 0.8), 1.9, "#FFF3E0", 10, True))
             ambient = 0.42
@@ -296,6 +330,19 @@ class Look:
         b, out = t.nodes.new("ShaderNodeBackground"), t.nodes.new("ShaderNodeOutputWorld")
         b.inputs[0].default_value, b.inputs[1].default_value = rgb(sky), ambient
         _link(t, (b.outputs[0], out.inputs[0]))
+        if self.name == "real" and not dark:  # two tall white panels that only mirrors see: metal without them is black
+            side = t.nodes.new("ShaderNodeSeparateXYZ")
+            ramp, only = t.nodes.new("ShaderNodeValToRGB"), t.nodes.new("ShaderNodeMix")
+            stops = ((0.0, 0.25), (0.12, 0.25), (0.2, 3.0), (0.38, 3.0), (0.46, 0.3), (0.8, 0.3), (0.86, 1.8), (0.93, 1.8), (1.0, 0.25))  # from the left to the right, and how bright
+            while len(ramp.color_ramp.elements) < len(stops):
+                ramp.color_ramp.elements.new(0.5)
+            for e, (at, v) in zip(ramp.color_ramp.elements, stops):
+                e.position, e.color = at, (v, v, v, 1)
+            only.inputs[2].default_value = ambient
+            half = t.nodes.new("ShaderNodeMath")
+            half.operation, half.inputs[1].default_value, half.inputs[2].default_value = "MULTIPLY_ADD", 0.5, 0.5
+            _link(t, (t.nodes.new("ShaderNodeTexCoord").outputs["Generated"], side.inputs[0]), (side.outputs[0], half.inputs[0]), (half.outputs[0], ramp.inputs[0]),
+                  (t.nodes.new("ShaderNodeLightPath").outputs["Is Glossy Ray"], only.inputs[0]), (ramp.outputs[0], only.inputs[3]), (only.outputs[0], b.inputs[1]))
 
     def backdrop(self, colour, wall=None, front=-14.0, back=9.0, half=26.0, height=14.0, bend=5.0):
         """Floor that curves up into a wall, so there is no hard horizon line. wall: a second colour that

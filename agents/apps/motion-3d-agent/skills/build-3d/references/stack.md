@@ -19,7 +19,7 @@ If neither fits, stop and say what is missing. Do not mix them in one video.
 | Version | 5.2 LTS. Another version means re-checking every command here |
 | Driving it | A script run with `blender -b`. No live connection to an open Blender |
 | Isolation for generated scene code | See "Where scene code may run" below |
-| Renderer | EEVEE. It needs a GPU |
+| Renderer | EEVEE; Cycles for the look `real`. Both need a GPU. Pass `-P scripts/use_gpu.py` when you render a `real` scene by hand; the first picture on a machine can take minutes |
 | Cartoon look | The `round` preset in [look.md](look.md), unless the brief asks for `ink` |
 | Characters | Built from code: few smooth parts on one root |
 | Rig | One root empty, or a small armature. A full rig only for a character that walks |

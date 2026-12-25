@@ -55,6 +55,7 @@ MORE = {  # what a **name in a call may hold
 NOT_THERE = ("label", "arrow", "zoom", "focus", "layers", "explode", "to_scale", "pill", "path_length", "loudness", "mouth", "gradient", "mesh")  # the template does these
 TEMPLATES = os.path.join(SKILLS, "explain-3d", "templates")
 MAKE = os.path.join(BUILD, "make_checks.py")
+GPU = os.path.join(BUILD, "use_gpu.py")
 sys.path[:0] = [CHECK, HERE]
 import advice  # noqa: E402
 import frames as pictures  # noqa: E402
@@ -638,7 +639,7 @@ def do_stills(m, s, h):
         return max(range(1, checks["frames"][1] + 1), key=parts)
     # -f takes a list; split over the workers
     n = min(workers(m), len(picks))
-    jobs = [blender(m, "-Y", blend, "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1", "-f", ",".join(map(str, picks[k::n]))) for k in range(n)]
+    jobs = [blender(m, "-Y", blend, "-P", GPU, "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1", "-f", ",".join(map(str, picks[k::n]))) for k in range(n)]
     jobs += [script(m, os.path.join(BUILD, "views.py"), os.path.join(folder, "views-" + str(k)), name, "--frame", str(shown(name)), "--front=" + front.get(name, "-Y"), blend=blend)
              for k, name in enumerate(subjects)]
     with ThreadPoolExecutor(n) as pool:
@@ -679,7 +680,7 @@ def do_render(m, s, h):
             else:
                 blocks.append([f])
         with ThreadPoolExecutor(workers(m)) as pool:
-            list(pool.map(lambda b: run(blender(m, "-Y", os.path.join(d, "scene.blend"), "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1",
+            list(pool.map(lambda b: run(blender(m, "-Y", os.path.join(d, "scene.blend"), "-P", GPU, "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1",
                                                 "-s", str(b[0]), "-e", str(b[-1]), "-a"), log), blocks))
     size = "x".join(map(str, m.state["size"]))
     code, out = run([sys.executable, os.path.join(CHECK, "frames.py"), folder, "--start", "1", "--end", str(last), "--size", size], log)

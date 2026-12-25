@@ -32,6 +32,10 @@ if len(fronts) != len(a.subjects) or set(fronts) - set(FRONTS):
     raise RuntimeError("views: give one front for all subjects, or one for each: " + " ".join(FRONTS))
 
 scene = bpy.context.scene
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import use_gpu  # noqa: E402
+
+use_gpu.use()
 scene.frame_set(a.frame)
 os.makedirs(a.out, exist_ok=True)
 scene.render.resolution_x = scene.render.resolution_y = a.size

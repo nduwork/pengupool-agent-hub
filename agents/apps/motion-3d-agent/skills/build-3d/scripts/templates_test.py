@@ -651,6 +651,20 @@ def main():
                 found = run(path, checks)[0]
                 assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
                 print("ok  layers: small layers")
+                look = lambda new: re.sub(r"(?m)^PARTS = .*$", "PARTS = " + new, source)  # noqa: E731
+                st = load(shot(d, look('[("Convection", ("rock", "#8E3A22"), ("metal", "#D9A050")), ("Radiative", "molten"), ("Core", ("metal", "#FFE9BE", 0.9))]'), rows, 4))
+                used = {st.paints[k]["matter"] for n in st.nodes.values() for k in n.paint}
+                assert st.look == "real" and {"rock", "molten", "metal"} <= used and st.lamps, (st.look, used)
+                torn = st.nodes["Convection"].torn
+                assert torn.min() == 0 and torn.max() > 0.5, "the relief must end at the edges of its layer"
+                labels = {n.name for n in st.nodes.values() if n.role == "label"}
+                assert not [c for c in st.channels if c[1] in ("glow", "dim") and c[0] not in labels], "a colour that changes makes each picture slow"
+                assert not any(x[0] == "FAIL" for x in run(os.path.join(d, "scene.py"), make_checks.make(st))[0])
+                assert load(shot(d, source, rows, 4)).look == "round"
+                for new, say in (("wood", "there is no 'wood'"), ("sun.png", "no picture 'sun.png'")):
+                    refused(f"layers: material {new}", d, look(f'[("Convection", "{new}"), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", say)
+                refused("layers: too much glow", d, look('[("Convection", ("rock", "#8E3A22", 9)), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", "0 to 2")
+                print("ok  layers: ready materials turn on the look real")
             refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^(PLACE|EVENTS)\b.*\n", "", source), rows, "not defined")
     print("templates selftest: every template builds at every length and size")
     return 0

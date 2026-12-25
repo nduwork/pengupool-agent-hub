@@ -274,6 +274,7 @@ ERRORS = [
     (r"has nothing to render|no renderable surface", "The named thing is an empty pivot without parts.", "Name a part that has a shape, or put parts under it with parent=."),
     (r"^P\.(gears?|pulley|chain)|by itself: take out your", "A ready wheel or chain got a value it cannot use.", "scene.py: make the one change that the message gives."),
     (r"\bCLOSE: ", "The marked line CLOSE is not written as the template expects.", "scene.py: correct CLOSE as the message shows, or write CLOSE = None."),
+    (r"\bmaterial: ", "PARTS names a material or a picture that is not there, or writes it another way.", "PARTS: correct it as the message shows, or write a colour such as \"#E8483F\"."),
     (r"\bVIEWS: ", "The marked line VIEWS is not written as the template expects.", "scene.py: correct VIEWS as the message shows, or write VIEWS = None."),
     (r"shows? the whole again with", "This wide picture is too short for its labels.", "lines.json: give that line more seconds or more words, or show one layer there: in VIEWS, \"close\" or \"inside\" in place of \"wide\"."),
     (r"marked outline", "A hand-made outline is not a copy of its part.", "Make the outline a child that shares the mesh of its parent."),

@@ -16,6 +16,7 @@ import numpy as np  # noqa: E402
 
 from looks import Look, _link, rgb  # noqa: E402
 from preflight import load  # noqa: E402
+from matter import CLOCK  # noqa: E402
 from stage import CHANNELS, SHOWN  # noqa: E402
 
 PATHS = {c: (("location", "rotation_euler", "scale")[i // 3], i % 3) for i, c in enumerate(CHANNELS)}
@@ -66,10 +67,10 @@ def build(st):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     look = Look(st.look, floor=st.floor["height"] if st.floor else 0.0)
-    effects = {k for n in st.nodes.values() for k in n.paint if any((n.name, c) in st.channels for c in SHOWN)}
+    effects = {k for n in st.nodes.values() for k in n.paint if any((n.name, c) in st.channels for c in SHOWN) and not (n.role == "label" and st.look == "real")}
     mats, objs = {}, {}
     for name, p in st.paints.items():
-        m = look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
+        m = look.matter(name, p["matter"], p["base"], p["glow"], p["file"], p["relief"]) if p["matter"] else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
         if name in effects or p["shell"] is not None:
             see_through(m, p["shell"], st.sky, p["base"])
         mats[name] = m
@@ -95,6 +96,8 @@ def build(st):
             data.from_pydata(n.mesh.v.tolist(), [], n.mesh.f)
             for k in n.paint:
                 data.materials.append(mats[k])
+            if hasattr(n, "torn"):
+                data.attributes.new("torn", "FLOAT", "POINT").data.foreach_set("value", n.torn.astype(np.float32))
             data.polygons.foreach_set("material_index", n.mesh.m)
             data.update()
             data.set_sharp_from_angle(angle=math.radians(38))
@@ -105,6 +108,8 @@ def build(st):
         o.parent, o.rotation_mode = objs.get(n.parent), "YXZ"
         o.location, o.rotation_euler, o.scale = ([n.rest[c] for c in CHANNELS[k:k + 3]] for k in (0, 3, 6))
         o.visible_shadow = n.shadow
+        if n.role == "label" and st.look == "real":  # words are seen by the camera only, not by a mirror
+            o.visible_diffuse = o.visible_glossy = o.visible_transmission = False
         o.color = (0, 0, 0, 1)  # not dimmed, not glowing, solid: Blender's own default is white
         if n.text:
             bpy.context.view_layer.update()
@@ -118,6 +123,9 @@ def build(st):
                     b.slider_min = -1.0  # a wave needs a key that swings both ways
                     b.points.foreach_set("co", v.astype(np.float32).ravel())
             look.finish(o, line=n.line)
+            if any(st.paints[k]["matter"] == "rock" and st.paints[k]["relief"] for k in n.paint):  # small faces for its relief, in the renderer only
+                fine = o.modifiers.new("fine", "SUBSURF")
+                fine.subdivision_type, fine.levels, fine.render_levels = "SIMPLE", 0, 3
         if n.role == "label" and n.name + ".text" in st.nodes:
             o["label"] = st.nodes[n.name + ".text"].text
     for name, p in st.paints.items():
@@ -129,7 +137,16 @@ def build(st):
     cam.data.clip_start, cam.data.clip_end = 0.05, 400
     if st.focus and look.round:
         cam.data.dof.use_dof, cam.data.dof.focus_object, cam.data.dof.aperture_fstop = True, objs[st.focus], 0.45
-    look.lights(st.key_from)
+    look.lights(st.key_from, **({"dark": getattr(st, "place_name", "") == "space"} if st.look == "real" else {}))
+    for part, at, watts, colour in st.lamps if st.look == "real" else ():
+        data = bpy.data.lights.new("Glow", "POINT")
+        data.energy, data.color, data.shadow_soft_size = watts, rgb(colour)[:3], 0.12
+        o = bpy.data.objects.new("Glow", data)
+        scene.collection.objects.link(o)
+        o.parent, o.location, o.visible_glossy = objs[part], at, False
+    for n in st.nodes.values():
+        if any(st.paints[k]["matter"] == "molten" for k in n.paint) and (n.name, "x") not in st.channels:
+            key_all(objs[n.name], "location", st.frames, n.rest["x"] + CLOCK * (st.frames - st.first) / st.fps, 0)  # tells the material the time
     if look.round and any(n.role == "label" for n in st.nodes.values()):
         # screen tracing would mirror the labels in every shiny surface behind them
         scene.eevee.ray_tracing_options.trace_max_roughness = 0.0
@@ -150,7 +167,8 @@ def build(st):
             o["fades"] = True  # hidden while clear, but read_scene.py still measures it
             n = len(st.frames)
             dim, lit, gone = (st.channels.get((name, c), np.zeros(n)) for c in ("dim", "glow", "fade"))
-            for k, v in enumerate((dim, lit, np.zeros(n), 1 - gone)):
+            words = st.look == "real" and st.nodes[name].role == "label"  # they are there or not: a colour that changes makes each picture slow
+            for k, v in enumerate((dim, lit, np.zeros(n), 1 - gone)) if not words else ():
                 key_all(o, "color", st.frames, v, k)
             gone = gone > 0.995  # wholly clear parts still leave black marks, so take them out of the render
             for i in range(n):
