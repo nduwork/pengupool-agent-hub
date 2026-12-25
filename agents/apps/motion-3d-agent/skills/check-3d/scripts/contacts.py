@@ -238,6 +238,8 @@ def selftest():
     for at, seen in ((12, False), (13, True)):  # a camera cut excuses its own frame only
         c["cuts"] = {"frames": [at], "objects": ["Bird"]}
         assert ["14 jump"] * seen == [r for _, r, *_ in judge(c, s)], f"a jump at a cut on {at}"
+    c["cuts"] = {"frames": [12], "objects": ["Camera"]}
+    assert ["14 jump"] == [r for _, r, *_ in judge(c, s)], "a cut excuses the camera, not a thing"
     print("ok  14 jump: over a short gap too; after a long one, or before it comes, it may be anywhere")
     print(f"contacts selftest: clean scene passes, {len(cases)} planted faults caught")
 

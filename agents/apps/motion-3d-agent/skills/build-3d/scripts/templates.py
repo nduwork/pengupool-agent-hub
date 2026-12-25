@@ -56,12 +56,24 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
     core = S.ball(*(half * share[-1])) if ball else S.skin(shape(share[-1]), lo, hi, cell)
     st.part(parts[-1][0], core, parts[-1][1], body, rough=0.5, glow=0.2, line=0)
     out, far = np.array([half[:2].mean() * 0.5 ** 0.5, -half[:2].mean() * 0.5 ** 0.5, half[2]]), np.linspace(0, 1.6, 801)
+
+    def reach(k, way):
+        """How far layer k goes from the middle along this way, or None: it lies elsewhere."""
+        on = np.flatnonzero(shape(share[k])(far[:, None] * way) < 0)
+        return far[on[-1]] if len(on) else None
+
+    def band(k, up, side=1):
+        """The middle of what shows of layer k on one of the two upright cut faces, this high up, and half its width; or None."""
+        way = out * (side * np.cos(up), np.cos(up), np.sin(up))
+        rim, inner = reach(k, way), reach(k + 1, way) or 0.0
+        return None if rim is None or rim <= inner else ((rim + inner) / 2 * way, (rim - inner) / 2 * np.linalg.norm(way))
+    st.band = band
     for k, up in enumerate(np.radians(np.linspace(58, 22, len(parts) - 1))):  # the dot of each cut layer: in the middle of its band on the right wall, the outermost highest, so that no two lines cross
-        way = out * (np.cos(up), np.cos(up), np.sin(up))
-        rim, inner = (far[np.flatnonzero(shape(s)(far[:, None] * way) < 0)[-1]] for s in share[k:k + 2])
-        st.dot(parts[k][0], (rim + inner) / 2 * way)
+        if band(k, up):
+            st.dot(parts[k][0], band(k, up)[0], sure=False)
     front = np.array([0.35, -1.0, 0.1]) * half  # the innermost one is whole: on its front, below the others
-    st.dot(parts[-1][0], far[np.flatnonzero(shape(share[-1])(far[:, None] * front) < 0)[-1]] * front)
+    if reach(-1, front):
+        st.dot(parts[-1][0], reach(-1, front) * front, sure=False)
     if surface:
         surface(st, body, opening)
     st.offers["order"] = {"kind": "order", "names": [p for p, _ in reversed(parts)], "size": "X"}
@@ -86,7 +98,7 @@ def _layer_views(st, name, size, views):
     close: the place on a cut face where this layer shows. inside: from above, into the opening, as far as this layer reaches.
     None: a wide view first and wherever a step names no layer, else the layer it names. Labels belong to one view; a wide one names again all that was named."""
     layer, last = list(size), len(st.steps)
-    st.reveal = "give that step its own row in VIEWS"
+    st.reveal = "give that step its own row in VIEWS; if it has one, let that row name this layer, or write \"wide\""
     if views is None:
         views = []
         for n, (_, named, _) in enumerate(st.steps, 1):
@@ -104,28 +116,24 @@ def _layer_views(st, name, size, views):
         if not (isinstance(v, tuple) and len(v) in (2, 3) and isinstance(v[0], int) and (v[1:] == ("wide",) or len(v) == 3 and v[1] in ("close", "inside") and v[2] in layer)):
             raise ValueError(f"VIEWS: write a list such as [(1, \"wide\"), (2, \"close\", \"{layer[0]}\"), (3, \"inside\", \"{layer[-1]}\")] with the names of PARTS, or None; not {v!r}")
         if not before < v[0] <= last or not before and v[0] != 1:
-            raise ValueError(f"VIEWS: the steps must begin at 1 and go up to {last} at most: step {v[0]} does not fit")
+            raise ValueError(f"VIEWS: each step once, in rising order, from 1 up to {last} at most: step {v[0]} does not fit")
         before = v[0]
+    for a, b in zip(views, views[1:]):
+        if a[1:] == b[1:]:
+            raise ValueError(f"VIEWS: the rows of step {a[0]} and step {b[0]} show the same picture, and a cut between them looks like a slip: leave the second out")
     if not any(v[1] == "wide" for v in views):
         raise ValueError("VIEWS: show the whole thing at least once: (1, \"wide\")")
     m, free, out, seen, side = st.world(name + ".body", 0), st.place_name == "space", [], [], 1
     big = np.linalg.norm(m[:3, 0]) * np.abs(st.nodes[layer[0]].mesh.v).max()
-
-    def edge(p, side):
-        """How far this layer reaches on one of the two upright cut faces, 34 degrees up from the middle."""
-        q = st.nodes[p].mesh.v
-        wall = q @ (side, -1, 0) / math.sqrt(2)
-        return np.linalg.norm(q[(np.abs(q @ (-side, -1, 0)) < 0.06) & (np.abs(np.arctan2(q[:, 2], wall) - 0.6) < 0.15) & (wall > 0)], axis=1).max()
     for v, end in zip(views, [v[0] for v in views[1:]] + [last + 1]):
         n, kind, part = (*v, name)[:3]
-        look = {"points": None}
+        look, spot = {"points": None}, None
         if kind != "wide":
             q = st.nodes[part].mesh.v
             k = 0.03 * np.abs(st.nodes[layer[0]].mesh.v).max()
-            if part != layer[-1] and kind == "close":
-                out_, in_ = (edge(p, side) for p in (part, layer[layer.index(part) + 1]))  # a layer shows from its own edge to that of the next one
-                mid = (out_ + in_) / 2 * np.array([0.825 * side / math.sqrt(2), -0.825 / math.sqrt(2), 0.565])
-                w = max(0.8 * (out_ - in_) * np.linalg.norm(m[:3, 0]), 0.2 * big)
+            spot = st.band(layer.index(part), 0.6, side) if part != layer[-1] and kind == "close" else None
+            if spot:
+                mid, w = spot[0], max(1.6 * spot[1] * np.linalg.norm(m[:3, 0]), 0.2 * big)
                 look.update(above=12, side=25 * side * free)
                 right = np.array([math.cos(math.radians(look["side"])), -math.sin(math.radians(look["side"])), 0])
                 look["points"] = m[:3, :3] @ mid + m[:3, 3] + w * np.array([(0, 0, 1), (0, 0, -1), right, -right])
@@ -133,6 +141,7 @@ def _layer_views(st, name, size, views):
             else:
                 inner = part == layer[-1]
                 on = q if inner else q[(q[:, 2] > -k) & (q[:, 1] < k - np.abs(q[:, 0]))]
+                on = on if len(on) else q  # it lies beside the opening
                 look.update(points=on @ m[:3, :3].T + m[:3, 3], above=38 if kind == "inside" else 12)
                 if inner:  # some of what lies round it
                     c = look["points"].mean(axis=0)
@@ -143,7 +152,7 @@ def _layer_views(st, name, size, views):
             for p in st.steps[s - 1][1]:
                 if not any(w["part"] == p and w["step"] >= n for w in st.wanted):
                     st.label(p, step=s, until=end - 1, not_before=st.step(s)[0] + 4)
-                    if kind == "close" and p == part and p != layer[-1]:
+                    if spot and p == part:
                         st.wanted[-1].update(side="right" if turn > 0 else "left",  # away from the middle, so that its line crosses no other layer
                                              others=[(True, mid + (0.004 * layer.index(part) + 0.002) * np.array([-turn, -1, 0]) / math.sqrt(2))])  # its dot lies on the cut, not on the outside
                     elif kind != "wide" and p == part == layer[-1]:  # it is whole: its dot lies where it faces the camera
@@ -151,8 +160,17 @@ def _layer_views(st, name, size, views):
                         st.wanted[-1]["others"] = [(True, q[(q @ m[:3, :3].T @ (0.15, -math.cos(e), math.sin(e))).argmax()])]
                 seen += [p] if p not in seen else []
         if kind == "wide" and n > 1:
-            for k, p in enumerate(p for p in seen if not any(w["part"] == p and w["step"] >= n for w in st.wanted)):
+            back = [p for p in seen if not any(w["part"] == p and w["step"] >= n for w in st.wanted)]
+            for k, p in enumerate(back):
                 st.label(p, step=n, until=end - 1, not_before=st.step(n)[0] + 6 + 8 * k)
+            a, b, back = st.step(n)[0], st.step(end - 1)[1], st.wanted[len(st.wanted) - len(back):]
+            read = [math.ceil(st.fps * max(1.0, 0.5 + 0.3 * len(w["words"].split()))) + 1 for w in back]  # frames that each needs, as the check counts them
+            if any(w["f0"] + r > b for w, r in zip(back, read)):  # a short step: closer together, or all at once
+                room = b - max(read) - a
+                if room < 2:
+                    raise ValueError(f"steps {n} to {end - 1} show the whole again with {len(back)} labels for {(b - a + 1) / st.fps:.1f} s: give them {(max(read) + 3) / st.fps + 0.05:.1f} s or more, or no wide view there")
+                for w, f0 in zip(back, np.linspace(a + min(6, room), a + room, len(back)).astype(int)):
+                    w["f0"] = int(f0)
     return out
 
 

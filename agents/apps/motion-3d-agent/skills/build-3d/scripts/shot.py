@@ -93,6 +93,7 @@ class Shot(Stage):
         self.words, self.note = WORDS * small, NOTE * small
         self.quiet, self.open, self.stands = mute or self.voice is None, None, {}
         self.place_name, self.done = place, False
+        self.unsure = set()  # parts whose dot may move to another spot
         self.cuts = {}  # {step: {"points": what the picture holds, or None for whole parts, "above", "side": degrees}}: the camera cuts there and does not move
         self.plan = {k: [] for k in ("support", "wheels", "vehicles", "talking", "attached", "solids", "may_touch", "feet", "joints", "whole", "in_frame")}
         self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd, self.loose, self.dots, self.outer, self.driven, self.turned, self.meshed = {}, {}, [], [], [], {}, [], False, [], [], [], [], {}, {}, set(), {}, set()
@@ -329,9 +330,11 @@ class Shot(Stage):
                         if self.nodes[k].mesh is not None and self.nodes[k].role == "":
                             self.move(k, **{ch: np.maximum(self.channels.get((k, ch), 0), much * on)})
 
-    def dot(self, part, point):
-        """Where the dot of this part's label sits: a point of its own mesh. Without it, a spot that the camera sees is found."""
+    def dot(self, part, point, sure=True):
+        """Where the dot of this part's label sits: a point of its own mesh. Without it, a spot that the camera sees is found.
+        sure=False: only where the camera sees it there."""
         self._known(part)
+        (self.unsure.discard if sure else self.unsure.add)(part)
         self.dots[part] = tuple(float(v) for v in point)
 
     # --- camera and layout ---
@@ -387,6 +390,16 @@ class Shot(Stage):
         aim = mid + right * sx + up * sz
         return aim + way * far, aim
 
+    def _solids(self, i):
+        """What can hide something on frame i."""
+        return [n for n, p in self.nodes.items() if p.mesh is not None and p.role in ("", "eye", "set", "sign") and n != "Floor" and self.value(n, "fade", i) < 0.5]
+
+    def _sees(self, part, spot, i):
+        """Does the camera see this spot on the part, on frame i?"""
+        q, solids = project(self, self._tip(part, spot, i)[None], i)[0][0], self._solids(i)
+        who = raster(self, i, solids, q - 0.003, q + 0.003, 3, 3)[1][1, 1]
+        return who >= 0 and solids[who] in self.family(part)
+
     def _spots(self, part, frames, grid=18):
         """Spots on a part for the dot of its label, the best first: seen on all these frames, calm, and far from the edge of the part.
         Each is (True, a point in the axes of the part), or (False, a way from its middle) for one that stands still while the part turns under it."""
@@ -395,9 +408,10 @@ class Shot(Stage):
             q, far = project(self, self._tip(part, (True, np.array(self.dots[part])), i)[None], i)
             if self.cuts and (far[0] <= 0 or abs(q[0] - 0.5).max() > 0.49):
                 raise ValueError(f"the label for {part!r} has nothing to point at: its place on the cut is out of the picture then. Show it in another step, or {self.reveal}")
-            return [(True, np.array(self.dots[part]))]
+            if part not in self.unsure or self._sees(part, (True, np.array(self.dots[part])), i):
+                return [(True, np.array(self.dots[part]))]
         fam = {n for n in self.family(part) if self.nodes[n].mesh is not None}
-        solids = [n for n, p in self.nodes.items() if p.mesh is not None and p.role in ("", "eye", "set", "sign") and n != "Floor" and self.value(n, "fade", i) < 0.5]
+        solids = self._solids(i)
         q, far = project(self, np.concatenate([self.verts(n, i) for n in fam]), i)
         lo, hi = np.maximum(q.min(axis=0), 0), np.minimum(q.max(axis=0), 1)
         if far.min() <= 0 or (hi <= lo).any():
@@ -564,6 +578,9 @@ class Shot(Stage):
         # a first look from the front, to see where each label would point
         film([(0.12, 0.88, 0.08, high)] * len(self.views))
         middle = {id(w): when[id(w)][len(when[id(w)]) // 2] for w in beside}
+        for w in beside:  # a place that the template proposed, but something hides it
+            if "others" in w and not self._sees(w["part"], w["others"][0], middle[id(w)] - self.first):
+                del w["others"]
         target = {id(w): self._seen(w, middle[id(w)] - self.first, w["others"][0] if "others" in w else self._spots(w["part"], [middle[id(w)]])[0]) for w in beside}
         # labels go on the right; on both sides when there are many or the subject is wide
         cols = []

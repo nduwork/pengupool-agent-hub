@@ -158,7 +158,7 @@ def selftest():
             write(scene, TEMPLATE.replace("FILL IN", "new words").replace("return STEPS", "return []"))
             refused("a change outside the marked parts", "check", p, "01", why="outside its marked parts")
             write(scene, TEMPLATE.replace("FILL IN", "new words").replace("    # CHANGE MARK: a hat, or only: hat = None\n    hat = 1\n    # END\n", ""))
-            refused("a marked part taken out", "check", p, "01", why="outside its marked parts")
+            refused("a marked part taken out, or a scene from an older template", "check", p, "01", why="has no marked part MARK")
 
             fault["on"] = True  # one discovery and three failed repairs
             for n in range(4):

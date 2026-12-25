@@ -260,10 +260,11 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
     places_ = [np.clip((np.asarray(p, float) - 0.5) * full, -0.449 * full + own / 2, 0.449 * full - own / 2) for p, full, own in zip(place, (w, h), size)]
     x, y = (float(np.ravel(p)[0]) for p in places_)
     on = np.ones(len(st.frames))
+    cuts = [st.step(n)[0] for n in getattr(st, "cuts", ())]  # there the words change with the picture, not before or after it
     if f0 is not None:
-        on = np.minimum(on, smooth((st.frames - f0) / 8))
+        on = np.minimum(on, st.frames >= f0 if f0 in cuts else smooth((st.frames - f0) / 8))
     if f1 is not None:
-        on = np.minimum(on, smooth((f1 - st.frames) / 8))
+        on = np.minimum(on, st.frames <= f1 if f1 + 1 in cuts else smooth((f1 - st.frames) / 8))
 
     if hide is not None:
         on = np.minimum(on, 1 - hide)
@@ -292,6 +293,9 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
         for i in range(len(st.frames)):
             q = np.linalg.inv(st.world("Camera", i)) @ st.world(part, i) @ np.array([*points[i], 1.0])
             if q[2] >= -1e-6:
+                if on[i] <= 0:  # nobody sees it now, and the camera may be anywhere
+                    tip.append(tip[-1] if tip else (x, y))
+                    continue
                 raise ValueError(f"label {name!r}: its point on {part!r} is behind the camera at frame {st.frames[i]}")
             tip.append(q[:2] * DEPTH / -q[2])
         tip = np.array(tip)

@@ -295,8 +295,12 @@ def todo(m, stop_at=None):
             f"stop and report it to the person or agent you work for. When you have their answer: {me()} answer {m.arg} STOP \"<their answer>\""
     for s in m.shots:
         source, template = data(m.path("shots", s, "scene.py")).decode("utf-8", "replace"), os.path.join(TEMPLATES, m.state["templates"][s] + ".py")
-        wrong = outside(source, data(template).decode("utf-8"))
-        if wrong:
+        now = data(template).decode("utf-8")
+        wrong, names = outside(source, now), [{n for *_, n in marked(x) if n} for x in (source, now)]
+        if names[1] - names[0]:
+            yield "plan", s, f"shots/{s}/scene.py has no marked part {', '.join(sorted(names[1] - names[0]))}: it was taken out, or the scene was made from an older version of the template", \
+                f"taken out: put it back with its # CHANGE and # END. Older version: make the shot again with {me()} new <another folder> with the same --shots, --size and --fps, then copy your marked parts, facts.json and lines.json into it"
+        elif wrong:
             yield "plan", s, f"shots/{s}/scene.py was changed outside its marked parts: {wrong}", "put that line back; change only what stands between # CHANGE and # END"
         h, r = m.hash(s), m.shot(s)
         if r.get("sources", {}).get("hash") != sha(data(m.path("shots", s, "facts.json"))):

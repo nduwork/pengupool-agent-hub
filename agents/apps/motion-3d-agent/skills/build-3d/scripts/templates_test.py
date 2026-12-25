@@ -36,6 +36,8 @@ def shot(folder, source, rows, seconds=None, size=(1280, 720), fps=24):
         f.write(source)
     with open(os.path.join(folder, "facts.json"), "w", encoding="utf-8") as f:
         json.dump(rows, f)
+    if not seconds and os.path.exists(os.path.join(folder, "voice.json")):  # then the third value of each step counts
+        os.remove(os.path.join(folder, "voice.json"))
     if seconds:
         steps = {}
         exec(re.search(r"(?ms)^STEPS = .*?(?=^# END)", source)[0], steps)
@@ -581,14 +583,42 @@ def main():
                 way = np.linalg.norm(np.diff(st.path("Camera"), axis=0), axis=1)
                 assert [k + 2 for k in np.flatnonzero(way > 0.02)] == cuts and way[[f - 2 for f in cuts]].min() > 0.3, "the camera must cut, not move"
                 assert all(st.value(p, c, f - 1) < 1e-6 for f in cuts for p in ("Convection", "Radiative", "Core") for c in ("dim", "glow")), "light of the last step lingers after a cut"
+                words = {n.name for n in st.nodes.values() if n.role == "label"}
+                on = lambda frame: {n for n in words if st.value(n, "fade", frame - 1) < 1 and st.value(n, "sx", frame - 1) > 0.99}  # noqa: E731
+                step = lambda frame: {n.split(".")[0] for n in on(frame) if n.startswith("Step")}  # noqa: E731
+                assert all(on(f - 1) == on(f - 12) and [step(f - 1), step(f)] == [{f"Step{n}"}, {f"Step{n + 1}"}] for n, f in enumerate(cuts, 1)), "words must stay until the cut, and the next ones must be there after it"
+                sides = {w["part"]: w["side"] for w in st.wanted if w["part"] != "Core"}
+                assert set(sides.values()) == {"left", "right"} and "Core" in st.dots, f"one close view is the mirror of the next: {sides}"
                 own = lambda new: source.replace("VIEWS = None", "VIEWS = " + new)  # noqa: E731
-                st = load(shot(d, own('[(1, "wide"), (3, "wide")]'), rows, 4))
-                assert [v[2] for v in st.views] == [1, cuts[1]] and [(w["part"], w["step"]) for w in st.wanted] == [("Convection", 2), ("Radiative", 3), ("Core", 4), ("Convection", 3)], st.wanted
+                st = load(shot(d, own('[(1, "wide"), (2, "close", "Convection"), (3, "wide")]'), rows, 4))
+                assert [v[2] for v in st.views] == [1, *cuts[:2]] and [(w["part"], w["step"]) for w in st.wanted] == [("Convection", 2), ("Radiative", 3), ("Core", 4), ("Convection", 3)], st.wanted
+                told = lambda *steps: re.sub(r"(?ms)^STEPS = .*?(?=^# END)", f"STEPS = {[('', *s) for s in steps]}\n", source)  # noqa: E731
+                st = load(shot(d, told(("Convection", 4), ("Convection", 4), ("Convection", 4), ("Core", 4)), rows))
+                assert st.cuts[1]["points"] is None and [st.cuts[n]["above"] for n in (2, 3, 4)] == [12, 38, 38], f"first the whole, then two lines about one layer in two pictures: {st.cuts}"
+                closing = lambda last: source.replace('("Fusion here powers the Sun", "Core")]', f'("Fusion here powers the Sun", "Core"), ("", None, {last})]')  # noqa: E731
+                for last in (1.3, 1.6, 2.0, 4):  # the last picture names all again, however short it is
+                    path = shot(d, closing(last), rows)
+                    found = run(path, make_checks.make(load(path)))[0]
+                    assert not any(x[0] == "FAIL" or x[1] == "21 labels" for x in found), (last, found)
+                long = [{**r, "words": "The hot core of it all"} if r.get("part") == "Core" else r for r in rows]
+                refused("layers: a last picture too short for its labels", d, closing(1.3), long, "give them 2.", "s or more", seconds=None)
+                small = [{**r, "number": {70: 55, 25: 12}.get(r["number"], r["number"])} if "number" in r else r for r in rows]
+                path = shot(d, source, small, 4, (1080, 1080))
+                assert not any(x[0] == "FAIL" for x in run(path, make_checks.make(load(path)))[0]), "a small core: the camera stands inside the outer layers"
+                for shape in ("lambda s: S.ellipsoid((0, 0, 0.5 * (1 - s)), (0.75 * s, 0.75 * s, s)), (0.75, 0.75, 1)", "lambda s: S.ellipsoid((0, -0.45 * (1 - s), 0.1 * (1 - s)), (s, s, s)), (1, 1, 1)",
+                              "None, (0.15, 0.15, 1)", "None, (1, 0.3, 1)", "None, (1, 1, 0.1)", "lambda s: S.cylinder((0, 0, 0), 0.25 * s, s, 'X'), (1, 0.25, 0.25)"):
+                    for new in ("None", '[(1, "wide")]'):
+                        path = shot(d, re.sub(r"(?m)^SHAPE, HALF = [^#\n]*", f"SHAPE, HALF = {shape}  ", own(new)), rows, 4)
+                        found = run(path, make_checks.make(load(path)))[0]
+                        assert not any(x[0] == "FAIL" or "hides that spot" in str(x) for x in found), (shape, new, found)
+                deep = re.sub(r"(?m)^SHAPE, HALF = [^#\n]*", "SHAPE, HALF = lambda s: S.ellipsoid((0, 0, -0.9 * (1 - s)), (s, s, s)), (1, 1, 1)  ", source)
+                refused("layers: an inner part that the opening does not reach", d, deep, [{**r, "number": {70: 40}.get(r["number"], r["number"])} if "number" in r else r for r in rows], "never sees")
+                print("ok  layers: a short last picture, a small core, and bodies that are thin or not in the middle")
                 st = load(shot(d, own('(1, "wide")'), rows, 4))
                 assert len(st.views) == 1 and np.abs(np.diff(st.path("Camera"), axis=0)).max() < 0.1
                 refused("layers: a close view of another layer than its steps name", d, own('[(1, "wide"), (2, "close", "Convection")]'), [{**r, "number": 95} if r.get("number") == 70 else r for r in rows], "out of the picture", "VIEWS")
                 for new, say in (('[(1, "near", "Core")]', "write a list"), ('[(1, "close", "Kernel")]', "write a list"), ('"wide"', "write a list"), ('[(1, "wide"), (9, "close", "Core")]', "does not fit"),
-                                 ('[(2, "wide")]', "does not fit"), ('[(1, "close", "Core")]', "at least once")):
+                                 ('[(1, "wide"), (2, "close", "Core"), (2, "wide")]', "each step once"), ('[(1, "wide"), (3, "wide")]', "the same picture"), ('[(2, "wide")]', "does not fit"), ('[(1, "close", "Core")]', "at least once")):
                     refused(f"layers: VIEWS = {new}", d, own(new), rows, "VIEWS: ", say)
                 print("ok  layers: cuts to a picture for each step, or to VIEWS")
             if name == "layers":  # small layers at the end, and nothing is wrong
