@@ -302,7 +302,7 @@ def judge(st, checks):
         if st.floor and st.floor["wall"]:
             (a, b), far = project(st, np.array([(-2, 5.5, 0.3), (2, 5.5, 0.3)]), i)  # along the foot of the wall
             slant = np.degrees(np.arctan2((b[1] - a[1]) * st.size[1], (b[0] - a[0]) * st.size[0]))
-            if turn > 25 or far.min() > 0 and abs(slant) > 1:
+            if turn > 25 or st.look != "real" and far.min() > 0 and abs(slant) > 1:  # in the look real the camera turns slowly on purpose, and there is only a soft glow to see
                 bad("20 framing", "Camera facing", i, f"looks {turn:.0f} degrees off the back wall: the horizon slants; turn the subject instead", "WARN")
     main = {n: e["object"] for e in checks["in_frame"] for n in st.family(e["object"])}
     drawn = [p.name for p in solid + [p for p in st.nodes.values() if p.role == "eye"]]

@@ -686,9 +686,10 @@ def main():
                         assert f0 <= two.halves[2.5] < f0 + quiet and make_checks.make(two)["cuts"]["frames"][1] == two.halves[2.5], "the cut lies in the pause"
                         found = run(long, make_checks.make(two))[0]
                         assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
-                boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 4))
+                boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 13))
                 assert "Step1.edge" in boxed.nodes and "Step1.disc" not in boxed.nodes and boxed.nodes["Step1"].unseen and boxed.paints["Label.ink"]["base"] == "#FFFFFF", "in the dark studio the letters stand open and white"
-                assert not any("real materials" in str(x) for x in run(os.path.join(d, "scene.py"), make_checks.make(boxed))[0]), "the studio is ready"
+                found = run(os.path.join(d, "scene.py"), make_checks.make(boxed))[0]
+                assert not any("real materials" in str(x) or x[1] == "20 framing" for x in found), ("the studio is ready, and a long slow turn is no slant", found)
                 assert "Step1.shade" not in boxed.nodes and any(n.endswith(".shade") for n in boxed.nodes), [n for n in boxed.nodes if n.endswith(".shade")]
                 for place, ink in (("outdoors", "#10172B"), ("indoors", "#10172B"), ("underwater", "#FFFFFF")):
                     st = load(shot(d, look('[("Convection", "paste"), ("Radiative", "gel"), ("Core", "metal")]').replace('PLACE = "space"', f'PLACE = "{place}"'), rows, 4))
