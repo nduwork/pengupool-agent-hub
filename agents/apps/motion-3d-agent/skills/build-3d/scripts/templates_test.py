@@ -22,7 +22,9 @@ import sheet  # noqa: E402
 import to_blender  # noqa: E402
 import explain as X  # noqa: E402
 import parts  # noqa: E402
+import matter  # noqa: E402
 import templates as T  # noqa: E402
+from shot import LONGEST  # noqa: E402
 from preflight import load, run  # noqa: E402
 from stage import Stage  # noqa: E402
 
@@ -655,6 +657,7 @@ def main():
                 st = load(shot(d, look('[("Convection", ("rock", "#8E3A22"), ("metal", "#D9A050")), ("Radiative", "molten"), ("Core", ("metal", "#FFE9BE", 0.9))]'), rows, 4))
                 used = {st.paints[k]["matter"] for n in st.nodes.values() for k in n.paint}
                 assert st.look == "real" and {"rock", "molten", "metal"} <= used and st.lamps, (st.look, used)
+                assert matter.CLOCK * 7 * LONGEST < 1e-3, "molten metal drifts out of its place in a long shot"  # 7 steps, as plan-3d allows
                 torn = st.nodes["Convection"].torn
                 assert torn.min() == 0 and torn.max() > 0.5, "the relief must end at the edges of its layer"
                 labels = {n.name for n in st.nodes.values() if n.role == "label"}
