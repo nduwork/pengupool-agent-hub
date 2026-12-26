@@ -5,8 +5,8 @@
   movie.py status <movie>                      what is done, and the one next command
   movie.py voice <movie>                       a draft voice; or --file <voice> --times <words.json> for the real one
   movie.py sources <movie> <shot>              open every source and look for the quote
-  movie.py check <movie> <shot>                every rule, in seconds to a few minutes
-  movie.py stills <movie> <shot> [--workers N] pictures to look at; N: at most so many Blender processes at once
+  movie.py check <movie> <shot> [--workers N]  every rule, in seconds to a few minutes; N: at most so many Blender processes at once
+  movie.py stills <movie> <shot> [--workers N] pictures to look at
   movie.py look <movie> [<sheet> <code> <answers>]   the next questions, or your answers to them
   movie.py answer <movie> <id> "<reason>"      accept one warning, with a reason
   movie.py approve <movie> "<name>: <their words>"
@@ -68,7 +68,7 @@ PLAN = """# Plan
 Write your answers over the capital words below. The checks do not start before.
 - Goal: one sentence, what the viewer knows afterwards. Viewer: who it is for, and what they know already.
 - Stills approved by: the name of the person who must say yes to the stills, or only the word team: then nobody is asked.
-- Scene code may run on this machine, says: who gave that approval.
+- Scene code may run on this machine, says: the person who allowed it in your own session. Not team, a lead or another agent.
 
 Goal: FILL IN
 Viewer: FILL IN
@@ -121,13 +121,17 @@ def allowed(folder):
     return any(os.path.realpath(folder).startswith(t + os.sep) for t in temp_folders())
 
 
-def new_scratch():
-    """A new scratch folder in TMPDIR, or a refusal now: Blender would not start in it later."""
+def scratch_place():
+    """Refuse a TMPDIR where Blender would not start later."""
     temp = os.path.realpath(tempfile.gettempdir())
     if not allowed(os.path.join(temp, "movie")):
         places = " or ".join(temp_folders())
         raise Refused(f"scratch files would go in {temp}, and Blender may only write in {places}",
                       "set TMPDIR to a folder that exists in one of those places, and give the same command again")
+
+
+def new_scratch():
+    scratch_place()
     return os.path.realpath(tempfile.mkdtemp(prefix="movie-"))
 
 
@@ -265,6 +269,9 @@ def lines_of(m):
 NOBODY = re.compile(r"(no|none|nobody|not|never|n[./]?a|tb[acd]|to ?do|to be|unknown|ask|pending|later|waiting|yes|ok|someone|somebody|anyone|anybody)(?![^\W_])", re.I)
 
 
+TEAM = re.compile(r"((the|a|an|my|our|your)\s+)?(team|teams|teammates?|lead|leader|agents?)(?![^\W_])", re.I)  # no person: they cannot allow scene code
+
+
 def written(m, line):
     """What plan.md says on this line."""
     hit = re.search(rf"^{line}:[ \t]*(.*)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)  # never the line below it
@@ -275,11 +282,13 @@ def named(m, line):
     """The whole name that plan.md gives on this line, or None: missing, empty or a word that names nobody."""
     name = written(m, line)
     bare = re.sub(r"^[\W_]+", "", name)
-    return name if re.search(r"[^\W\d_]", bare) and "<" not in name and not NOBODY.match(bare) else None
+    return name if re.search(r"[^\W\d_]", bare) and "<" not in name and not NOBODY.match(bare) and not (line == CODE and TEAM.match(bare)) else None
 
 
 def unnamed(m, line):
     text = written(m, line)
+    if line == CODE and TEAM.match(re.sub(r"^[\W_]+", "", text)):
+        return f"plan.md says {text!r} at \"{line}:\", and scene code runs programs on a person's machine: only that person can allow it, in your own session, not a team, a lead or another agent. Is it a real name? Then write its first word last"
     return f"plan.md does not name anybody at \"{line}:\"" + (f": {text!r} reads like nobody. Is it a real name? Then write its first word last" if text else "")
 
 
@@ -603,7 +612,7 @@ def do_check(m, s, h):
         if not code:
             code, out = run(script(m, os.path.join(CHECK, "read_scene.py"), checks, name + ".json", blend=name + ".blend"), name + ".log")
         return read_findings(out, code, name + ".log") if code else []
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(min(2, m.workers or 2)) as pool:
         broken = sum(pool.map(sample, [False] + [True] * talking), [])
     if broken:
         return result(found + broken)
@@ -1067,7 +1076,7 @@ def do_new(a):
     if any(folder.startswith(os.path.realpath(p) + os.sep) for p in (SKILLS,)):
         raise Refused("a movie may not lie inside the helper", "choose a project folder")
     ids = [f"{i:02d}" for i in range(1, len(names) + 1)]
-    scratch = new_scratch()  # before anything is written
+    scratch_place()  # before anything is written
 
     def put(path, text):
         if not os.path.exists(path):  # after movie.json was deleted, the author's files stay
@@ -1082,7 +1091,7 @@ def do_new(a):
         put(os.path.join(folder, "shots", s, "scene.py"), data(os.path.join(TEMPLATES, n + ".py")).decode("utf-8"))
         facts = os.path.join(TEMPLATES, n + ".facts.json")
         put(os.path.join(folder, "shots", s, "facts.json"), data(facts).decode("utf-8") if os.path.exists(facts) else json.dumps([row], indent=1) + "\n")
-    state = {"size": [int(size[1]), int(size[2])], "fps": a.fps, "silent": a.silent, "templates": dict(zip(ids, names)), "scratch": scratch,
+    state = {"size": [int(size[1]), int(size[2])], "fps": a.fps, "silent": a.silent, "templates": dict(zip(ids, names)), "scratch": new_scratch(),
              "voice": None, "draft_mouth": [], "shots": {}, "answers": {}, "stop": {}, "export": None}
     with open(os.path.join(folder, "movie.json"), "w", encoding="utf-8") as f:
         json.dump({**state, "seal": sha(state)}, f, indent=1)
@@ -1189,7 +1198,7 @@ def main(argv=None):
         p.add_argument("movie")
         for x in more:
             p.add_argument(x.rstrip("?"), **({"nargs": "?"} if x.endswith("?") else {}))
-        if name in ("stills", "render", "_work"):
+        if name in ("check", "stills", "render", "_work"):
             p.add_argument("--workers", type=int, help="at most so many Blender processes at once, when other work needs the machine; never more than without it")
         if name == "voice":
             p.add_argument("--voice", help="a voice of this machine for the draft; without it, the one the system is set to")

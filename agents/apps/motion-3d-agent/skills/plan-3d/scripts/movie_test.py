@@ -8,6 +8,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import wave
 
 import movie
@@ -100,7 +102,8 @@ def selftest():
             with tempfile.TemporaryDirectory(dir="/private/var/tmp") as bad:  # a place where the wrapper lets nothing run
                 wrapper = os.path.join(movie.BUILD, "blender_sandbox.sh")
                 user = movie.temp_folders()[-1]
-                for place in (d, bad, "/private/tmp", user, os.path.dirname(user)):  # the wrapper and movie.py agree; no Blender starts
+                os.symlink(bad, os.path.join(d, "link"))
+                for place in (d, bad, "/private/tmp", user, os.path.dirname(user), os.path.join(d, "link")):  # the wrapper and movie.py agree; no Blender starts
                     said = subprocess.run([wrapper, place, "--version"], env={**os.environ, "BLENDER": "/usr/bin/true"}, capture_output=True, text=True)
                     assert ("not inside a temp folder" not in said.stderr) == movie.allowed(place), (place, said.stderr)
                 away = {**os.environ, "TMPDIR": bad}
@@ -111,6 +114,17 @@ def selftest():
                 there("new", p, "--shots", "layers", "--size", "64x36", "--fps", "24")
                 assert not os.path.exists(p) and not os.listdir(bad), "a refused movie left something behind"
                 ok("new", p, "--shots", "ball,ball", "--size", "64x36", "--fps", "24")
+                kept_rule = movie.temp_folders, tempfile.tempdir
+                try:  # a scratch folder of before, in a place that is not allowed now
+                    movie.temp_folders, tempfile.tempdir = (lambda: [os.path.realpath(bad)]), bad
+                    assert movie.Movie(p).scratch.startswith(os.path.realpath(bad))
+                finally:
+                    movie.temp_folders, tempfile.tempdir = kept_rule
+                assert not movie.Movie(p).scratch.startswith(os.path.realpath(bad)), "the old scratch folder was kept"
+                before = set(glob.glob(os.path.join(tempfile.gettempdir(), "movie-*")))
+                write(os.path.join(d, "file"), "")
+                assert do("new", os.path.join(d, "file"), "--shots", "ball", "--size", "64x36", "--fps", "24")[0] == 2
+                assert not [x for x in set(glob.glob(os.path.join(tempfile.gettempdir(), "movie-*"))) - before if os.path.isdir(x)], "a failed new left a scratch folder"
                 shutil.rmtree(movie.Movie(p).scratch)  # the system cleared it
                 there("status", p)
             print("ok  a TMPDIR where Blender may not write is refused at once, by the wrapper's own rule")
@@ -127,10 +141,16 @@ def selftest():
                 write(os.path.join(p, "plan.md"), PLAN[:PLAN.index("Scene")] + text)
                 refused(f"scene code that nobody allowed: {text.strip()!r}", "check", p, "01", why="does not name anybody")
             nobody = ("pending", "TODO", "to do", "TBA", "NA", "n.a.", "N/A", '"nobody"', "(nobody)", "**nobody**", "`none`", "- none", "not-yet", "to be decided", "waiting for the owner", "later", "yes", "<name>", "?", "No Min-woo")
-            real = ("Min-woo No", "Nora", "Noah Kim", "Nathan", "Todd", "Tobias", "Askja", "Yesenia", "Okan", "the owner", "team", "Ana (owner)", "\u041d\u0438\u043d\u0430", "\u91ce\u53e3")
+            real = ("Min-woo No", "Nora", "Noah Kim", "Nathan", "Todd", "Tobias", "Askja", "Yesenia", "Okan", "the owner", "Leah", "Teamo", "Ana (owner)", "\u041d\u0438\u043d\u0430", "\u91ce\u53e3")
             for text in nobody + real:
                 write(os.path.join(p, "plan.md"), PLAN.replace("Kim", text))
                 assert movie.named(movie.Movie(p), movie.CODE) == (text if text in real else None), text
+            for text in ("team", "Team", "the team", "team lead", "team-lead-x", "the lead", "my lead", "leader", "an agent", "**team**"):
+                write(os.path.join(p, "plan.md"), PLAN.replace("Kim", text).replace("Alex", "team"))
+                m = movie.Movie(p)
+                assert movie.named(m, movie.STILLS) == "team" and movie.named(m, movie.CODE) is None, text
+            write(os.path.join(p, "plan.md"), PLAN.replace("Kim", "team lead"))
+            refused("scene code allowed by a lead", "check", p, "01", why="only that person can allow it, in your own session")
             write(os.path.join(p, "plan.md"), PLAN.replace("Kim", "No Min-woo"))
             refused("scene code allowed by a word that reads like nobody", "check", p, "01", why="write its first word last")
             print("ok  names: words in place of a name are not one; Nora, Todd and Min-woo No are")
@@ -173,6 +193,37 @@ def selftest():
                 for n in (1, 2, 3, 99):
                     m.workers = n
                     assert movie.workers(m) == min(n, most), (n, most)
+
+                # each stage keeps to it: count the processes at work at the same time
+                d1, real_run, lock, now = m.work("01", m.hash("01")), movie.run, threading.Lock(), []
+                v = m.voice()["01"]
+
+                def fake_run(cmd, log, **more):
+                    with lock:
+                        now.append(1)
+                        peak[0] = max(peak[0], len(now))
+                    time.sleep(0.05)
+                    with lock:
+                        now.pop()
+                    if stage == "check":
+                        write(os.path.join(d1, "checks.json"), '{"talking": ["Kim"]}')
+                        return 0, f"PROBE PASSED\nSCENE frames 1-{v['frames']}, {v['fps']} fps, {v['size'][0]}x{v['size'][1]}\n"
+                    return 1, "FAIL a stand-in\n"
+                shows = {str(f): {"show": {}, "keys": {}} for f in range(1, v["frames"] + 1)}
+                for stage, work in (("check", movie.do_check), ("stills", movie.do_stills), ("render", movie.do_render)):
+                    if stage == "stills":
+                        write(os.path.join(d1, "scene.json"), json.dumps({"frames": shows, "labels": []}))
+                        write(os.path.join(d1, "checks.json"), json.dumps({"frames": [1, v["frames"]], "in_frame": [{"object": "Ball"}, {"object": "Kim"}], "falling": [], "attached": [], "facts": [], "talking": [], "vehicles": []}))
+                    for n, most_now in ((1, 1), (None, 2 if stage == "check" else min(2, most))):
+                        m.workers, peak = n, [0]
+                        movie.run = fake_run
+                        try:
+                            with contextlib.redirect_stdout(io.StringIO()):
+                                work(m, "01", m.hash("01"))
+                        finally:
+                            movie.run = real_run
+                        assert peak[0] == 1 if n else peak[0] >= most_now, (stage, n, peak)
+                os.remove(os.path.join(m.scratch, "sandbox-ok"))
             finally:
                 movie.os.cpu_count = free
             refused("no worker at all", "stills", p, "01", "--workers", "0", why="--workers 0")

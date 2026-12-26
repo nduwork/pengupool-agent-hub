@@ -20,7 +20,8 @@ feet and joints, and [references/facts.md](references/facts.md) what `check` in 
 python3 <helper>/skills/plan-3d/scripts/movie.py stills <movie> <shot>
 ```
 
-   Other work needs the machine too? Add `--workers 1` here and to `render`: one Blender process at a time.
+   Other work needs the machine too? Add `--workers 1` each time you start `check`, `stills` or `render`: one Blender process at a
+   time. The printed `NEXT:` commands leave it out.
 
 2. Get the next sheet and its questions:
 

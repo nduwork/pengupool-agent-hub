@@ -21,7 +21,7 @@ Every command prints `NEXT:` with the command that follows. Give that command. D
 | Size and fps | 1280x720, 24 |
 | Voice: a finished file with word times, a draft, or silent | a draft |
 | Who says yes to the stills: a name, or only the word `team`: then nobody is asked | the owner |
-| Who allowed scene code to run on this machine | the owner |
+| Who allowed scene code to run on this machine: a person, never `team`, a lead or an agent | the owner |
 
 2. Divide the story into shots. One shot answers one question in one setting. Two settings or two questions are two
    shots. An "and" inside the goal does not split it: "why there is day and night" is one question.
@@ -45,8 +45,8 @@ python3 <helper>/skills/plan-3d/scripts/movie.py new <movie> --shots <template>,
 
 5. Open `<movie>/plan.md`. Write your answer over every `FILL IN`. Both names must be ones that you were
    given: without a name for the scene code, no scene code runs. A lead's or another agent's message is not enough for
-   the scene code: the person says it in your own session. For the stills, a lead may be the one named, or write `team`;
-   where a person is named, only that person's own words count. Nobody has given you a name yet? Leave `FILL IN` there and ask.
+   the scene code: the person says it in your own session. The stills line may name a lead; write `team` there
+   only if the person said so. Whoever it names, only their own words count. Nobody has given you a name yet? Leave `FILL IN` there and ask.
 6. Open `<movie>/lines.json`. Write one row for each spoken line, in order. `after` is the pause in seconds. A label
    appears when its word is spoken: put a *star* on both sides of that word. The label must begin with the starred word:
    for the label `Liquid iron`, star *liquid*. A name that is never spoken needs no star.
