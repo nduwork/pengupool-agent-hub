@@ -5,12 +5,12 @@
   movie.py status <movie>                      what is done, and the one next command
   movie.py voice <movie>                       a draft voice; or --file <voice> --times <words.json> for the real one
   movie.py sources <movie> <shot>              open every source and look for the quote
-  movie.py check <movie> <shot>                every rule, in seconds to a few minutes
-  movie.py stills <movie> <shot>               pictures to look at
+  movie.py check <movie> <shot> [--workers N]  every rule, in seconds to a few minutes; N: at most so many Blender processes at once
+  movie.py stills <movie> <shot> [--workers N] pictures to look at
   movie.py look <movie> [<sheet> <code> <answers>]   the next questions, or your answers to them
   movie.py answer <movie> <id> "<reason>"      accept one warning, with a reason
   movie.py approve <movie> "<name>: <their words>"
-  movie.py render <movie> <shot>
+  movie.py render <movie> <shot> [--workers N]
   movie.py export <movie>
   movie.py calls [<name>]                      every call for the marked parts of scene.py, with its values
   movie.py --selftest
@@ -22,6 +22,7 @@ import argparse
 import ast
 import contextlib
 import fcntl
+import functools
 import glob
 import hashlib
 import json
@@ -67,7 +68,7 @@ PLAN = """# Plan
 Write your answers over the capital words below. The checks do not start before.
 - Goal: one sentence, what the viewer knows afterwards. Viewer: who it is for, and what they know already.
 - Stills approved by: the name of the person who must say yes to the stills, or only the word team: then nobody is asked.
-- Scene code may run on this machine, says: who gave that approval.
+- Scene code may run on this machine, says: the person who allowed it in your own session. Not team, a lead or another agent.
 
 Goal: FILL IN
 Viewer: FILL IN
@@ -109,6 +110,31 @@ def load(path):
         raise Refused(f"{os.path.basename(path)} is not valid JSON: {e}", f"correct that line of {path}: look for a missing comma, quote or bracket") from None
 
 
+@functools.lru_cache(None)
+def temp_folders():
+    """Where blender_sandbox.sh lets a work folder lie. The rule is the wrapper's: change it there first."""
+    own = subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip()
+    return ["/private/tmp"] + [os.path.realpath(own)] * bool(own)
+
+
+def allowed(folder):
+    return any(os.path.realpath(folder).startswith(t + os.sep) for t in temp_folders())
+
+
+def scratch_place():
+    """Refuse a TMPDIR where Blender would not start later."""
+    temp = os.path.realpath(tempfile.gettempdir())
+    if not allowed(os.path.join(temp, "movie")):
+        places = " or ".join(temp_folders())
+        raise Refused(f"scratch files would go in {temp}, and Blender may only write in {places}",
+                      "set TMPDIR to a folder that exists in one of those places, and give the same command again")
+
+
+def new_scratch():
+    scratch_place()
+    return os.path.realpath(tempfile.mkdtemp(prefix="movie-"))
+
+
 class Movie:
     def __init__(self, folder):
         self.dir = os.path.abspath(folder)
@@ -117,10 +143,11 @@ class Movie:
         if not os.path.exists(self.file):
             raise Refused(f"{folder} is not a movie folder", f"{me()} new {shlex.quote(folder)} --shots <template> --size <width>x<height> --fps <fps>")
         self.read()
-        if not os.path.isdir(self.state["scratch"]):  # the system cleared it: everything made there is made again
-            self.state["scratch"] = os.path.realpath(tempfile.mkdtemp(prefix="movie-"))
+        if not os.path.isdir(self.state["scratch"]) or not allowed(self.state["scratch"]):  # the system cleared it: everything made there is made again
+            self.state["scratch"] = new_scratch()
             self.save()
         self.scratch = self.state["scratch"]
+        self.workers = None  # --workers
 
     def read(self):
         self.state = load(self.file)
@@ -242,6 +269,9 @@ def lines_of(m):
 NOBODY = re.compile(r"(no|none|nobody|not|never|n[./]?a|tb[acd]|to ?do|to be|unknown|ask|pending|later|waiting|yes|ok|someone|somebody|anyone|anybody)(?![^\W_])", re.I)
 
 
+TEAM = re.compile(r"((the|a|an|my|our|your)\s+)?(team|teams|teammates?|lead|leader|agents?)(?![^\W_])", re.I)  # no person: they cannot allow scene code
+
+
 def written(m, line):
     """What plan.md says on this line."""
     hit = re.search(rf"^{line}:[ \t]*(.*)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)  # never the line below it
@@ -252,11 +282,13 @@ def named(m, line):
     """The whole name that plan.md gives on this line, or None: missing, empty or a word that names nobody."""
     name = written(m, line)
     bare = re.sub(r"^[\W_]+", "", name)
-    return name if re.search(r"[^\W\d_]", bare) and "<" not in name and not NOBODY.match(bare) else None
+    return name if re.search(r"[^\W\d_]", bare) and "<" not in name and not NOBODY.match(bare) and not (line == CODE and TEAM.match(bare)) else None
 
 
 def unnamed(m, line):
     text = written(m, line)
+    if line == CODE and TEAM.match(re.sub(r"^[\W_]+", "", text)):
+        return f"plan.md says {text!r} at \"{line}:\", and scene code runs programs on a person's machine: only that person can allow it, in your own session, not a team, a lead or another agent. Is it a real name? Then write its first word last"
     return f"plan.md does not name anybody at \"{line}:\"" + (f": {text!r} reads like nobody. Is it a real name? Then write its first word last" if text else "")
 
 
@@ -580,7 +612,7 @@ def do_check(m, s, h):
         if not code:
             code, out = run(script(m, os.path.join(CHECK, "read_scene.py"), checks, name + ".json", blend=name + ".blend"), name + ".log")
         return read_findings(out, code, name + ".log") if code else []
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(min(2, m.workers or 2)) as pool:
         broken = sum(pool.map(sample, [False] + [True] * talking), [])
     if broken:
         return result(found + broken)
@@ -605,7 +637,7 @@ def do_stills(m, s, h):
             return (show.get(name, 1) > 0.5, sum(v > 0.5 for k, v in show.items() if k not in samples["labels"]), f)
         return max(range(1, checks["frames"][1] + 1), key=parts)
     # -f takes a list; split over the workers
-    n = min(workers(), len(picks))
+    n = min(workers(m), len(picks))
     jobs = [blender(m, "-Y", blend, "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1", "-f", ",".join(map(str, picks[k::n]))) for k in range(n)]
     jobs += [script(m, os.path.join(BUILD, "views.py"), os.path.join(folder, "views-" + str(k)), name, "--frame", str(shown(name)), "--front=" + front.get(name, "-Y"), blend=blend)
              for k, name in enumerate(subjects)]
@@ -623,10 +655,11 @@ def do_stills(m, s, h):
     return {"stills": {"hash": h, "sheets": sheets}}
 
 
-def workers():
-    """How many Blender processes at once. They share one GPU, so more than 3 rarely helps."""
+def workers(m):
+    """How many Blender processes at once. They share one GPU, so more than 3 rarely helps. --workers can only lower it."""
     memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
-    return max(1, min(3, (os.cpu_count() or 1) // 4, int(memory // 6)))
+    most = max(1, min(3, (os.cpu_count() or 1) // 4, int(memory // 6)))
+    return min(most, m.workers or most)
 
 
 def whole_frame(path):
@@ -645,7 +678,7 @@ def do_render(m, s, h):
                 blocks[-1].append(f)
             else:
                 blocks.append([f])
-        with ThreadPoolExecutor(workers()) as pool:
+        with ThreadPoolExecutor(workers(m)) as pool:
             list(pool.map(lambda b: run(blender(m, "-Y", os.path.join(d, "scene.blend"), "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1",
                                                 "-s", str(b[0]), "-e", str(b[-1]), "-a"), log), blocks))
     size = "x".join(map(str, m.state["size"]))
@@ -987,7 +1020,7 @@ def work(m, stage, s):
                 raise Refused("another command began at the same moment", f"{me()} status {m.arg}") from None
             with open(job, "w") as j:
                 json.dump(now, j)
-            subprocess.Popen([sys.executable, os.path.abspath(__file__), "_work", m.dir], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
+            subprocess.Popen([sys.executable, os.path.abspath(__file__), "_work", m.dir, *(["--workers", str(m.workers)] if m.workers else [])], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
                              pass_fds=[lock.fileno()])  # the lock goes on to the background work, so there is no moment without it
     until = time.time() + WAIT
     while busy(m):
@@ -1043,6 +1076,7 @@ def do_new(a):
     if any(folder.startswith(os.path.realpath(p) + os.sep) for p in (SKILLS,)):
         raise Refused("a movie may not lie inside the helper", "choose a project folder")
     ids = [f"{i:02d}" for i in range(1, len(names) + 1)]
+    scratch_place()  # before anything is written
 
     def put(path, text):
         if not os.path.exists(path):  # after movie.json was deleted, the author's files stay
@@ -1057,7 +1091,7 @@ def do_new(a):
         put(os.path.join(folder, "shots", s, "scene.py"), data(os.path.join(TEMPLATES, n + ".py")).decode("utf-8"))
         facts = os.path.join(TEMPLATES, n + ".facts.json")
         put(os.path.join(folder, "shots", s, "facts.json"), data(facts).decode("utf-8") if os.path.exists(facts) else json.dumps([row], indent=1) + "\n")
-    state = {"size": [int(size[1]), int(size[2])], "fps": a.fps, "silent": a.silent, "templates": dict(zip(ids, names)), "scratch": os.path.realpath(tempfile.mkdtemp(prefix="movie-")),
+    state = {"size": [int(size[1]), int(size[2])], "fps": a.fps, "silent": a.silent, "templates": dict(zip(ids, names)), "scratch": new_scratch(),
              "voice": None, "draft_mouth": [], "shots": {}, "answers": {}, "stop": {}, "export": None}
     with open(os.path.join(folder, "movie.json"), "w", encoding="utf-8") as f:
         json.dump({**state, "seal": sha(state)}, f, indent=1)
@@ -1164,6 +1198,8 @@ def main(argv=None):
         p.add_argument("movie")
         for x in more:
             p.add_argument(x.rstrip("?"), **({"nargs": "?"} if x.endswith("?") else {}))
+        if name in ("check", "stills", "render", "_work"):
+            p.add_argument("--workers", type=int, help="at most so many Blender processes at once, when other work needs the machine; never more than without it")
         if name == "voice":
             p.add_argument("--voice", help="a voice of this machine for the draft; without it, the one the system is set to")
     a = ap.parse_args(argv)
@@ -1175,6 +1211,9 @@ def main(argv=None):
             next_line(Movie(a.movie))
             return code
         m = Movie(a.movie)
+        m.workers = getattr(a, "workers", None)
+        if m.workers is not None and m.workers < 1:
+            raise Refused(f"--workers {m.workers} leaves nobody to work", "use --workers 1 or more")
         if a.command == "_work":
             background(m)
             return 0
