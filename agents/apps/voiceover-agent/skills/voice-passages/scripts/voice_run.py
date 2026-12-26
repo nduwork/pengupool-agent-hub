@@ -417,6 +417,7 @@ def record_parts(job, report, before, speak, check, models):
             return no_way(f"the joined file, part-voice.wav, got no word times ({wrong}). {CHOICES}")
         with open(part(os.path.join(out, "words.json")), "w", encoding="utf-8") as f:
             json.dump(words, f, indent=1, ensure_ascii=False)
+        report["listen"] += no_pause([n for p in parts for n in p], words)
     report["seconds"] = round(len(fx) / fsr, 3)
     report["words_per_minute"] = c.reading(fx, fsr, sum(len(text_of(p).split()) for p in parts))["words_per_minute"]
     report["disclosure"], report["finished"] = job.get("disclosure", ""), True
@@ -431,6 +432,17 @@ def outside(job, report):
     out = [f"{report[k]} {unit}, wanted {job[key][0]} to {job[key][1]}" for key, k, unit in
            (("pace", "words_per_minute", "words per minute"), ("seconds", "seconds", "seconds")) if key in job and not job[key][0] <= report[k] <= job[key][1]]
     return "; ".join(out)
+
+
+def no_pause(lines, words):
+    """The lines whose first word has no pause before it in words.json: a picture that is cut there would come at a wrong time."""
+    at, out = 0, []
+    for line, _ in zip(lines, lines[1:]):
+        at += len(word_times.spoken(line["say"]))
+        word, gap = words[at], words[at]["start"] - words[at - 1]["end"]
+        if gap < line["after"] - 0.1:
+            out.append({"file": "words.json", "start": word["start"], "why": f"word-time: {word['word']!r} begins a line, but {gap:.2f} s after the word before it and not {line['after']} s: its time is wrong, or the voice ran the lines together"})
+    return out
 
 
 def heard(name, x, sr):
@@ -815,6 +827,10 @@ def kept_selftest(d, job, check, sr):
     for gap in ([np.zeros(960), burst, np.zeros(240)], [np.zeros(600), burst[:288]] * 6):  # lines that run together: a "t" of 40, 20 and 10 ms, and a creaky ending
         t, late = np.r_[c.voice(sr, 0.7), np.concatenate(gap), c.voice(sr, 0.7)], 0.36 - sum(map(len, gap)) / sr
         assert word_times.pauses(t, sr, 0.1) and np.array_equal(widen(t, sr, said[0], [(w, s - late * (s > 1), e - late * (s > 1), p) for w, s, e, p in said[1]]), t)
+    # the pause at the line end is made longer, not a longer one inside the line before or after it
+    z = np.concatenate([c.voice(sr, 0.35), np.zeros(12000), c.voice(sr, 0.7), np.zeros(4800), c.voice(sr, 0.7), np.zeros(12000), c.voice(sr, 0.35)])
+    z = widen(z, sr, [{"say": "Go. One two.", "after": 0.8}, {"say": "Six five. Go.", "after": 0}], [(w, t, t + 0.35, 0.9) for w, t in (("Go.", 0), ("One", 0.85), ("two.", 1.2), ("Six", 1.75), ("five.", 2.1), ("Go.", 2.95))])
+    assert np.allclose([b - a for a, b in word_times.pauses(z, sr, 0.15)], [0.5, 0.8, 0.5], atol=0.05), word_times.pauses(z, sr, 0.15)
     (a, b), = word_times.pauses(y, sr, 0.3)
     assert abs(b - a - 0.8) < 0.02 and any(np.array_equal(y[20400 + n:21840 + n], x[20400:21840]) for n in (0, len(y) - len(x))), (a, b)
     # Qwen3-TTS: the tone belongs to the take, no take is measured against the others, and a person picks
@@ -976,7 +992,7 @@ def cut_off_selftest(d, job, check, sr):
     me, count = real[3], 0
     try:
         me.master = around(quick, torn)
-        word_times.word_times = lambda x, sr_, script, model, hard: ([{"word": "One", "level": job["loudness"]}], "")
+        word_times.word_times = lambda x, sr_, script, model, hard: ([{"word": w, "start": 2 * n, "end": 2 * n + 1, "level": job["loudness"]} for n, w in enumerate(script.split())], "")
         os.replace = around(real[0])
         for how[0] in (Killed, OSError):
             for stop in range(999):  # a first recording
@@ -1205,6 +1221,11 @@ def selftest():
         assert next_step(path, lambda job: "").startswith("Stop; do not record again")
         assert record(short, speak, slip([1, 2]), (wrong, right)) != 1 or "words per minute" in saved()["result"]  # the other model's words
         assert [w["word"] for w in json.load(open(os.path.join(short["out"], "words.json"), encoding="utf-8"))] == ["One", "two", "three."]
+        two = dict(short, lines=[{"say": "One two three.", "after": 0.8}, {"say": "Four."}], out=os.path.join(d, "late"))
+        assert record(two, speak, check, (lambda: Hears("One two three. Four."),)) != 2
+        told = [n for n in json.load(open(os.path.join(d, "late", "report.json")))["listen"] if n["file"] == "words.json"]
+        assert len(told) == 1 and "'Four.' begins a line" in told[0]["why"], told  # this Whisper hears no pause
+        assert not no_pause(two["lines"], [{"word": w, "start": s, "end": s + 0.3} for w, s in (("One", 0), ("two", 0.3), ("three.", 0.6), ("Four.", 1.7))])
         always = lambda x, sr_, t: ([("dropout", 0, 0, "")], [])  # noqa: E731
         job = dict(job, out=os.path.join(d, "third"))
         assert record(job, speak, always) == 1 and json.load(open(os.path.join(d, "third", "report.json")))["passages"][0]["tried"] == 3

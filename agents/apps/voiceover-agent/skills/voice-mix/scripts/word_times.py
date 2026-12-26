@@ -30,16 +30,23 @@ def pauses(x, sr, least=PAUSE):
     return [(a * tick, b * tick) for a, b in c.runs(quiet, int(least / tick))]
 
 
-def snap(times, x, sr):
-    """Move word edges that touch a pause to where the sound stops and starts. times: [[start, end], ...]"""
-    found = pauses(x, sr)
+def snap(times, x, sr, first=()):
+    """Move word edges that touch a pause to where the sound stops and starts. times: [[start, end], ...]; first: the
+    numbers of the words that begin a sentence"""
+    found, last = pauses(x, sr), None
     out = [list(t) for t in times]
     for i in range(len(out) + 1):
         lo = sum(times[i - 1]) / 2 if i else 0.0
         hi = sum(times[i]) / 2 if i < len(times) else len(x) / sr
-        near = [p for p in found if p[0] < hi and p[1] > lo and (not i or p[0] > out[i - 1][0])]  # one pause, one gap
+        near = [p for p in found if p[0] < hi and p[1] > lo and (not i or p[0] > out[i - 1][0] or p == last and out[i - 1][0] < p[1])]  # one pause, one gap
         if near:
             a, b = max(near, key=lambda p: p[1] - p[0])
+            if i and (a, b) == last:  # one pause on both sides: Whisper put the word into it. It goes after it, if there is room for its sound
+                then = times[i][0] if i < len(times) else times[i - 1][1]
+                if then - b > (0.05 if i - 1 in first else a - times[i - 1][0]):
+                    out[i - 1] = [b, then]
+                    continue
+            last = (a, b)
             if i and a > times[i - 1][0]:
                 out[i - 1][1] = a
             if i < len(out) and b < times[i][1] + 0.05:
@@ -101,7 +108,8 @@ def match(script, words, hard=()):
 def word_times(x, sr, script, model, hard=()):
     out, wrong = match(script, c.transcribe(x, sr, model), hard)
     if out:
-        for w, (a, b) in zip(out, snap([(w["start"], w["end"]) for w in out], x, sr)):
+        first = [i for i, w in enumerate(out, 1) if w["word"].rstrip("\"'”’)]")[-1:] in tuple(".!?…")]
+        for w, (a, b) in zip(out, snap([(w["start"], w["end"]) for w in out], x, sr, first)):
             w["start"], w["end"] = round(float(a), 3), round(float(max(b, a + 0.02)), 3)
         if any(q["start"] <= p["start"] for p, q in zip(out, out[1:])):
             return [], "the word times are not in order"
@@ -119,6 +127,13 @@ def selftest():
     y = x.copy()
     y[int(1.3 * sr):int(1.31 * sr)] += 0.01
     assert abs(snap([(0.3, 1.0), (1.05, 2.0)], y, sr)[1][0] - 1.5) < 0.03
+    # a word that Whisper puts into the pause at 1.1 to 1.5 goes after it, when there is more room for it there or it begins a sentence
+    for start, first in ((1.05, ()), (0.8, [1]), (1.2, ())):
+        got = snap([(0.5, start), (start, 1.45), (1.7, 2.0)], x, sr, first)
+        assert np.allclose(got, [(0.5, 1.1), (1.5, 1.7), (1.7, 2.0)], atol=0.03), got
+    for first in ((), [1]):  # no room after it: it was spoken before the pause, and Whisper only ends it late
+        got = snap([(0.5, 0.8), (0.8, 1.45), (1.45, 2.0)], x, sr, first)
+        assert np.allclose(got[1:], [(0.8, 1.1), (1.5, 2.0)], atol=0.03), got
     # a first word that starts in the opening quiet must not hand the same edge to the second word
     got = snap([(0.0, 0.8), (0.8, 1.1), (1.5, 2.0)], x, sr)
     assert abs(got[0][0] - 0.5) < 0.03 and got[1][0] == 0.8, got
