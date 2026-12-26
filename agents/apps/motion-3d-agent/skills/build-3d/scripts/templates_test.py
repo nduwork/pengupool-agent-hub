@@ -658,6 +658,13 @@ def main():
                 used = {st.paints[k]["matter"] for n in st.nodes.values() for k in n.paint}
                 assert st.look == "real" and {"rock", "molten", "metal"} <= used and st.lamps, (st.look, used)
                 assert matter.CLOCK * 7 * LONGEST < 1e-3, "molten metal drifts out of its place in a long shot"  # 7 steps, as plan-3d allows
+                eye, starts = st.path("Camera"), [st.step(n)[0] - 1 for n in sorted(st.cuts)] + [len(st.frames)]
+                for a, b in zip(starts, starts[1:]):  # every picture moves in and to the right, evenly, and never turns back at a cut
+                    way = np.diff(eye[a:b], axis=0)
+                    right, back = st.world("Camera", a)[:3, 0], st.world("Camera", a)[:3, 2]
+                    assert (way @ right > 0).all() and (way @ back < 0).all(), f"the camera turns back within frames {a} to {b}"
+                    pace = np.linalg.norm(way, axis=1)
+                    assert pace.max() < 1.25 * pace.min(), f"the camera is not steady: {pace.min():.5f} to {pace.max():.5f}"
                 torn = st.nodes["Convection"].torn
                 assert torn.min() == 0 and torn.max() > 0.5, "the relief must end at the edges of its layer"
                 labels = {n.name for n in st.nodes.values() if n.role == "label"}

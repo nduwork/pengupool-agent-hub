@@ -27,6 +27,7 @@ NOTE, WORDS = 0.045, 0.05  # font sizes as shares of the height of a wide pictur
 
 WIND = 0.018  # thickness of the arrows of X.wind as a share of the height of the picture: 13 pixels of 720
 SHORTEST, LONGEST = 1.2, 25.0  # seconds a step may last
+PUSH, DRIFT = (0.012, 0.15), (0.35, 12.0)  # look real, for each second of a picture: how much closer, and at most; degrees to the right, and the seconds that count at most
 LEAD = 0.12  # seconds a label shows before its word: measured word times can be about 0.1 s late
 
 
@@ -583,6 +584,18 @@ class Shot(Stage):
                     back += (1 - smooth((self.frames - f0) / min(f1 - f0, 1.5 * self.fps if n else 1e9))) / len(moves)
                 at, aim = (np.array(p) for p in wide)
                 self.camera(aim + (at - aim) * (1 + 0.07 * back)[:, None], np.broadcast_to(aim, (len(self.frames), 3)), self.lens)
+            starts = [0] + [k for k, v in enumerate(self.views) if k and v[0] in self.cuts]
+            if self.look == "real" and len(starts) == len(self.views):  # each picture ends as it was laid out, and comes there from farther back and from the left
+                at, aim = self.path("Camera"), np.empty((len(self.frames), 3))
+                for k, end in zip(starts, [self.views[n][2] - self.first for n in starts[1:]] + [len(self.frames)]):
+                    on = slice(self.views[k][2] - self.first, end)
+                    left = np.linspace((end - on.start) / self.fps, 0, end - on.start)  # seconds still to go
+                    a = np.radians(-left * min(1, DRIFT[1] / left[0]) * DRIFT[0])
+                    d, aim[on] = at[on] - stops[k][1], stops[k][1]
+                    turned = np.stack([d[:, 0] * np.cos(a) - d[:, 1] * np.sin(a), d[:, 0] * np.sin(a) + d[:, 1] * np.cos(a), d[:, 2]], axis=1)
+                    at[on] = aim[on] + turned * (1 + left * min(PUSH[0], PUSH[1] / left[0]))[:, None]
+                self.camera(at, aim, self.lens)
+                return
             # it never stands quite still: a slow move forward over the whole shot, along its own line of sight
             far = self.path("Camera")
             way = np.stack([self.world("Camera", i)[:3, 2] for i in range(len(self.frames))])
