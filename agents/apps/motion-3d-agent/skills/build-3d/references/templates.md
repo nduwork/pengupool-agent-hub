@@ -10,7 +10,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `STEPS` | One row for each spoken line: `("caption", "Part")`. No caption: `""`. No part to point at: `None`. Several: `["A", "B"]` | all |
 | `PARTS` | `(name, colour)` from the outside in | layers, presenter |
 | `PARTS` | In place of a colour a ready material, chosen from the table under this one: `"rock"`, or with its colour and how much it glows by itself, 0 to 2: `("metal", "#FFE9BE", 0.9)`. The first row takes a third value, what lies on the outside: a colour, a material, or a map of the globe beside `scene.py`, twice as wide as high: `("Crust", ("rock", "#9A7450"), "earth.png")`. One material or picture gives the whole shot the look `real` | layers |
-| `PARTS` | `(name, mesh, colour, how far it sinks into the part below)` from the bottom up. The colour may be `("#9ED8EE", 0.25)` for something clear, or a ready material as in `layers`, which gives the whole shot the look `real` | exploded |
+| `PARTS` | `(name, mesh, colour, how far it sinks into the part below)` from the bottom up. The colour may be `("#9ED8EE", 0.25)` for something clear, or a ready material as in `layers`, which gives the whole shot the look `real`. Rock keeps smooth edges here, and there is no map picture | exploded |
 | `THINGS` | `(name, mesh, colour)`, or `(name, make)` for a thing of several parts: `def make(st, name)` adds them with `name` as their parent | sizes |
 | `BUILD` | A function that adds each part with `st.part` and moves it with `st.move` | mechanism, presenter |
 | `FRONT` | Names of the parts that fade away in step 1, so that the inside shows. Nothing hides the inside: `[]` | mechanism |

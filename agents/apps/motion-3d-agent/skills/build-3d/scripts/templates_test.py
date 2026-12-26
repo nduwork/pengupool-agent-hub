@@ -659,6 +659,10 @@ def main():
                 found = run(os.path.join(d, "scene.py"), make_checks.make(st))[0]
                 assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
                 assert load(shot(d, source.replace('("#CDEBF7", 0.3)', '["#CDEBF7", 0.3]'), rows, 4)).look == "round", "a list is as good as round brackets"
+                two = 'S.recolour(cells, lambda p: p[:, 0]), ["#24408E", "%s"]'
+                assert 'cells, "#24408E"' in source and load(shot(d, source.replace('cells, "#24408E"', two % "#E8483F"), rows, 4)).look == "round", "two plain colours are no material"
+                assert load(shot(d, source.replace('cells, "#24408E"', two % "metal"), rows, 4)).look == "real"
+                refused("exploded: a picture", d, source.replace('"#24408E"', '"map.png"'), rows, "material: ", "takes no picture")
                 refused("exploded: material wood", d, source.replace('"#24408E"', '"wood"'), rows, "material: ", "there is no 'wood'")
                 print("ok  exploded: a ready material turns on the look real")
             if name == "layers":  # small layers at the end, and nothing is wrong

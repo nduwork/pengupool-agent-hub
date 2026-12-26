@@ -39,7 +39,7 @@ def see_through(mat, shell, sky, colour, front=False):
     solid = info.outputs["Alpha"]
     if shell is not None:  # nearly clear face on, solid where the surface turns away
         edge, curve, span = (t.nodes.new(n) for n in ("ShaderNodeLayerWeight", "ShaderNodeMath", "ShaderNodeMapRange"))
-        curve.operation, curve.inputs[1].default_value = "POWER", 2.0
+        curve.operation, curve.inputs[1].default_value = "POWER", 6.0 if front else 2.0  # a flat pane seen at a slant stays clear
         span.inputs[3].default_value, span.inputs[4].default_value = shell, 1.0
         times = t.nodes.new("ShaderNodeMath")
         times.operation = "MULTIPLY"

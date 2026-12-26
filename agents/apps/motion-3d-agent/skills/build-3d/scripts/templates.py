@@ -103,8 +103,8 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
 
 
 def _shot(file, steps, place, mute, colours):
-    """A Shot in the look `real` if one of these colours is a ready material or a picture; a plain or clear colour begins with "#"."""
-    real = any(not str(c[0] if isinstance(c, (tuple, list)) and c else c).startswith("#") for c in colours)
+    """A Shot in the look `real` if one of these colours is or holds a ready material or a picture; a plain colour begins with "#"."""
+    real = any(isinstance(x, str) and not x.startswith("#") for c in colours for x in (c if isinstance(c, (tuple, list)) else [c]))
     st = Shot(file, steps, place, mute, **({"floor": "#4C5364", "wall": "#363E50"} if real and place == "studio" else {}))
     if real:
         st.look = "real"
@@ -290,6 +290,8 @@ def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, pl
         part, mesh, colour, sink = p
         lo, hi = mesh.v[:, 2].min(), mesh.v[:, 2].max()
         sink = max(sink, 0.04 * (hi - lo)) if n > 1 else 0  # parts that only touch would flicker
+        if isinstance(colour, str) and colour.lower().endswith((".png", ".jpg")):
+            raise ValueError(f"material: {part!r}: exploded takes no picture, only the outside of layers does; write a colour such as \"#E8483F\" or a material")
         see = isinstance(colour, (tuple, list)) and len(colour) == 2 and not isinstance(colour[1], str) and str(colour[0]).startswith("#")
         clear = {"shell": colour[1], "rough": 0.1} if see else {}
         st.part(part, mesh, colour[0] if see else colour, name, (0, 0, top - sink - lo), **clear)
