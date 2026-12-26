@@ -238,6 +238,21 @@ def pill(w, h, radius, half):
     return shapes.prism(pts, half, axis="Z")
 
 
+def _thing_behind(st, i, x, y, size):
+    """Does a part, not only the place, lie behind these words on frame i?"""
+    # ponytail: looks at the corners of the meshes only; a large bare block could slip through. Sample its faces if that shows
+    x, y = (float(np.ravel(p)[i if np.ndim(p) else 0]) for p in (x, y))
+    see = np.linalg.inv(st.world("Camera", i))
+    for n in st.nodes.values():
+        if n.mesh is None or n.role != "" or st.value(n.name, "fade", i) > 0.5:
+            continue
+        q = np.c_[n.mesh.v, np.ones(len(n.mesh.v))] @ (see @ st.world(n.name, i)).T
+        q = q[q[:, 2] < -1e-3]
+        if (np.abs(q[:, :2] * DEPTH / -q[:, 2:3] - (x, y)) < np.array(size) / 2).all(axis=1).any():
+            return True
+    return False
+
+
 def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, height=0.05, step=None,
           plate="#FFFFFF", ink="#26304A", accent="#E8483F", hide=None):
     """Words on a small round-ended plate, fixed on the screen, with a line that follows a point of a
@@ -294,9 +309,11 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
     if bare:
         put(".edge", None, "plate", 1.0, text=text)
         st.nodes[name + ".edge"].fit, st.nodes[name + ".edge"].bold = (em, size[0] - em * 0.8), 0.09
-        if "Label.shade" not in st.paints:
-            st.paint("Label.shade", behind, flat=True, halo="dark")  # in a dark place its own colour, so that it does not show there
-        put(".shade", shapes.block((size[0] * 1.35, size[1] * 1.7, em * 0.004), em * 0.001, 1), "shade", 1.04)  # soft all round: it is no box, and what lies behind the words sinks
+        shown = np.flatnonzero(on > 0)
+        if len(shown) and any(_thing_behind(st, i, places_[0], places_[1], size) for i in shown[[0, len(shown) // 2, -1]]):  # on calm ground it would be a smear
+            if "Label.shade" not in st.paints:
+                st.paint("Label.shade", behind, flat=True, halo="dark")  # in a dark place its own colour, so that it does not show there
+            put(".shade", shapes.block((size[0] * 1.35, size[1] * 1.7, em * 0.004), em * 0.001, 1), "shade", 1.04)  # soft all round: it is no box, and what lies behind the words sinks
     else:
         put(".soft", pill(size[0] + em * 0.12, size[1] + em * 0.12, curve + em * 0.06, em * 0.002), "ink", 1.03, 0, -em * 0.1, solid=0.16)
     put(".text", None, "ink", 0.985, disc / 2, text=text)

@@ -667,6 +667,7 @@ def main():
                 assert all(np.isfinite(p.mesh.v).all() for p in st.nodes.values() if p.mesh is not None), "a part without a size"
                 boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 4))
                 assert "Step1.edge" in boxed.nodes and "Step1.disc" not in boxed.nodes and boxed.nodes["Step1"].unseen and boxed.paints["Label.ink"]["base"] == "#FFFFFF", "in the dark studio the letters stand open and white"
+                assert "Step1.shade" not in boxed.nodes and any(n.endswith(".shade") for n in boxed.nodes), [n for n in boxed.nodes if n.endswith(".shade")]
                 for place, ink in (("outdoors", "#10172B"), ("indoors", "#10172B"), ("underwater", "#FFFFFF")):
                     st = load(shot(d, look('[("Convection", "paste"), ("Radiative", "gel"), ("Core", "metal")]').replace('PLACE = "space"', f'PLACE = "{place}"'), rows, 4))
                     assert st.look == "real" and st.paints["Label.ink"]["base"] == ink, (place, st.paints["Label.ink"]["base"])
