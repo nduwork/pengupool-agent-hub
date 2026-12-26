@@ -195,7 +195,7 @@ class Shot(Stage):
         name, *more = c if isinstance(c, (tuple, list)) and c else (c,)
         picture = isinstance(c, str) and re.search(r"\.(png|jpe?g|webp|tiff?|gif|bmp|exr|hdr)$", c, re.I)
         if (picture or str(name) in MATTER) and self.look != "real":
-            raise ValueError(f"material: {c!r} works only in the template layers, when PARTS names a material; write a colour such as \"#E8483F\"")
+            raise ValueError(f"material: {c!r} works only in the templates layers and exploded, when PARTS names a material; write a colour such as \"#E8483F\"")
         if str(name) in MATTER:
             if len(more) > 2 or more[1:] and not (isinstance(more[1], (int, float)) and 0 <= more[1] <= 2):
                 raise ValueError(f"material: write (\"{name}\", \"#8C2F22\", 0.5): the last number is how much it glows by itself, 0 to 2; not {c!r}")
