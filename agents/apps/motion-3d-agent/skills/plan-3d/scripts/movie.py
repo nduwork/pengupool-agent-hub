@@ -13,7 +13,7 @@
   movie.py render <movie> <shot> [--workers N]
   movie.py export <movie>
   movie.py calls [<name>]                      every call for the marked parts of scene.py, with its values
-  movie.py --selftest
+  movie.py --selftest                          for whoever changes these scripts; so is render_test.py, which renders two small pictures of real materials
 
 Exit 0: done. 1: a fault was found. 2: refused, with the reason and the next command. 5: still working, the same command waits for its result.
 A movie folder holds plan.md, lines.json and shots/01, shots/02..., each with scene.py and facts.json. Your own files are only read, never written.
@@ -208,7 +208,7 @@ def shot_files(m, s):
 def helper(_known={}):  # noqa: B006
     """The scripts that build and judge: when they change, old results no longer count."""
     if not _known:
-        _known["hash"] = sha(*[data(p) for p in sorted(glob.glob(os.path.join(glob.escape(SKILLS), "*", "scripts", "*.*"))) if os.path.basename(p) not in ("movie.py", "movie_test.py", "advice.py")])
+        _known["hash"] = sha(*[data(p) for p in sorted(glob.glob(os.path.join(glob.escape(SKILLS), "*", "scripts", "*.*"))) if os.path.basename(p) not in ("movie.py", "movie_test.py", "render_test.py", "advice.py")])
     return _known["hash"]
 
 

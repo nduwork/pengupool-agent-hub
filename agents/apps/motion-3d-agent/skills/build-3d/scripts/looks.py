@@ -329,6 +329,8 @@ class Look:
         x, y, z = key_from
         if self.name == "real":
             rig = (("Key", (x * 1.2, y, z * 0.75), 4.2, "#FFF1DE", 1.5 if dark else 6, True), ("Rim", (-x * 1.2, -y * 0.5, z * 0.4), 2.6 if dark else 10.0, "#7FA8FF" if dark else "#C4D4FF", 6, True))
+            if dark:  # the side away from the strong light stays readable
+                rig += (("Fill", (-x, y, -z * 0.35), 0.45, "#A9C2FF", 40, True),)
             ambient, sky = (0.05, "#5A78C8") if dark else (0.3, "#C9D6F2")
         elif self.round:
             rig = (("Key", key_from, 3.8, "#FFE6C4", 11, True), ("Fill", (-x, y, z * 0.5), 0.75, "#CFE0FF", 60, False),

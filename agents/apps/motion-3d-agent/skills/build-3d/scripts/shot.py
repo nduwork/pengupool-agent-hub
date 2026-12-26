@@ -27,6 +27,7 @@ NOTE, WORDS = 0.045, 0.05  # font sizes as shares of the height of a wide pictur
 
 WIND = 0.018  # thickness of the arrows of X.wind as a share of the height of the picture: 13 pixels of 720
 SHORTEST, LONGEST = 1.2, 25.0  # seconds a step may last
+PUSH, DRIFT = (0.012, 0.15), (0.35, 12.0)  # look real, for each second of a picture: how much closer, and at most; degrees to the right, and the seconds that count at most
 LEAD = 0.12  # seconds a label shows before its word: measured word times can be about 0.1 s late
 
 
@@ -95,6 +96,7 @@ class Shot(Stage):
         self.quiet, self.open, self.stands = mute or self.voice is None, None, {}
         self.place_name, self.done = place, False
         self.unsure = set()  # parts whose dot may move to another spot
+        self.halves = {}  # {3.5: the frame in step 3 on which its second picture begins}
         self.cuts = {}  # {step: {"points": what the picture holds, or None for whole parts, "above", "side": degrees}}: the camera cuts there and does not move
         self.plan = {k: [] for k in ("support", "wheels", "vehicles", "talking", "attached", "solids", "may_touch", "feet", "joints", "whole", "in_frame")}
         self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd, self.loose, self.dots, self.outer, self.driven, self.turned, self.meshed = {}, {}, [], [], [], {}, [], False, [], [], [], [], {}, {}, set(), {}, set()
@@ -127,10 +129,24 @@ class Shot(Stage):
 
     # --- time ---
     def step(self, n):
-        """(first frame, last frame) of step n, counted from 1."""
+        """(first frame, last frame) of step n, counted from 1. 3.5 is the second picture of step 3, after the pause in its line."""
+        if n in self.halves:
+            return self.halves[n], self.spans[int(n) - 1][1]
         if not 1 <= n <= len(self.spans):
             raise ValueError(f"there is no step {n}: this shot has {len(self.spans)}")
         return self.spans[n - 1]
+
+    def pause(self, n):
+        """Where a second picture of step n can begin: in the longest silence of a quarter second or more in the middle half of its line, or None."""
+        (a, b), quiet, runs = self.step(n), 0, []
+        for f in range(a, b + 1) if self.voice else ():
+            if self.voice["mouth"][f - 1] < 0.02:
+                quiet += 1
+                continue
+            if quiet >= self.fps / 4 and a + (b - a) / 4 <= f <= b - (b - a) / 4:
+                runs.append((-quiet, abs(f - (a + b) / 2), f))
+            quiet = 0
+        return min(runs)[2] - min(6, -min(runs)[0]) if runs else None
 
     def there(self, n):
         """The frame of step n on which a camera that moves in this step has arrived."""
@@ -532,7 +548,7 @@ class Shot(Stage):
         for n, parts in views:
             self._known(*parts)
             until = min([m for m, _ in views if m > n], default=len(self.steps) + 1)
-            named = [p for _, ps, _ in self.steps[n - 1:until - 1] for p in ps]  # what these steps point at must be in the picture too
+            named = [p for _, ps, _ in self.steps[int(n) - 1:math.ceil(until) - 1] for p in ps]  # what these steps point at must be in the picture too
             self.views.append((n, self.subjects if set(parts) >= set(self.subjects) else list(dict.fromkeys([*parts, *named])), self.step(n)[0], self.step(n)[0] if n in self.cuts else self.there(n)))
             for w in beside + over:
                 if w["step"] == n:  # words over a thing go along with it: room for them is made only where the camera stops
@@ -594,6 +610,18 @@ class Shot(Stage):
                     back += (1 - smooth((self.frames - f0) / min(f1 - f0, 1.5 * self.fps if n else 1e9))) / len(moves)
                 at, aim = (np.array(p) for p in wide)
                 self.camera(aim + (at - aim) * (1 + 0.07 * back)[:, None], np.broadcast_to(aim, (len(self.frames), 3)), self.lens)
+            starts = [0] + [k for k, v in enumerate(self.views) if k and v[0] in self.cuts]
+            if self.look == "real" and len(starts) == len(self.views):  # each picture ends as it was laid out, and comes there from farther back and from the left
+                at, aim = self.path("Camera"), np.empty((len(self.frames), 3))
+                for k, end in zip(starts, [self.views[n][2] - self.first for n in starts[1:]] + [len(self.frames)]):
+                    on = slice(self.views[k][2] - self.first, end)
+                    left = np.linspace((end - on.start) / self.fps, 0, end - on.start)  # seconds still to go
+                    a = np.radians(-left * min(1, DRIFT[1] / left[0]) * DRIFT[0])
+                    d, aim[on] = at[on] - stops[k][1], stops[k][1]
+                    turned = np.stack([d[:, 0] * np.cos(a) - d[:, 1] * np.sin(a), d[:, 0] * np.sin(a) + d[:, 1] * np.cos(a), d[:, 2]], axis=1)
+                    at[on] = aim[on] + turned * (1 + left * min(PUSH[0], PUSH[1] / left[0]))[:, None]
+                self.camera(at, aim, self.lens)
+                return
             # it never stands quite still: a slow move forward over the whole shot, along its own line of sight
             far = self.path("Camera")
             way = np.stack([self.world("Camera", i)[:3, 2] for i in range(len(self.frames))])

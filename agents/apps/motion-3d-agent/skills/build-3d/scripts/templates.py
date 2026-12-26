@@ -24,6 +24,7 @@ from matter import LIFT
 from shot import Shot
 from stage import angles
 
+LONG = 7.0  # seconds that one picture of a layer may stand; a longer line gets a second one
 TURNED = np.radians(28)
 
 
@@ -117,12 +118,18 @@ def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1
     return _done(st, name, 1.65, close=_layer_views(st, name, {p[0]: st.sheet.size(p[0], measure) for p in parts}, views))
 
 
+def _reading(st, words):
+    """Frames that a label needs, as the check counts them."""
+    return math.ceil(st.fps * max(1.0, 0.5 + 0.3 * len(words.split()))) + 1
+
+
 def _layer_views(st, name, size, views):
     """Cuts between pictures of one cut-open body: [(step, "wide"), (step, "close", part), (step, "inside", part)], each until the next.
     close: the place on a cut face where this layer shows. inside: from above, into the opening, as far as this layer reaches.
     None: a wide view first and wherever a step names no layer, else the layer it names. Labels belong to one view; a wide one names again all that was named."""
     layer, last = list(size), len(st.steps)
     st.reveal = "give that step its own row in VIEWS; if it has one, let that row name this layer, or write \"wide\""
+    own = views is not None
     if views is None:
         views = []
         for n, (_, named, _) in enumerate(st.steps, 1):
@@ -147,6 +154,14 @@ def _layer_views(st, name, size, views):
             raise ValueError(f"VIEWS: the rows of step {a[0]} and step {b[0]} show the same picture, and a cut between them looks like a slip: leave the second out")
     if not any(v[1] == "wide" for v in views):
         raise ValueError("VIEWS: show the whole thing at least once: (1, \"wide\")")
+    if st.look == "real" and not own:  # a long line about one layer: in its pause, the other picture of it; the innermost one is seen whole already
+        for n, (_, named, _) in enumerate(st.steps, 1):
+            on, now, after = [p for p in layer if p in named], [v for v in views if v[0] <= n][-1], [v[1:] for v in views if v[0] == n + 1]
+            other = ("close" if now[1] == "inside" else "inside", now[-1])
+            f0, f1 = st.step(n)
+            if on == [now[-1]] != layer[-1:] and (f1 - f0 + 1) / st.fps > LONG and other not in after and st.pause(n):
+                st.halves[n + 0.5] = st.pause(n)
+                views = sorted([*views, (n + 0.5, *other)])
     m, free, out, seen, side = st.world(name + ".body", 0), st.place_name == "space", [], [], 1
     big = np.linalg.norm(m[:3, 0]) * np.abs(st.nodes[layer[0]].mesh.v).max()
     for v, end in zip(views, [v[0] for v in views[1:]] + [last + 1]):
@@ -162,6 +177,7 @@ def _layer_views(st, name, size, views):
                 right = np.array([math.cos(math.radians(look["side"])), -math.sin(math.radians(look["side"])), 0])
                 look["points"] = m[:3, :3] @ mid + m[:3, 3] + w * np.array([(0, 0, 1), (0, 0, -1), right, -right])
                 turn, side = side, -side
+                shade = 0.6 if st.look == "real" and turn < 0 else 0.0  # the strong light comes from the left: the left wall is lit near its rim only
             else:
                 inner = part == layer[-1]
                 on = q if inner else q[(q[:, 2] > -k) & (q[:, 1] < k - np.abs(q[:, 0]))]
@@ -172,13 +188,18 @@ def _layer_views(st, name, size, views):
                     look["points"] = c + max(1.35, 0.11 * big / np.abs(look["points"] - c).max()) * (look["points"] - c)  # not so near that a tiny core comes before its words, which hang at DEPTH
         st.cuts[n] = look
         out.append((n, [part]))
-        for s in range(n, end):
+        for s in range(int(n), math.ceil(end)):
             for p in st.steps[s - 1][1]:
-                if not any(w["part"] == p and w["step"] >= n for w in st.wanted):
-                    st.label(p, step=s, until=end - 1, not_before=st.step(s)[0] + 4)
+                if not any(w["part"] == p and w["f1"] >= st.step(n)[0] for w in st.wanted):
+                    st.label(p, step=s, until=math.ceil(end) - 1, not_before=max(st.step(s)[0], st.step(n)[0]) + 4)
+                    if end in st.halves:  # it leaves with its picture; its word may be spoken so late that nobody could read it before the cut: then it comes with the next one
+                        st.wanted[-1]["f1"] = st.halves[end] - 1
+                        if st.halves[end] - st.wanted[-1]["f0"] < _reading(st, st.wanted[-1]["words"]):
+                            del st.wanted[-1]
+                            continue
                     if spot and p == part:
                         st.wanted[-1].update(side="right" if turn > 0 else "left",  # away from the middle, so that its line crosses no other layer
-                                             others=[(True, mid + (0.004 * layer.index(part) + 0.002) * np.array([-turn, -1, 0]) / math.sqrt(2))])  # its dot lies on the cut, not on the outside
+                                             others=[(True, mid * (1 + shade * spot[1] / np.linalg.norm(mid)) + (0.004 * layer.index(part) + 0.002) * np.array([-turn, -1, 0]) / math.sqrt(2))])  # its dot lies on the cut, not on the outside
                     elif kind != "wide" and p == part == layer[-1]:  # it is whole: its dot lies where it faces the camera
                         e = math.radians(look["above"])
                         top = q[:, 2].max() / 2  # half way up what the opening shows of it: a pin is pointed at in its middle, not at its tip
@@ -191,7 +212,7 @@ def _layer_views(st, name, size, views):
             for k, p in enumerate(back):
                 st.label(p, step=n, until=end - 1, not_before=st.step(n)[0] + 6 + 8 * k)
             a, b, back = st.step(n)[0], st.step(end - 1)[1], st.wanted[len(st.wanted) - len(back):]
-            read = [math.ceil(st.fps * max(1.0, 0.5 + 0.3 * len(w["words"].split()))) + 1 for w in back]  # frames that each needs, as the check counts them
+            read = [_reading(st, w["words"]) for w in back]
             if any(w["f0"] + r > b for w, r in zip(back, read)):  # a short step: closer together, or all at once
                 room = b - max(read) - a
                 if room < 2:
@@ -733,9 +754,9 @@ def _done(st, name, tall, close=None, dim=0.45, stay=True, **layout):
     st.point_out(stay, dim=dim)
     views = [close] if isinstance(close, tuple) else list(close or [])
     for n, v in enumerate(views):
-        if not (isinstance(v, tuple) and len(v) == 2 and isinstance(v[0], int) and v[1] and not isinstance(v[1], str)):
+        if not (isinstance(v, tuple) and len(v) == 2 and (isinstance(v[0], int) or v[0] in st.halves) and v[1] and not isinstance(v[1], str)):
             raise ValueError(f"CLOSE: write (3, [\"Crank\", \"Rod\"]), or a list of them, not {v!r}")
-        if not (views[n - 1][0] if n else 0 if st.cuts else 1) < v[0] <= len(st.steps):
+        if not (views[n - 1][0] if n else 0 if st.cuts else 1) < v[0] < len(st.steps) + 1:  # 3.5 is the second picture of step 3
             raise ValueError(f"CLOSE: the steps must go up, from step 2 to step {len(st.steps)}: step {v[0]} does not fit")
     st.finish(views=views, **layout)
     if views:  # the whole stays in the picture until the camera moves in, then the parts of each view

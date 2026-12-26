@@ -658,6 +658,13 @@ def main():
                 used = {st.paints[k]["matter"] for n in st.nodes.values() for k in n.paint}
                 assert st.look == "real" and {"rock", "molten", "metal"} <= used and st.lamps, (st.look, used)
                 assert matter.CLOCK * 7 * LONGEST < 1e-3, "molten metal drifts out of its place in a long shot"  # 7 steps, as plan-3d allows
+                eye, starts = st.path("Camera"), [st.step(n)[0] - 1 for n in sorted(st.cuts)] + [len(st.frames)]
+                for a, b in zip(starts, starts[1:]):  # every picture moves in and to the right, evenly, and never turns back at a cut
+                    way = np.diff(eye[a:b], axis=0)
+                    right, back = st.world("Camera", a)[:3, 0], st.world("Camera", a)[:3, 2]
+                    assert (way @ right > 0).all() and (way @ back < 0).all(), f"the camera turns back within frames {a} to {b}"
+                    pace = np.linalg.norm(way, axis=1)
+                    assert pace.max() < 1.25 * pace.min(), f"the camera is not steady: {pace.min():.5f} to {pace.max():.5f}"
                 torn = st.nodes["Convection"].torn
                 assert torn.min() == 0 and torn.max() > 0.5, "the relief must end at the edges of its layer"
                 labels = {n.name for n in st.nodes.values() if n.role == "label"}
@@ -665,9 +672,48 @@ def main():
                 assert not any(x[0] == "FAIL" for x in run(os.path.join(d, "scene.py"), make_checks.make(st))[0])
                 assert all(st.nodes[n + ".edge"].text == st.nodes[n + ".text"].text and st.nodes[n].unseen and n + ".disc" not in st.nodes for n in ("Step1", "Step2")), "in space the letters stand open"
                 assert all(np.isfinite(p.mesh.v).all() for p in st.nodes.values() if p.mesh is not None), "a part without a size"
-                boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 4))
+                long = shot(d, open(os.path.join(d, "scene.py")).read(), rows, [4, 9, 4, 4])
+                spoken = json.load(open(path := os.path.join(d, "voice.json")))
+                a, b, quiet = 4 * st.fps + 1, 13 * st.fps, round(st.fps * 0.4)
+                for at, share, want in ((0.5, 1, 1), (0.1, 1, 0), (0.5, 0.5, 0)):  # a pause in the middle, one at the start, one that is too short
+                    spoken["mouth"] = [0.5] * spoken["frames"]
+                    f0 = a + round(at * (b - a))
+                    spoken["mouth"][f0 - 1:f0 - 1 + round(quiet * share)] = [0.0] * round(quiet * share)
+                    json.dump(spoken, open(path, "w"))
+                    two = load(long)
+                    assert len(two.halves) == want, (at, share, two.halves)
+                    if want:
+                        assert f0 <= two.halves[2.5] < f0 + quiet and make_checks.make(two)["cuts"]["frames"][1] == two.halves[2.5], "the cut lies in the pause"
+                        found = run(long, make_checks.make(two))[0]
+                        assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
+                said = lambda s, at: json.dump({**s, "mouth": [0.0 if at < i / s["fps"] < at + 0.5 else 0.5 for i in range(s["frames"])]}, open(path, "w"))  # noqa: E731
+                real = look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]')
+                ends = shot(d, re.sub(r"(?ms)^STEPS = .*?^# END", 'STEPS = [("Inside the Sun", None), ("Fusion here powers the Sun", "Core"), ("Hot gas rises and sinks here", "Convection")]\n# END', real), rows, [4, 4, 9])
+                said(json.load(open(path)), 12)
+                last = load(ends)
+                assert list(last.halves) == [3.5] and len(last.views) == 4, ("the last line gets a second picture too", last.halves)
+                wordy = shot(d, real, rows, [4, 9, 4, 4])
+                said(json.load(open(path)), 8.5)
+                cut = load(wordy).halves[2.5]
+                spoken = json.load(open(path))
+                for when, want in ((1.0, 1), (-0.3, 1), (-3.5, 2)):  # the name of the layer is spoken after the cut, right before it, and early
+                    json.dump({**spoken, "cues": {"convection zone": cut + round(when * spoken["fps"])}}, open(path, "w"))
+                    st = load(wordy)
+                    seen = [(w["f0"], w["f1"]) for w in st.wanted if w["part"] == "Convection" and w["f0"] < st.step(3)[0]]
+                    assert len(seen) == want and seen[-1][0] >= cut and all(f1 - f0 >= 1.4 * st.fps and (f1 < cut or f0 >= cut) for f0, f1 in seen), ("a label that comes too late for the first picture comes with the second", when, cut, seen)
+                    assert not any(x[0] == "FAIL" for x in run(wordy, make_checks.make(st))[0]), when
+                five = shot(d, real, [{**r, "words": ["Hot gas rises up here", *r["words"][1:]]} if r.get("part") == "Convection" else r for r in rows], [4, 7.05, 4, 4])
+                said(json.load(open(path)), 4 + 1.28)
+                st = load(five)
+                seen = [w["f0"] >= st.halves[2.5] for w in st.wanted if w["part"] == "Convection" and w["f0"] < st.step(3)[0]]
+                assert seen == [True], ("five words, no cue and an early pause: too short before the cut", st.halves, seen)
+                far = lambda s: max(np.linalg.norm(np.asarray(p.points_at[1], float).reshape(-1, 3)[0]) for p in s.nodes.values() if hasattr(p, "points_at") and p.points_at[0] == "Radiative")  # noqa: E731
+                lit, plain = far(load(shot(d, real, rows, 4))), far(load(shot(d, source, rows, 4)))
+                assert lit > plain + 0.05, f"on the shaded left wall the dot stands near the rim, where the light reaches: {lit:.2f}, not {plain:.2f}"
+                boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 13))
                 assert "Step1.edge" in boxed.nodes and "Step1.disc" not in boxed.nodes and boxed.nodes["Step1"].unseen and boxed.paints["Label.ink"]["base"] == "#FFFFFF", "in the dark studio the letters stand open and white"
-                assert not any("real materials" in str(x) for x in run(os.path.join(d, "scene.py"), make_checks.make(boxed))[0]), "the studio is ready"
+                found = run(os.path.join(d, "scene.py"), make_checks.make(boxed))[0]
+                assert not any("real materials" in str(x) or x[1] == "20 framing" for x in found), ("the studio is ready, and a long slow turn is no slant", found)
                 assert "Step1.shade" not in boxed.nodes and any(n.endswith(".shade") for n in boxed.nodes), [n for n in boxed.nodes if n.endswith(".shade")]
                 for place, ink in (("outdoors", "#10172B"), ("indoors", "#10172B"), ("underwater", "#FFFFFF")):
                     st = load(shot(d, look('[("Convection", "paste"), ("Radiative", "gel"), ("Core", "metal")]').replace('PLACE = "space"', f'PLACE = "{place}"'), rows, 4))
