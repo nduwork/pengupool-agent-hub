@@ -268,6 +268,10 @@ def judge(st, checks):
         if p.shadow and st.shines(p):
             bad("19 flicker", p.name, 0, "a light or a flat symbol casts a shadow", "WARN")
 
+    # 20 the look `real` is judged by eye in these two places only: a bright lawn or sky throws its colour on metal
+    where = getattr(st, "place_name", "studio")
+    if st.look == "real" and where not in ("space", "studio"):
+        bad("20 framing", "PLACE", 0, f"real materials are ready for space and studio only, not for {where}", "WARN")
     # 20 framing: declared subjects stay in the picture, in front of the camera and large enough
     if "Camera" not in st.nodes:
         bad("20 framing", "Camera", 0, "the scene has no camera")

@@ -17,6 +17,7 @@ import explain as X
 import places
 import shapes as S
 import sheet
+from matter import DEFAULT as MATTER
 from audit import Mesh, behind, corners, crossed, first_hit, project, raster, ray
 from motion import smooth, track
 from stage import Stage
@@ -162,14 +163,41 @@ class Shot(Stage):
 
     def part(self, name, mesh, colour, parent=None, at=(0, 0, 0), turn=(0, 0, 0), **more):
         """Add a part with a colour such as "#E8483F"; the paint is made for you."""
-        colours = [colour] if isinstance(colour, str) else list(colour or [])  # two for a mesh from S.painted
+        one = isinstance(colour, str) or isinstance(colour, (tuple, list)) and colour and str(colour[0]) in MATTER and (isinstance(colour, tuple) or mesh is not None and not max(mesh.m, default=0))
+        colours = [colour] if one or not isinstance(colour, (tuple, list, type(None))) else list(colour or [])  # two for a mesh from S.painted
+        colours, matter = zip(*map(self._matter, colours)) if colours else ([], [])
         for c in colours if mesh is None else colours or [colour]:
-            if not (isinstance(c, str) and len(c) == 7 and c[0] == "#"):
+            if not (isinstance(c, str) and re.fullmatch("#[0-9A-Fa-f]{6}", c)):
                 raise ValueError(f"{name!r}: colour must look like \"#E8483F\", not {c!r}")
         if mesh is not None and max(mesh.m, default=0) >= len(colours):
             raise ValueError(f"{name!r}: this mesh has {max(mesh.m) + 1} colours: give [\"#base\", \"#pattern\"]")
-        paint = {k: more.pop(k) for k in ("rough", "glow", "shell", "flat") if k in more}
-        return self.add(name, mesh, [self.colour(c, **paint) for c in colours] or None, parent, at, turn, **more)
+        paint = {k: more.pop(k) for k in ("rough", "glow", "shell", "flat", "relief") if k in more}
+        return self.add(name, mesh, [self.colour(c, **{**paint, **m}) for c, m in zip(colours, matter)] or None, parent, at, turn, **more)
+
+    def _matter(self, c):
+        """What an author wrote for a colour -> (colour, more for the paint): "#E8483F", "rock", ("rock", "#8C2F22"), ("metal", "#FFE3A6", 0.5) or "earth.png"."""
+        name, *more = c if isinstance(c, (tuple, list)) and c else (c,)
+        picture = isinstance(c, str) and re.search(r"\.(png|jpe?g|webp|tiff?|gif|bmp|exr|hdr)$", c, re.I)
+        if (picture or str(name) in MATTER) and self.look != "real":
+            raise ValueError(f"material: {c!r} works only in the template layers, when PARTS names a material; write a colour such as \"#E8483F\"")
+        if str(name) in MATTER:
+            if len(more) > 2 or more[1:] and not (isinstance(more[1], (int, float)) and 0 <= more[1] <= 2):
+                raise ValueError(f"material: write (\"{name}\", \"#8C2F22\", 0.5): the last number is how much it glows by itself, 0 to 2; not {c!r}")
+            return (more or [MATTER[name]])[0], {"matter": name, "glow": (more[1:] or [0.0])[0]}
+        if picture:
+            if not c.lower().endswith((".png", ".jpg")):
+                raise ValueError(f"material: {c!r}: a picture must be a .png or a .jpg file; save it as one of them")
+            if os.path.isabs(c) or ".." in c.split("/"):
+                raise ValueError(f"material: {c!r}: put the picture beside scene.py and write only its name")
+            if not os.path.isfile(os.path.join(self.folder, c)):
+                raise ValueError(f"material: there is no picture {c!r} beside scene.py")
+            with open(os.path.join(self.folder, c), "rb") as f:
+                if not f.read(8).startswith((b"\x89PNG", b"\xff\xd8")):
+                    raise ValueError(f"material: {c!r} holds no PNG or JPEG picture: ask for the file again")
+            return "#808080", {"matter": "picture", "file": os.path.join(self.folder, c)}
+        if isinstance(c, str) and c.isidentifier():
+            raise ValueError(f"material: there is no {c!r}. Ready are: {', '.join(MATTER)}; or write a colour such as \"#E8483F\"")
+        return c, {}
 
     def make(self, name, build):
         """Run the author's build(st, name). A pivot called `name` is there already, or the thing itself takes its place;
@@ -208,7 +236,7 @@ class Shot(Stage):
 
     def colour(self, colour, **paint):
         """The name of a paint in this colour, for X.flow and other calls that want one."""
-        key = colour + "".join(f" {k}{v:g}" for k, v in paint.items())  # :g, for Blender crashes on a name that ends in a dot and ten digits or more
+        key = colour + "".join(f" {k}{os.path.relpath(v, self.folder) if k == 'file' and v else v if isinstance(v, str) else format(v, 'g')}" for k, v in paint.items())  # :g, for Blender crashes on a name that ends in a dot and ten digits or more
         if key not in self.paints:
             self.paint(key, colour, **paint)
         return key
@@ -309,6 +337,8 @@ class Shot(Stage):
         """For every step: label the parts it names; while it lasts, light them up and dim the parts beside them.
         stay=False: a label leaves with its step, or with the last of the steps in a row that name its part."""
         named = {n: parts for n, (_, parts, _) in enumerate(self.steps, 1)}
+        if self.look == "real":  # its close views and its light do that, and a colour that changes makes each picture slow
+            glow = dim = 0
         for n in named:
             for p in named[n]:
                 mine = [w for w in self.wanted if w["part"] == p]
@@ -326,7 +356,7 @@ class Shot(Stage):
                 up = self.nodes[p].parent
                 rest = [k for q in self.nodes.values() if up and q.parent == up and q.name not in named[n] for k in self.family(q.name)]
                 for names, ch, much in ((self.family(p), "glow", glow), (rest, "dim", dim)):
-                    for k in names:
+                    for k in names if much or self.look != "real" else ():
                         if self.nodes[k].mesh is not None and self.nodes[k].role == "":
                             self.move(k, **{ch: np.maximum(self.channels.get((k, ch), 0), much * on)})
 
@@ -647,7 +677,12 @@ class Shot(Stage):
                 X.label(self, f"Step{n}", "\n".join(caption), (0.5, 0.9525 - self.words * (1.2 * len(caption) + 0.5) / 2), f0=a if n > 1 else -20, f1=b if n < len(self.spans) else self.last + 20, step=n if many > 1 else None, height=self.words)
                 self._context(f"Step{n}", a)
         if scale:
-            X.label(self, "Note", self._note(scale), (0.94, 0.06), height=self.note)
+            note, hide = self._note(scale), np.zeros(len(self.frames))
+            told = {p for p in {q for n, ps, *_ in self.views if self.cuts.get(n, {}).get("points") is not None for q in ps} | {w["part"] for w in self.wanted} if re.search(rf"\b{re.escape(self.sheet.words(p).split(':')[0].strip())}\b", note, re.I)}
+            for (n, parts, a, _), end in zip(self.views, ends):  # a note about one part leaves the close views of the others free
+                if told and self.cuts.get(n, {}).get("points") is not None and not told & set(parts):
+                    hide[a - self.first:end - self.first] = 1
+            X.label(self, "Note", note, (0.94, 0.06), height=self.note, hide=hide)
             if any(v.get("points") is not None for v in self.cuts.values()):  # a close view fills the corner too
                 self.nodes["Note"].over = {k for n in self.subjects for k in self.family(n)}
         self.done = True

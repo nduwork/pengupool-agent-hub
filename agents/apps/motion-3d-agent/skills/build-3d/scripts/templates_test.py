@@ -22,7 +22,9 @@ import sheet  # noqa: E402
 import to_blender  # noqa: E402
 import explain as X  # noqa: E402
 import parts  # noqa: E402
+import matter  # noqa: E402
 import templates as T  # noqa: E402
+from shot import LONGEST  # noqa: E402
 from preflight import load, run  # noqa: E402
 from stage import Stage  # noqa: E402
 
@@ -651,6 +653,62 @@ def main():
                 found = run(path, checks)[0]
                 assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
                 print("ok  layers: small layers")
+                look = lambda new: re.sub(r"(?m)^PARTS = .*$", "PARTS = " + new, source)  # noqa: E731
+                st = load(shot(d, look('[("Convection", ("rock", "#8E3A22"), ("metal", "#D9A050")), ("Radiative", "molten"), ("Core", ("metal", "#FFE9BE", 0.9))]'), rows, 4))
+                used = {st.paints[k]["matter"] for n in st.nodes.values() for k in n.paint}
+                assert st.look == "real" and {"rock", "molten", "metal"} <= used and st.lamps, (st.look, used)
+                assert matter.CLOCK * 7 * LONGEST < 1e-3, "molten metal drifts out of its place in a long shot"  # 7 steps, as plan-3d allows
+                torn = st.nodes["Convection"].torn
+                assert torn.min() == 0 and torn.max() > 0.5, "the relief must end at the edges of its layer"
+                labels = {n.name for n in st.nodes.values() if n.role == "label"}
+                assert not [c for c in st.channels if c[1] in ("glow", "dim") and c[0] not in labels], "a colour that changes makes each picture slow"
+                assert not any(x[0] == "FAIL" for x in run(os.path.join(d, "scene.py"), make_checks.make(st))[0])
+                assert all(st.nodes[n + ".edge"].text == st.nodes[n + ".text"].text and st.nodes[n].unseen and n + ".disc" not in st.nodes for n in ("Step1", "Step2")), "in space the letters stand open"
+                assert all(np.isfinite(p.mesh.v).all() for p in st.nodes.values() if p.mesh is not None), "a part without a size"
+                boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 4))
+                assert "Step1.edge" in boxed.nodes and "Step1.disc" not in boxed.nodes and boxed.nodes["Step1"].unseen and boxed.paints["Label.ink"]["base"] == "#FFFFFF", "in the dark studio the letters stand open and white"
+                assert not any("real materials" in str(x) for x in run(os.path.join(d, "scene.py"), make_checks.make(boxed))[0]), "the studio is ready"
+                assert "Step1.shade" not in boxed.nodes and any(n.endswith(".shade") for n in boxed.nodes), [n for n in boxed.nodes if n.endswith(".shade")]
+                for place, ink in (("outdoors", "#10172B"), ("indoors", "#10172B"), ("underwater", "#FFFFFF")):
+                    st = load(shot(d, look('[("Convection", "paste"), ("Radiative", "gel"), ("Core", "metal")]').replace('PLACE = "space"', f'PLACE = "{place}"'), rows, 4))
+                    assert st.look == "real" and st.paints["Label.ink"]["base"] == ink, (place, st.paints["Label.ink"]["base"])
+                    found = run(os.path.join(d, "scene.py"), make_checks.make(st))[0]
+                    assert not any(x[0] == "FAIL" and x[1] == "21 labels" for x in found), place
+                    assert [x[0] for x in found if "real materials" in str(x)] == ["WARN"], place
+                assert st.nodes["Convection"].torn.max() > 0.5, "paste has a relief too"
+                pin = load(shot(d, re.sub(r"(?m)^SHAPE, HALF = [^#\n]*", "SHAPE, HALF = lambda s: S.cylinder((0, 0, 0), 0.46 * s, 0.86 + 0.14 * s, 'Z'), (0.46, 0.46, 1.0)  ", look('[("Convection", "metal"), ("Radiative", "gel"), ("Core", "metal")]')), [{**r, "number": 15} if r.get("part") == "Core" else r for r in rows], 4))
+                spots = [np.asarray(p.points_at[1], float).reshape(-1, 3)[0][2] for p in pin.nodes.values() if hasattr(p, "points_at") and p.points_at[0] == "Core"]
+                top = pin.nodes["Core"].mesh.v[:, 2].max()
+                assert spots and all(0.25 * top < z < 0.75 * top for z in spots), f"a pin is pointed at in its middle: {spots} of {top}"
+                for words, there in (("Convection zone not to scale", [1, 0, 0]), ("Model, not to scale", [1, 1, 1]), ("Sun not to scale", [1, 1, 1])):  # in the close views of Convection, Radiative and Core
+                    st = load(shot(d, source, [*rows, {"shown": "not to scale", "note": "a test", "words": words, "check": "note"}], 4))
+                    assert [int(st.value("Note", "fade", st.step(n)[k] - 1) < 0.5) for n in (2, 3, 4) for k in (0, 1)] == [t for t in there for _ in (0, 1)] and st.value("Note", "fade", 0) < 0.5, words
+                assert load(shot(d, source, rows, 4)).look == "round"
+                for core in (5, 12, 25):  # rock comes forward as a whole: never so far that it hides what lies under it, and the words stay before it
+                    small = load(shot(d, look('[("Convection", "#8A5A44"), ("Radiative", "rock"), ("Core", "metal")]'), [{**r, "number": core} if r.get("part") == "Core" else r for r in rows], 4))
+                    lift = small.paints[small.nodes["Radiative"].paint[0]]["relief"] * 0.116  # the most that was measured, for a whole relief
+                    assert 0 < lift < 0.4 * core / 100, (core, lift)
+                    i = small.last - small.first
+                    near = audit.project(small, small.verts("Core", i), i)[1].min()
+                    assert near > X.DEPTH, f"a core of {core}% comes before its words: {near:.3f} m from the camera"
+                with open(os.path.join(d, "page.png"), "w") as f:
+                    f.write("<html>")
+                for new, say in (("wood", "there is no 'wood'"), ("sun.png", "no picture 'sun.png'"), ("page.png", "holds no PNG"), ("sun.webp", "must be a .png"), ("../sun.png", "beside scene.py"), ("/sun.png", "beside scene.py")):
+                    refused(f"layers: material {new}", d, look(f'[("Convection", "{new}"), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", say)
+                refused("layers: too much glow", d, look('[("Convection", ("rock", "#8E3A22", 9)), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", "0 to 2")
+                refused("layers: a glow as text", d, look('[("Convection", ("rock", "#8E3A22", "1")), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", "0 to 2")
+                for bad in ("None", "3", "()", "'#GGGGGG'"):
+                    refused(f"layers: colour {bad}", d, look(f'[("Convection", {bad}), ("Radiative", "rock"), ("Core", "#FFF3B0")]'), rows, "#E8483F", "not ")
+                st = load(shot(d, look('[("Convection", ["rock", "#00FF00"]), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, 4))
+                assert st.look == "real" and [st.paints[k]["base"] for k in st.nodes["Convection"].paint] == ["#00FF00"], "a list is as good as round brackets"
+                st = load(shot(d, source, rows, 4))
+                for new in ("rock", "sun.png"):
+                    try:
+                        st.part("Other", shapes.ball(1), new)
+                        raise AssertionError(f"{new} was taken in the look round")
+                    except ValueError as e:
+                        assert "only in the template layers" in str(e), e
+                print("ok  layers: ready materials turn on the look real")
             refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^(PLACE|EVENTS)\b.*\n", "", source), rows, "not defined")
     print("templates selftest: every template builds at every length and size")
     return 0

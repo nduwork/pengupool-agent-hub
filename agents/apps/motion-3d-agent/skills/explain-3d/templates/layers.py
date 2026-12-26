@@ -13,6 +13,7 @@ STEPS = [("Inside the Sun", None), ("Hot gas rises and sinks here", "Convection"
 # END
 
 # CHANGE PARTS: the thing's name, and its layers from the outside in: (part, colour). facts.json gives their sizes
+# For real materials write "rock", "paste", "gel", "molten" or "metal" in place of a colour: templates.md says which one
 NAME = "Sun"
 PARTS = [("Convection", "#F47C20"), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]
 SHAPE, HALF = None, (1, 1, 1)  # None is a ball; else share -> body, and how far the full body reaches along x, y, z
