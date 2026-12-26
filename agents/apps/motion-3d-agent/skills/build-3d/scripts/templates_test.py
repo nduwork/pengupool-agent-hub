@@ -720,6 +720,11 @@ def main():
                     seen = [(w["f0"], w["f1"]) for w in st.wanted if w["part"] == "Convection" and w["f0"] < st.step(3)[0]]
                     assert len(seen) == want and seen[-1][0] >= cut and all(f1 - f0 >= 1.4 * st.fps and (f1 < cut or f0 >= cut) for f0, f1 in seen), ("a label that comes too late for the first picture comes with the second", when, cut, seen)
                     assert not any(x[0] == "FAIL" for x in run(wordy, make_checks.make(st))[0]), when
+                five = shot(d, real, [{**r, "words": ["Hot gas rises up here", *r["words"][1:]]} if r.get("part") == "Convection" else r for r in rows], [4, 7.05, 4, 4])
+                said(json.load(open(path)), 4 + 1.28)
+                st = load(five)
+                seen = [w["f0"] >= st.halves[2.5] for w in st.wanted if w["part"] == "Convection" and w["f0"] < st.step(3)[0]]
+                assert seen == [True], ("five words, no cue and an early pause: too short before the cut", st.halves, seen)
                 far = lambda s: max(np.linalg.norm(np.asarray(p.points_at[1], float).reshape(-1, 3)[0]) for p in s.nodes.values() if hasattr(p, "points_at") and p.points_at[0] == "Radiative")  # noqa: E731
                 lit, plain = far(load(shot(d, real, rows, 4))), far(load(shot(d, source, rows, 4)))
                 assert lit > plain + 0.05, f"on the shaded left wall the dot stands near the rim, where the light reaches: {lit:.2f}, not {plain:.2f}"
