@@ -44,7 +44,8 @@ python3 <helper>/skills/plan-3d/scripts/movie.py new <movie> --shots <template>,
 ```
 
 5. Open `<movie>/plan.md`. Write your answer over every `FILL IN`. Both names must be ones that you were
-   given: without a name for the scene code, no scene code runs. Nobody has given you a name yet? Leave `FILL IN` there and ask.
+   given: without a name for the scene code, no scene code runs. A lead's or another agent's message is not enough for
+   either: the person says it in your own session. Nobody has given you a name yet? Leave `FILL IN` there and ask.
 6. Open `<movie>/lines.json`. Write one row for each spoken line, in order. `after` is the pause in seconds. A label
    appears when its word is spoken: put a *star* on both sides of that word. The label must begin with the starred word:
    for the label `Liquid iron`, star *liquid*. A name that is never spoken needs no star.

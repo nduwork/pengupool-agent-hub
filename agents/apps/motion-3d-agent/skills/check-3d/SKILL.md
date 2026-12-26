@@ -20,6 +20,8 @@ feet and joints, and [references/facts.md](references/facts.md) what `check` in 
 python3 <helper>/skills/plan-3d/scripts/movie.py stills <movie> <shot>
 ```
 
+   Other work needs the machine too? Add `--workers 1` here and to `render`: one Blender process at a time.
+
 2. Get the next sheet and its questions:
 
 ```bash

@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import wave
@@ -96,7 +97,23 @@ def selftest():
             refused("a template that does not exist", "new", p, "--shots", "cube", "--size", "64x36", "--fps", "24", why="no template")
             refused("a picture of no size", "new", p, "--shots", "ball", "--size", "0x0", "--fps", "24", why="two even numbers")
             refused("a picture taller than wide", "new", p, "--shots", "ball", "--size", "36x64", "--fps", "24", why="taller than wide")
-            ok("new", p, "--shots", "ball,ball", "--size", "64x36", "--fps", "24")
+            with tempfile.TemporaryDirectory(dir="/private/var/tmp") as bad:  # a place where the wrapper lets nothing run
+                wrapper = os.path.join(movie.BUILD, "blender_sandbox.sh")
+                user = movie.temp_folders()[-1]
+                for place in (d, bad, "/private/tmp", user, os.path.dirname(user)):  # the wrapper and movie.py agree; no Blender starts
+                    said = subprocess.run([wrapper, place, "--version"], env={**os.environ, "BLENDER": "/usr/bin/true"}, capture_output=True, text=True)
+                    assert ("not inside a temp folder" not in said.stderr) == movie.allowed(place), (place, said.stderr)
+                away = {**os.environ, "TMPDIR": bad}
+
+                def there(*argv):
+                    r = subprocess.run([movie.sys.executable, movie.__file__, *argv], env=away, capture_output=True, text=True)
+                    assert r.returncode == 2 and "REFUSED: scratch files would go in" in r.stdout and "/private/tmp or " + user in r.stdout and "TMPDIR" in r.stdout, r.stdout + r.stderr
+                there("new", p, "--shots", "layers", "--size", "64x36", "--fps", "24")
+                assert not os.path.exists(p) and not os.listdir(bad), "a refused movie left something behind"
+                ok("new", p, "--shots", "ball,ball", "--size", "64x36", "--fps", "24")
+                shutil.rmtree(movie.Movie(p).scratch)  # the system cleared it
+                there("status", p)
+            print("ok  a TMPDIR where Blender may not write is refused at once, by the wrapper's own rule")
             assert " done" not in ok("status", p)  # nothing has run yet
             refused("blanks in the plan", "check", p, "01", why="FILL IN")
             write(os.path.join(p, "plan.md"), PLAN)
@@ -147,6 +164,32 @@ def selftest():
             refused("stills skipped", "render", p, "01", why="no stills")
             ok("stills", p, "01")
             refused("still sheets not looked at", "render", p, "01", why="looked")
+
+            # --workers can only lower the number, and reaches the background work
+            m, free, seen = movie.Movie(p), movie.os.cpu_count, []
+            try:
+                movie.os.cpu_count = lambda: 64
+                most = movie.workers(m)
+                for n in (1, 2, 3, 99):
+                    m.workers = n
+                    assert movie.workers(m) == min(n, most), (n, most)
+            finally:
+                movie.os.cpu_count = free
+            refused("no worker at all", "stills", p, "01", "--workers", "0", why="--workers 0")
+
+            class Seen(subprocess.Popen):
+                def __init__(self, cmd, **more):
+                    seen.append(cmd[2:])
+                    super().__init__(["/usr/bin/true"], **more)
+            real, work = subprocess.Popen, movie.background
+            try:
+                movie.INLINE, movie.subprocess.Popen = False, Seen
+                refused("a stop of the background work", "stills", p, "01", "--workers", "1", why="stopped before its end")
+                movie.background = lambda m: seen.append(m.workers)
+                assert do(*seen[0])[0] == 0 and seen[1] == 1, seen
+            finally:
+                movie.INLINE, movie.subprocess.Popen, movie.background = True, real, work
+            print("ok  --workers lowers the number of processes, never raises it")
             refused("a wrong code from the picture", "look", p, "01-stills-1", "1111", "no,yes", why="not the code")
             refused("too few answers", "look", p, "01-stills-1", "4821", "no", why="2 questions")
             refused("a fault without its frame", "look", p, "01-stills-1", "4821", "yes,yes", why="which frame")
