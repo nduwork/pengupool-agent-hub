@@ -686,6 +686,15 @@ def main():
                         assert f0 <= two.halves[2.5] < f0 + quiet and make_checks.make(two)["cuts"]["frames"][1] == two.halves[2.5], "the cut lies in the pause"
                         found = run(long, make_checks.make(two))[0]
                         assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
+                said = lambda s, at: json.dump({**s, "mouth": [0.0 if at < i / s["fps"] < at + 0.5 else 0.5 for i in range(s["frames"])]}, open(path, "w"))  # noqa: E731
+                real = look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]')
+                ends = shot(d, re.sub(r"(?ms)^STEPS = .*?^# END", 'STEPS = [("Inside the Sun", None), ("Fusion here powers the Sun", "Core"), ("Hot gas rises and sinks here", "Convection")]\n# END', real), rows, [4, 4, 9])
+                said(json.load(open(path)), 12)
+                last = load(ends)
+                assert list(last.halves) == [3.5] and len(last.views) == 4, ("the last line gets a second picture too", last.halves)
+                far = lambda s: max(np.linalg.norm(np.asarray(p.points_at[1], float).reshape(-1, 3)[0]) for p in s.nodes.values() if hasattr(p, "points_at") and p.points_at[0] == "Radiative")  # noqa: E731
+                lit, plain = far(load(shot(d, real, rows, 4))), far(load(shot(d, source, rows, 4)))
+                assert lit > plain + 0.05, f"on the shaded left wall the dot stands near the rim, where the light reaches: {lit:.2f}, not {plain:.2f}"
                 boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 13))
                 assert "Step1.edge" in boxed.nodes and "Step1.disc" not in boxed.nodes and boxed.nodes["Step1"].unseen and boxed.paints["Label.ink"]["base"] == "#FFFFFF", "in the dark studio the letters stand open and white"
                 found = run(os.path.join(d, "scene.py"), make_checks.make(boxed))[0]
