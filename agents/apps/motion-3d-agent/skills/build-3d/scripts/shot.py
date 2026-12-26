@@ -96,6 +96,7 @@ class Shot(Stage):
         self.quiet, self.open, self.stands = mute or self.voice is None, None, {}
         self.place_name, self.done = place, False
         self.unsure = set()  # parts whose dot may move to another spot
+        self.halves = {}  # {3.5: the frame in step 3 on which its second picture begins}
         self.cuts = {}  # {step: {"points": what the picture holds, or None for whole parts, "above", "side": degrees}}: the camera cuts there and does not move
         self.plan = {k: [] for k in ("support", "wheels", "vehicles", "talking", "attached", "solids", "may_touch", "feet", "joints", "whole", "in_frame")}
         self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd, self.loose, self.dots, self.outer, self.driven, self.turned, self.meshed = {}, {}, [], [], [], {}, [], False, [], [], [], [], {}, {}, set(), {}, set()
@@ -128,10 +129,24 @@ class Shot(Stage):
 
     # --- time ---
     def step(self, n):
-        """(first frame, last frame) of step n, counted from 1."""
+        """(first frame, last frame) of step n, counted from 1. 3.5 is the second picture of step 3, after the pause in its line."""
+        if n in self.halves:
+            return self.halves[n], self.spans[int(n) - 1][1]
         if not 1 <= n <= len(self.spans):
             raise ValueError(f"there is no step {n}: this shot has {len(self.spans)}")
         return self.spans[n - 1]
+
+    def pause(self, n):
+        """Where a second picture of step n can begin: in the longest silence of a quarter second or more in the middle half of its line, or None."""
+        (a, b), quiet, runs = self.step(n), 0, []
+        for f in range(a, b + 1) if self.voice else ():
+            if self.voice["mouth"][f - 1] < 0.02:
+                quiet += 1
+                continue
+            if quiet >= self.fps / 4 and a + (b - a) / 4 <= f <= b - (b - a) / 4:
+                runs.append((-quiet, abs(f - (a + b) / 2), f))
+            quiet = 0
+        return min(runs)[2] - min(6, -min(runs)[0]) if runs else None
 
     def there(self, n):
         """The frame of step n on which a camera that moves in this step has arrived."""
@@ -522,7 +537,7 @@ class Shot(Stage):
         for n, parts in views:
             self._known(*parts)
             until = min([m for m, _ in views if m > n], default=len(self.steps) + 1)
-            named = [p for _, ps, _ in self.steps[n - 1:until - 1] for p in ps]  # what these steps point at must be in the picture too
+            named = [p for _, ps, _ in self.steps[int(n) - 1:math.ceil(until) - 1] for p in ps]  # what these steps point at must be in the picture too
             self.views.append((n, self.subjects if set(parts) >= set(self.subjects) else list(dict.fromkeys([*parts, *named])), self.step(n)[0], self.step(n)[0] if n in self.cuts else self.there(n)))
             for w in beside + over:
                 if w["step"] == n:  # words over a thing go along with it: room for them is made only where the camera stops

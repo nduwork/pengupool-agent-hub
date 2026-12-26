@@ -672,6 +672,20 @@ def main():
                 assert not any(x[0] == "FAIL" for x in run(os.path.join(d, "scene.py"), make_checks.make(st))[0])
                 assert all(st.nodes[n + ".edge"].text == st.nodes[n + ".text"].text and st.nodes[n].unseen and n + ".disc" not in st.nodes for n in ("Step1", "Step2")), "in space the letters stand open"
                 assert all(np.isfinite(p.mesh.v).all() for p in st.nodes.values() if p.mesh is not None), "a part without a size"
+                long = shot(d, open(os.path.join(d, "scene.py")).read(), rows, [4, 9, 4, 4])
+                spoken = json.load(open(path := os.path.join(d, "voice.json")))
+                a, b, quiet = 4 * st.fps + 1, 13 * st.fps, round(st.fps * 0.4)
+                for at, share, want in ((0.5, 1, 1), (0.1, 1, 0), (0.5, 0.5, 0)):  # a pause in the middle, one at the start, one that is too short
+                    spoken["mouth"] = [0.5] * spoken["frames"]
+                    f0 = a + round(at * (b - a))
+                    spoken["mouth"][f0 - 1:f0 - 1 + round(quiet * share)] = [0.0] * round(quiet * share)
+                    json.dump(spoken, open(path, "w"))
+                    two = load(long)
+                    assert len(two.halves) == want, (at, share, two.halves)
+                    if want:
+                        assert f0 <= two.halves[2.5] < f0 + quiet and make_checks.make(two)["cuts"]["frames"][1] == two.halves[2.5], "the cut lies in the pause"
+                        found = run(long, make_checks.make(two))[0]
+                        assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
                 boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 4))
                 assert "Step1.edge" in boxed.nodes and "Step1.disc" not in boxed.nodes and boxed.nodes["Step1"].unseen and boxed.paints["Label.ink"]["base"] == "#FFFFFF", "in the dark studio the letters stand open and white"
                 assert not any("real materials" in str(x) for x in run(os.path.join(d, "scene.py"), make_checks.make(boxed))[0]), "the studio is ready"
