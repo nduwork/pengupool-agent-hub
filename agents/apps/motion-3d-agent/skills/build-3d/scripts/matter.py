@@ -8,7 +8,7 @@ Relief is made by the renderer: the mesh stays the one that the checks judged.
 import math
 
 DEFAULT = {"rock": "#8A5A44", "paste": "#4A4A4E", "gel": "#9FB4C4", "molten": "#FF8A1E", "metal": "#C9CDD3"}  # every name, and its colour when none is given
-LIFT = {"rock": 0.1, "paste": 0.022}  # how far it stands out of its cut face, at the most. Only the renderer sees it
+LIFT = {"rock": 0.1, "paste": 0.022}  # about how far it stands out of its cut face; rock a sixth more at single points. Only the renderer sees it
 CLOCK = 5e-6  # metres a second: the unseen shift of a part that tells its material the time; so small that to_blender.prove() holds it for the same place through the longest shot. To change a material in every picture is slow
 # ponytail: a molten part that itself moves sideways would stream wildly; give it a clock of its own when a template needs that
 

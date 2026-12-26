@@ -680,13 +680,34 @@ def main():
                 spots = [np.asarray(p.points_at[1], float).reshape(-1, 3)[0][2] for p in pin.nodes.values() if hasattr(p, "points_at") and p.points_at[0] == "Core"]
                 top = pin.nodes["Core"].mesh.v[:, 2].max()
                 assert spots and all(0.25 * top < z < 0.75 * top for z in spots), f"a pin is pointed at in its middle: {spots} of {top}"
-                for words, there in (("Convection zone not to scale", [1, 0, 0]), ("Model, not to scale", [1, 1, 1])):  # in the close views of Convection, Radiative and Core
+                for words, there in (("Convection zone not to scale", [1, 0, 0]), ("Model, not to scale", [1, 1, 1]), ("Sun not to scale", [1, 1, 1])):  # in the close views of Convection, Radiative and Core
                     st = load(shot(d, source, [*rows, {"shown": "not to scale", "note": "a test", "words": words, "check": "note"}], 4))
                     assert [int(st.value("Note", "fade", st.step(n)[k] - 1) < 0.5) for n in (2, 3, 4) for k in (0, 1)] == [t for t in there for _ in (0, 1)] and st.value("Note", "fade", 0) < 0.5, words
                 assert load(shot(d, source, rows, 4)).look == "round"
-                for new, say in (("wood", "there is no 'wood'"), ("sun.png", "no picture 'sun.png'")):
+                for core in (5, 12, 25):  # rock comes forward as a whole: never so far that it hides what lies under it, and the words stay before it
+                    small = load(shot(d, look('[("Convection", "#8A5A44"), ("Radiative", "rock"), ("Core", "metal")]'), [{**r, "number": core} if r.get("part") == "Core" else r for r in rows], 4))
+                    lift = small.paints[small.nodes["Radiative"].paint[0]]["relief"] * 0.116  # the most that was measured, for a whole relief
+                    assert 0 < lift < 0.4 * core / 100, (core, lift)
+                    i = small.last - small.first
+                    near = audit.project(small, small.verts("Core", i), i)[1].min()
+                    assert near > X.DEPTH, f"a core of {core}% comes before its words: {near:.3f} m from the camera"
+                with open(os.path.join(d, "page.png"), "w") as f:
+                    f.write("<html>")
+                for new, say in (("wood", "there is no 'wood'"), ("sun.png", "no picture 'sun.png'"), ("page.png", "holds no PNG"), ("sun.webp", "must be a .png"), ("../sun.png", "beside scene.py"), ("/sun.png", "beside scene.py")):
                     refused(f"layers: material {new}", d, look(f'[("Convection", "{new}"), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", say)
                 refused("layers: too much glow", d, look('[("Convection", ("rock", "#8E3A22", 9)), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", "0 to 2")
+                refused("layers: a glow as text", d, look('[("Convection", ("rock", "#8E3A22", "1")), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", "0 to 2")
+                for bad in ("None", "3", "()", "'#GGGGGG'"):
+                    refused(f"layers: colour {bad}", d, look(f'[("Convection", {bad}), ("Radiative", "rock"), ("Core", "#FFF3B0")]'), rows, "#E8483F", "not ")
+                st = load(shot(d, look('[("Convection", ["rock", "#00FF00"]), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, 4))
+                assert st.look == "real" and [st.paints[k]["base"] for k in st.nodes["Convection"].paint] == ["#00FF00"], "a list is as good as round brackets"
+                st = load(shot(d, source, rows, 4))
+                for new in ("rock", "sun.png"):
+                    try:
+                        st.part("Other", shapes.ball(1), new)
+                        raise AssertionError(f"{new} was taken in the look round")
+                    except ValueError as e:
+                        assert "only in the template layers" in str(e), e
                 print("ok  layers: ready materials turn on the look real")
             refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^(PLACE|EVENTS)\b.*\n", "", source), rows, "not defined")
     print("templates selftest: every template builds at every length and size")

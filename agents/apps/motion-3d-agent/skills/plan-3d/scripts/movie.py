@@ -426,11 +426,23 @@ def run(cmd, log, **more):
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **more)
     with open(log, "a", encoding="utf-8") as f:
         f.write(f"$ {' '.join(cmd)}\n{r.stdout}\nexit {r.returncode}\n")
+    if "gpu: none found" in r.stdout:
+        no_gpu()
     return r.returncode, r.stdout
+
+
+@functools.lru_cache(None)  # once is enough
+def no_gpu():
+    print("WARN no graphics chip was found: the processor renders these real materials, about ten times slower. Plain colours in PARTS render fast.", flush=True)
 
 
 def blender(m, *args):
     return [os.path.join(BUILD, "blender_sandbox.sh"), m.scratch, "-b", *args]
+
+
+def pictures_of(m, blend, folder, *which):
+    """The command that renders these frames of a finished scene."""
+    return blender(m, "-Y", blend, "--python-exit-code", "3", "-P", GPU, "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1", *which)
 
 
 def script(m, name, *args, blend=None):
@@ -639,7 +651,7 @@ def do_stills(m, s, h):
         return max(range(1, checks["frames"][1] + 1), key=parts)
     # -f takes a list; split over the workers
     n = min(workers(m), len(picks))
-    jobs = [blender(m, "-Y", blend, "-P", GPU, "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1", "-f", ",".join(map(str, picks[k::n]))) for k in range(n)]
+    jobs = [pictures_of(m, blend, folder, "-f", ",".join(map(str, picks[k::n]))) for k in range(n)]
     jobs += [script(m, os.path.join(BUILD, "views.py"), os.path.join(folder, "views-" + str(k)), name, "--frame", str(shown(name)), "--front=" + front.get(name, "-Y"), blend=blend)
              for k, name in enumerate(subjects)]
     with ThreadPoolExecutor(n) as pool:
@@ -680,8 +692,7 @@ def do_render(m, s, h):
             else:
                 blocks.append([f])
         with ThreadPoolExecutor(workers(m)) as pool:
-            list(pool.map(lambda b: run(blender(m, "-Y", os.path.join(d, "scene.blend"), "-P", GPU, "-o", os.path.join(folder, "#####"), "-F", "PNG", "-x", "1",
-                                                "-s", str(b[0]), "-e", str(b[-1]), "-a"), log), blocks))
+            list(pool.map(lambda b: run(pictures_of(m, os.path.join(d, "scene.blend"), folder, "-s", str(b[0]), "-e", str(b[-1]), "-a"), log), blocks))
     size = "x".join(map(str, m.state["size"]))
     code, out = run([sys.executable, os.path.join(CHECK, "frames.py"), folder, "--start", "1", "--end", str(last), "--size", size], log)
     found = read_findings(out, code, log)
