@@ -173,6 +173,7 @@ def _layer_views(st, name, size, views):
                 right = np.array([math.cos(math.radians(look["side"])), -math.sin(math.radians(look["side"])), 0])
                 look["points"] = m[:3, :3] @ mid + m[:3, 3] + w * np.array([(0, 0, 1), (0, 0, -1), right, -right])
                 turn, side = side, -side
+                shade = 0.6 if st.look == "real" and turn < 0 else 0.0  # the strong light comes from the left: the left wall is lit near its rim only
             else:
                 inner = part == layer[-1]
                 on = q if inner else q[(q[:, 2] > -k) & (q[:, 1] < k - np.abs(q[:, 0]))]
@@ -194,7 +195,7 @@ def _layer_views(st, name, size, views):
                             continue
                     if spot and p == part:
                         st.wanted[-1].update(side="right" if turn > 0 else "left",  # away from the middle, so that its line crosses no other layer
-                                             others=[(True, mid + (0.004 * layer.index(part) + 0.002) * np.array([-turn, -1, 0]) / math.sqrt(2))])  # its dot lies on the cut, not on the outside
+                                             others=[(True, mid * (1 + shade * spot[1] / np.linalg.norm(mid)) + (0.004 * layer.index(part) + 0.002) * np.array([-turn, -1, 0]) / math.sqrt(2))])  # its dot lies on the cut, not on the outside
                     elif kind != "wide" and p == part == layer[-1]:  # it is whole: its dot lies where it faces the camera
                         e = math.radians(look["above"])
                         top = q[:, 2].max() / 2  # half way up what the opening shows of it: a pin is pointed at in its middle, not at its tip
