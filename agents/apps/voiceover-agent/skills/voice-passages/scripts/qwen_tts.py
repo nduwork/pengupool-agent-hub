@@ -5,7 +5,7 @@
   qwen_tts.py speak --folder DIR --model NAME --voice V [--tone "..."] --text-file F --out O
   qwen_tts.py --selftest      (a stand-in for the engine; never touches a real one)
 DIR holds venv/ (Python with mlx-audio) and NAME/ (the weights); references/qwen-tts.md says how the user makes them.
-Exit: 0 ok, 3 no engine in DIR, 4 weights missing, 5 not a CustomVoice model, 6 unknown voice, 7 text too long, 8 bad audio,
+Exit: 0 ok, 2 the output cannot be written, 3 no engine in DIR, 4 weights missing, 5 not a CustomVoice model, 6 unknown voice, 7 text too long, 8 bad audio,
 9 the engine failed, 10 timed out.
 """
 import argparse, json, os, subprocess, sys, tempfile, wave
@@ -58,8 +58,12 @@ def speak(folder, model, voice, text, out, tone=""):
     try:
         if os.path.exists(side):
             os.remove(side)
+        open(side, "wb").close()  # a place that cannot be written is found before the model loads
         # ponytail: loads the model for every take, a few seconds each; keep one process open if that ever matters
-        r = subprocess.run([python_of(folder), "-I", "-B", os.path.abspath(__file__), "worker"], input=json.dumps(ask), capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=120 + most / 4)
+        try:
+            r = subprocess.run([python_of(folder), "-I", "-B", os.path.abspath(__file__), "worker"], input=json.dumps(ask), capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=120 + most / 4)
+        except OSError as e:
+            die(3, f"{python_of(folder)} does not start: {e}. {GUIDE}.")
         if r.returncode:
             die(9, f"Qwen3-TTS failed ({r.returncode}): {' '.join(r.stderr.split())[-300:]}")
         try:
@@ -73,9 +77,9 @@ def speak(folder, model, voice, text, out, tone=""):
     except subprocess.TimeoutExpired:
         die(10, f"Qwen3-TTS did not finish within {120 + most // 4} s. Run it again, or split the passage.")
     except OSError as e:
-        die(3, f"{python_of(folder)} does not start, or {out} cannot be written: {e}. {GUIDE}.")
+        die(2, f"{out} cannot be written: {e}")
     finally:
-        if os.path.exists(side):
+        if os.path.isfile(side):
             os.remove(side)
 
 
@@ -121,6 +125,9 @@ def selftest():
         put("q/config.json", json.dumps(config)), put("q/model.safetensors", "")
         assert code(check, d, "q") == 4  # half of a download
         put("q/speech_tokenizer/model.safetensors", "")
+        os.remove(os.path.join(d, "q/config.json"))
+        assert code(check, d, "q") == 4
+        put("q/config.json", json.dumps(config))
         assert code(check, d, "q", "Ryan") == code(check, d, "q", "Ono Anna") == 0 and code(check, d, "q", "Hugh") == 6
         for odd in (dict(config, tts_model_type="base"), dict(config, talker_config=None), {"tts_model_type": "custom_voice", "talker_config": {"spk_id": None}}, {"tts_model_type": "custom_voice"}, {}, [], None, ["x"], "x"):
             put("q/config.json", json.dumps(odd))
@@ -137,6 +144,17 @@ def selftest():
         for does, want in (("pass", 8), ("save(0)", 8), ("sys.exit('no memory')", 9), ("sys.stderr.buffer.write(bytes([255])); sys.exit(1)", 9)):
             engine(does)
             assert code(speak, d, "q", "Ryan", "Hello.", out) == want and open(out, "rb").read() == old and not os.path.exists(f"{out}.part"), does
+        engine("save(7)")
+        put("other", "mine")
+        os.symlink(os.path.join(d, "other"), f"{out}.part")
+        assert code(speak, d, "q", "Ryan", "Hello.", out) == 0 and open(out, "rb").read() != old and open(os.path.join(d, "other")).read() == "mine"  # a new take replaces the old one, and only that
+        old = open(out, "rb").read()
+        assert code(speak, d, "q", "Ryan", "Hello.", os.path.join(d, "none", "t.wav")) == 2
+        os.mkdir(f"{out}.part")
+        assert code(speak, d, "q", "Ryan", "Hello.", out) == 2 and open(out, "rb").read() == old
+        os.rmdir(f"{out}.part")
+        os.chmod(python_of(d), 0o644)
+        assert code(speak, d, "q", "Ryan", "Hello.", out) == 3
         run = subprocess.run
 
         def slow(*a, **k):

@@ -18,8 +18,8 @@ np = c.np
 QUIET, PAUSE = -40, 0.09  # dB under speech level; seconds. A shorter gap is the closed part of a "t" or "k"
 
 
-def snap(times, x, sr):
-    """Move word edges that touch a pause to where the sound stops and starts. times: [[start, end], ...]"""
+def pauses(x, sr, least=PAUSE):
+    """[(start, end), ...] in seconds of every pause of at least `least` seconds."""
     hop, tick = c.grid(sr)
     e = np.sqrt((c.frames(x, hop, hop) ** 2).mean(1) + 1e-14)
     level = c.db(e / np.percentile(e, 95))
@@ -27,12 +27,17 @@ def snap(times, x, sr):
     for a, b in c.runs(~quiet, 1):
         if b - a < 6 and a and b < len(quiet):
             quiet[a:b] = True  # a tick shorter than 30 ms inside a pause is not a word
-    pauses = [(a * tick, b * tick) for a, b in c.runs(quiet, int(PAUSE / tick))]
+    return [(a * tick, b * tick) for a, b in c.runs(quiet, int(least / tick))]
+
+
+def snap(times, x, sr):
+    """Move word edges that touch a pause to where the sound stops and starts. times: [[start, end], ...]"""
+    found = pauses(x, sr)
     out = [list(t) for t in times]
     for i in range(len(out) + 1):
         lo = sum(times[i - 1]) / 2 if i else 0.0
         hi = sum(times[i]) / 2 if i < len(times) else len(x) / sr
-        near = [p for p in pauses if p[0] < hi and p[1] > lo and (not i or p[0] > out[i - 1][0])]  # one pause, one gap
+        near = [p for p in found if p[0] < hi and p[1] > lo and (not i or p[0] > out[i - 1][0])]  # one pause, one gap
         if near:
             a, b = max(near, key=lambda p: p[1] - p[0])
             if i and a > times[i - 1][0]:
