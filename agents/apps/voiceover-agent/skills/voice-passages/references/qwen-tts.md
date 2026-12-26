@@ -33,6 +33,7 @@ python3 skills/voice-passages/scripts/qwen_tts.py check --folder <folder> --mode
 
 | Exit | Meaning | Do |
 | --- | --- | --- |
+| 2 | The output is a folder, or cannot be written there | Fix the path |
 | 3 | No engine in this folder | Tell the owner; give the commands above |
 | 4 | Weights missing or half downloaded | Tell the owner; the download command goes on where it stopped |
 | 5 | Another model, or a damaged `config.json` | Tell the owner; only CustomVoice has these voices |

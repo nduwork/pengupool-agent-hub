@@ -45,6 +45,7 @@ STOPPED = "Stop. The last run ended with: {}. Tell the session, or the owner if 
 ANOTHER = 'For another reading of the same text, set another "out" in job.json and run status; this folder stays as it is'
 CHOICES = "If the heard word sounds exactly like the script's word, list the script's word in hard_words; else choose another voice, or another word"
 EDGE = 0.03  # seconds of quiet kept at both ends of a take
+STILL = 0.08  # seconds without a sound over -30 dB that make a pause; the gaps inside words that run together are shorter
 
 
 def passages(lines):
@@ -140,7 +141,13 @@ def best_take(text, name, speak, check, takes, limit, alike=True):
 def quiet_runs(x, sr, least):
     hop, tick = c.grid(sr)
     e = np.sqrt((c.frames(x, hop, hop) ** 2).mean(1) + 1e-14)
-    return [(a * hop, b * hop) for a, b in c.runs(c.db(e / np.percentile(e, 95)) < -40, int(least / tick))]
+    return [(a * tick, b * tick) for a, b in c.runs(c.db(e / np.percentile(e, 95)) < -30, int(least / tick))]  # rumble and faint ticks stay under this, the burst of a "t" and creak do not
+
+
+def no_rumble(x, sr):
+    """What the rumble filter in master() leaves: 60 Hz, 12 dB per octave."""
+    f = np.fft.rfftfreq(len(x), 1 / sr) / 60
+    return np.fft.irfft(np.fft.rfft(x) * f ** 2 / np.sqrt(1 + f ** 4), len(x))
 
 
 def widen(x, sr, passage, words, hard=()):
@@ -157,18 +164,24 @@ def widen(x, sr, passage, words, hard=()):
     for w in text_of(passage).split():
         n += bool(word_times.spoken(w))
         kept.append(n)
+    y = no_rumble(x, sr)  # the pause is measured as in the finished file; from the last line to the first, so its places stay right
+    still = quiet_runs(y, sr, STILL)
     for count, after in reversed(cuts):
         i = kept[count - 1]
-        lo, hi = (times[i - 1]["start"] + times[i - 1]["end"]) / 2 * sr, (times[i]["start"] + times[i]["end"]) / 2 * sr
-        near = [q for q in quiet_runs(x, sr, 0.05) if q[0] < hi and q[1] > lo]
+        lo, hi = (times[i - 1]["start"] + times[i - 1]["end"]) / 2, (times[i]["start"] + times[i]["end"]) / 2
+        near = []
+        for a, b in word_times.pauses(y, sr, 0.05):
+            parts = [(min(b, d) - max(a, s), (min(b, d) + max(a, s)) / 2) for s, d in still if s < b and d > a]
+            if a < hi and b > lo and parts and max(parts)[0] > STILL - 0.001:  # short gaps in a "t" or in creak add up, but none of them is a pause
+                near.append((b - a, max(parts)[1]))
         if not near:
             print(f"  no pause after line ending {passage and times[i - 1]['word']!r}: left as spoken")
             continue
-        a, b = max(near, key=lambda q: q[1] - q[0])
-        more = int(after * sr) - (b - a)
+        long, middle = max(near)
+        more = int((after - long) * sr)
         if more > 0:
-            m = (a + b) // 2
-            x = np.concatenate([x[:m], np.zeros(more), x[m:]])
+            m = int(middle * sr)  # of the longest still part: not inside a tick or the end of a word
+            x = np.concatenate([x[:m], np.full(more, x[m]), x[m:]])  # held, not zero: a step in the rumble would click
     return x
 
 
@@ -605,9 +618,12 @@ def usable_takes(job, done, before):
     rows = rows + before.get("passages", [])[len(rows):]  # a refused change stops at its passage
     if not any(p.get("usable") for p in rows):
         return ""
-    tell = [f"passage {p['passage']}{'' if p['chosen'] else ', not chosen yet'}: " + ", ".join(n + " (used)" * (f"{n[:-9]}.wav" == p["used"]) for n in p["usable"] or ["none"]) for p in rows if "usable" in p]
-    return (f"\nThe usable takes, in {os.path.join(job['out'], 'takes')}: {'; '.join(tell)}. To choose, write one of these names for each passage into \"pick\", "
-            "also where the used one stays, and run status.")
+    used = {p["passage"]: p["used"] for p in before["passages"]} if before.get("finished") else {}  # what is in voice.wav, also after a refused change
+    tell = [f"passage {p['passage']}{'' if p['chosen'] else ', not chosen yet'}: " + ", ".join(n + " (used)" * (f"{n[:-9]}.wav" == used.get(p["passage"])) for n in p["usable"] or ["none"]) for p in rows if "usable" in p]
+    tell = f"\nThe usable takes, in {os.path.join(job['out'], 'takes')}: {'; '.join(tell)}."
+    if any(p.get("usable") == [] for p in rows):  # no choice helps before that passage has a take
+        return tell
+    return tell + ' To choose, write one of these names for each passage into "pick", also where the used one stays, and run status.'
 
 
 def next_step(path, ready=None):
@@ -784,6 +800,23 @@ def kept_selftest(d, job, check, sr):
     assert run(audition, flaky, voices=["a-b"], loudness=-20)[0] != 1 and [t for t in calls if "_name" not in t] == n
     assert run(audition, lambda text, to: tiny(text, to) if "_name" in to else speak(text, to), out="u")[0] == 3
     assert sound("u/audition/all.wav") and "without its spoken name" in report("u/audition")["listen"][-1]["why"]
+    # a faint tick or rumble, which the mastering takes out, is not counted as sound; and no tick is cut
+    x = np.r_[c.voice(sr, 0.7), quiet[:4200], 0.02 * np.sin(np.arange(240) / 4), quiet[:4200], c.voice(sr, 0.7)]
+    said = [{"say": "One two.", "after": 0.8}, {"say": "Six five.", "after": 0}], [(w, t, t + 0.35, 0.9) for w, t in (("One", 0), ("two.", 0.35), ("Six", 1.06), ("five.", 1.41))]
+    y = widen(x, sr, *said)
+    hum = 0.01 * np.sin(np.arange(len(x)) / 191)  # 20 Hz
+    assert not word_times.pauses(x + hum, sr, 0.05) and abs(len(widen(x + hum, sr, *said)) - len(y)) < 0.02 * sr
+    for turn in range(4):  # the added quiet makes no click in the rumble, wherever its wave stands
+        h = np.r_[x[:int(0.7 * sr)], np.zeros(8640), x[-int(0.7 * sr):]] + 0.01 * np.sin(np.arange(len(x)) / 191 + turn)
+        z = widen(h, sr, *said)
+        before, after = (np.abs(no_rumble(w, sr)[int(0.78 * sr):int(0.78 * sr) + n]).max() for w, n in ((h, 4800), (z, len(z) - len(h) + 4800)))
+        assert after < 2 * before, (turn, before, after)
+    burst = 0.05 * np.sin(np.arange(480) / 4)
+    for gap in ([np.zeros(960), burst, np.zeros(240)], [np.zeros(600), burst[:288]] * 6):  # lines that run together: a "t" of 40, 20 and 10 ms, and a creaky ending
+        t, late = np.r_[c.voice(sr, 0.7), np.concatenate(gap), c.voice(sr, 0.7)], 0.36 - sum(map(len, gap)) / sr
+        assert word_times.pauses(t, sr, 0.1) and np.array_equal(widen(t, sr, said[0], [(w, s - late * (s > 1), e - late * (s > 1), p) for w, s, e, p in said[1]]), t)
+    (a, b), = word_times.pauses(y, sr, 0.3)
+    assert abs(b - a - 0.8) < 0.02 and any(np.array_equal(y[20400 + n:21840 + n], x[20400:21840]) for n in (0, len(y) - len(x))), (a, b)
     # Qwen3-TTS: the tone belongs to the take, no take is measured against the others, and a person picks
     beside, c.compare = c.compare, lambda takes: 1 / 0
     try:
@@ -791,11 +824,12 @@ def kept_selftest(d, job, check, sr):
         warm = [p["used"] for p in report("w")["passages"]]
         names = lambda: sorted(set(re.findall(r"p\d\d_\w+_take\d-\w{8}", step())))  # noqa: E731
         one, two = names()[:3], names()[3:]
-        assert "picks one" in step() and len(one) == len(two) == 3, step()
+        assert "picks one" in step() and len(one) == len(two) == 3 and "a person picks" in report("w")["result"], step()
         for pick in ([one[0], two[2]], [one[1], two[0]]):
             assert " record " in step(pick=pick) and run(pick=pick)[1] == 0 and [p["used"][:-4] for p in report("w")["passages"]] == [n[:-9] for n in pick]
             assert "picks one" not in step() and step().startswith(("Finished", "Send ")), step()
         first = sound("w/voice.wav")
+        assert "a person picks" not in report("w")["result"]
         assert names() == one + two and f"{one[1]} (used)" in step() and f"{two[0]} (used)" in step() and "not chosen" not in step(), step()  # to change a choice
         for pick in ([one[1]], [one[1], two[0], two[1]], [one[1], "p02_take9"]):  # passage 2 has no clear choice: keep it, and ask for that one
             assert run(pick=pick)[1] == 0 and sound("w/voice.wav") == first and names() == one + two and "picks one" in step(), step()
@@ -809,6 +843,23 @@ def kept_selftest(d, job, check, sr):
         run(pick=[one[1], two[0]])
         assert run(max_gap=0.6, check=lambda x, sr_, t: ([("long-gap", 0, 0, "")], check(x, sr_, t)[1]))[0] == 1 and two[0] in step() and "voice.wav is as it was" in step(), step()
         assert run(max_gap=1.5)[1] == 0 and "picks one" not in step()
+        # "(used)" is what voice.wav holds, also when the changed job refuses that very take
+        turn = []
+        second = lambda x, sr_, t: (turn.append(1), ([("long-gap", 0, 0, "")] * (len(turn) == 2), check(x, sr_, t)[1]))[1]  # noqa: E731
+        assert run(max_gap=0.7, check=second)[0] == 1 and sound("w/voice.wav") == first and "voice.wav is as it was" in step(), step()
+        assert re.findall(r"(\S+) \(used\)", step()) == [two[0]] and one[0] in step() and one[1] not in step(), step()
+        assert run(max_gap=1.5)[1] == 0 and re.findall(r"(\S+) \(used\)", step()) == [one[1], two[0]], step()
+        file = os.path.join(d, "w", "report.json")
+        kept_report = report("w")
+        with open(file, "w", encoding="utf-8") as f:  # a passage from before these names were kept
+            json.dump(dict(kept_report, passages=[kept_report["passages"][0], {k: v for k, v in kept_report["passages"][1].items() if k not in ("usable", "chosen")}]), f)
+        assert names() == one, step()
+        with open(file, "w", encoding="utf-8") as f:
+            json.dump(kept_report, f)
+        # a passage without a usable take: no choice helps yet, and there is no voice.wav
+        assert run(out="w8", pick=[], check=lambda x, sr_, t: ([("long-gap", 0, 0, "")] * t.startswith("Six"), check(x, sr_, t)[1]))[0] == 1
+        assert "passage 2, not chosen yet: none" in step() and len(names()) == 3 and "To choose" not in step() and "(used)" not in step(), step()
+        job.update(out="w", pick=[one[1], two[0]])
         # a choice made for one reading never fits another, and the same number chosen again is a new choice
         for new in ({"out": "w2"}, {"out": "w3", "tone": "Cold."}, {"out": "w4", "voice": "Ben"}, {"out": "w5", "lines": [{"say": "Six five."}, lines[1]]}):
             assert run(**{**job, "out": "w", "pick": [one[1], two[0]], **new})[1] == 6 and "picks one" in step() and len(names()) == 6, step()
@@ -1102,7 +1153,7 @@ def selftest():
         assert r["passages"][0]["tried"] == 2 and r["passages"][0]["used"].endswith("_take2.wav") and r["passages"][0]["takes"][0]["verdict"] == "FAIL", r
         assert abs(r["master"]["loudness_lufs"] + 16) <= 0.5 and r["master"]["true_peak_dbtp"] <= -1.5
         x, rate = c.read_wav(os.path.join(d, "voice.wav"))
-        gaps = [(b - a) / rate for a, b in quiet_runs(x, rate, 0.15)]
+        gaps = [b - a for a, b in quiet_runs(x, rate, 0.15)]
         assert rate == 48000 and any(abs(g - 0.9) < 0.12 for g in gaps) and any(abs(g - 0.4) < 0.12 for g in gaps), gaps
         code = record(dict(job, pace=[10, 20]), speak, check)
         assert code == 1 and "words per minute, wanted 10 to 20" in json.load(open(os.path.join(d, "report.json")))["result"]
