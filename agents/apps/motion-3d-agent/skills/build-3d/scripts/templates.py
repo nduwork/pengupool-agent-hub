@@ -55,12 +55,16 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
     body = name + ".body"
     share = [x / size[0] for x in size]
     cell, lo, hi = float(half.max()) / 42, -half * 1.13, half * 1.11  # uneven, so that no cut runs exactly along the grid
+    for p, c in [*parts, *([(parts[0][0], skin)] if skin else [])]:
+        if not (c and isinstance(c, (str, tuple, list))):
+            raise ValueError(f"material: {p!r}: write a colour such as \"#E8483F\" or a material such as \"rock\", not {c!r}")
     colours = [(c, None) if isinstance(c, str) else c for _, c in parts]
     for k, (mesh, (part, colour)) in enumerate(zip(X.layers([(p, shape(s)) for (p, _), s in zip(parts[:-1], share)], opening, lo, hi, cell).values(), parts)):
         if skin and not k:
             mesh, colour = S.recolour(mesh, lambda p: opening(p) - 0.15 * cell), [skin, colour]
         shows = share[k] - share[k + 1]
-        relief = {"relief": min(1.0, 3 * shows)} if colours[k][0] in LIFT and shows > 0.1 else {}
+        under = share[k + 1] - (share[k + 2] if k + 2 < len(share) else 0)  # what lies under it must stay in sight
+        relief = {"relief": min(1.0, 3 * shows, 3 * under)} if colours[k][0] in LIFT and shows > 0.1 else {}
         st.part(part, mesh, colour, body, rough=0.55, glow=0.05 * k, line=0, **relief)
         if relief:  # torn where it shows: none on the outside, at its edges and under the next layer, or it would come through its neighbours
             st.nodes[part].torn = np.clip(np.minimum(-shape(share[k])(mesh.v), shape(share[k + 1])(mesh.v)) / 0.07, 0, 1)
@@ -100,7 +104,7 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
 
 def _shot(file, steps, place, mute, colours):
     """A Shot in the look `real` if one of these colours is a ready material or a picture; a plain or clear colour begins with "#"."""
-    real = any(not str(c[0] if isinstance(c, tuple) and c else c).startswith("#") for c in colours)
+    real = any(not str(c[0] if isinstance(c, (tuple, list)) and c else c).startswith("#") for c in colours)
     st = Shot(file, steps, place, mute, **({"floor": "#4C5364", "wall": "#363E50"} if real and place == "studio" else {}))
     if real:
         st.look = "real"
@@ -187,7 +191,7 @@ def _layer_views(st, name, size, views):
                 look.update(points=on @ m[:3, :3].T + m[:3, 3], above=38 if kind == "inside" else 12)
                 if inner:  # some of what lies round it
                     c = look["points"].mean(axis=0)
-                    look["points"] = c + 1.35 * (look["points"] - c)
+                    look["points"] = c + max(1.35, 0.11 * big / np.abs(look["points"] - c).max()) * (look["points"] - c)  # not so near that a tiny core comes before its words, which hang at DEPTH
         st.cuts[n] = look
         out.append((n, [part]))
         for s in range(int(n), math.ceil(end)):
@@ -289,7 +293,7 @@ def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, pl
         part, mesh, colour, sink = p
         lo, hi = mesh.v[:, 2].min(), mesh.v[:, 2].max()
         sink = max(sink, 0.04 * (hi - lo)) if n > 1 else 0  # parts that only touch would flicker
-        see = isinstance(colour, tuple) and str(colour[0]).startswith("#")
+        see = isinstance(colour, (tuple, list)) and len(colour) == 2 and not isinstance(colour[1], str) and str(colour[0]).startswith("#")
         clear = {"shell": colour[1], "rough": 0.1} if see else {}
         st.part(part, mesh, colour[0] if see else colour, name, (0, 0, top - sink - lo), **clear)
         top = top - sink + hi - lo
