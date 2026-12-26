@@ -10,7 +10,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `STEPS` | One row for each spoken line: `("caption", "Part")`. No caption: `""`. No part to point at: `None`. Several: `["A", "B"]` | all |
 | `PARTS` | `(name, colour)` from the outside in | layers, presenter |
 | `PARTS` | In place of a colour a ready material, chosen from the table under this one: `"rock"`, or with its colour and how much it glows by itself, 0 to 2: `("metal", "#FFE9BE", 0.9)`. The first row takes a third value, what lies on the outside: a colour, a material, or a map of the globe beside `scene.py`, twice as wide as high: `("Crust", ("rock", "#9A7450"), "earth.png")`. One material or picture gives the whole shot the look `real` | layers |
-| `PARTS` | `(name, mesh, colour, how far it sinks into the part below)` from the bottom up | exploded |
+| `PARTS` | `(name, mesh, colour, how far it sinks into the part below)` from the bottom up. The colour may be `("#9ED8EE", 0.25)` for something clear, or a ready material as in `layers`, which gives the whole shot the look `real` | exploded |
 | `THINGS` | `(name, mesh, colour)`, or `(name, make)` for a thing of several parts: `def make(st, name)` adds them with `name` as their parent | sizes |
 | `BUILD` | A function that adds each part with `st.part` and moves it with `st.move` | mechanism, presenter |
 | `FRONT` | Names of the parts that fade away in step 1, so that the inside shows. Nothing hides the inside: `[]` | mechanism |
@@ -27,7 +27,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `VIEWS` | The pictures that the film cuts between, each until the next: `[(1, "wide"), (2, "close", "Crust"), (4, "inside", "Core")]`. `wide`: the whole thing, with a label for every layer named so far. `close`: the cut face where that layer shows. `inside`: from above into the opening, as far as that layer. `None`: the helper makes the list: a picture for each layer that a step names, a wide one for steps that name none, so a `layers` shot has cuts unless you write `[(1, "wide")]`: one picture for the whole shot. With ready materials and `None`, a line of more than 7 s about one layer gets a second picture, cut in a pause of the voice; write `VIEWS` yourself to decide it | layers |
 | `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio`. With ready materials only `studio`, or `space` for a thing in space | all but turning, which is in space |
 
-Which material? Ask what the layer is made of, and take the first row that fits:
+Which material? Ask what the layer or part is made of, and take the first row that fits:
 
 | The layer is | Write | Not for |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ Which material? Ask what the layer is made of, and take the first row that fits:
 | Soft and wet: gel, jelly, flesh, wet clay, fruit | `"gel"` | Water that you must see through |
 | Powder, paste or a dry even mass: battery paste, chalk, plaster, sand, concrete | `"paste"` | Broken stone |
 | Rough and broken: rock, soil, ore | `"rock"` | Anything smooth |
+| Glass or a clear sheet, in `exploded` only | `("#9ED8EE", 0.25)` | Alone it does not turn on the look `real` |
 | None of these: plastic, paper, wood, paint | a plain colour such as `"#C8A06A"` | |
 
 - Give the colour of the real thing as the second value: `("paste", "#2E2E33")` is black battery paste.

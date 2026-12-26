@@ -22,8 +22,9 @@ from stage import CHANNELS, SHOWN  # noqa: E402
 PATHS = {c: (("location", "rotation_euler", "scale")[i // 3], i % 3) for i, c in enumerate(CHANNELS)}
 
 
-def see_through(mat, shell, sky, colour):
-    """Let the object's colour drive the paint: red dims, green glows, alpha hides."""
+def see_through(mat, shell, sky, colour, front=False):
+    """Let the object's colour drive the paint: red dims, green glows, alpha hides. front: only the side towards the viewer
+    is painted; a path tracer meets the far side of a pane too, which would make it twice as solid."""
     t = mat.node_tree
     out = next(n for n in t.nodes if n.type == "OUTPUT_MATERIAL")
     paint = out.inputs[0].links[0].from_socket
@@ -45,6 +46,12 @@ def see_through(mat, shell, sky, colour):
         _link(t, (edge.outputs["Facing"], curve.inputs[0]), (curve.outputs[0], span.inputs[0]),
               (span.outputs[0], times.inputs[0]), (solid, times.inputs[1]))
         solid = times.outputs[0]
+        if front:
+            side, only = t.nodes.new("ShaderNodeNewGeometry"), t.nodes.new("ShaderNodeMath")
+            only.operation = "SUBTRACT"
+            only.use_clamp = True
+            _link(t, (solid, only.inputs[0]), (side.outputs["Backfacing"], only.inputs[1]))
+            solid = only.outputs[0]
     x = t.nodes.new("ShaderNodeMixShader")
     _link(t, (solid, x.inputs[0]), (clear.outputs[0], x.inputs[1]), (paint, x.inputs[2]), (x.outputs[0], out.inputs[0]))
 
@@ -72,7 +79,7 @@ def build(st):
     for name, p in st.paints.items():
         m = look.matter(name, p["matter"], p["base"], p["glow"], p["file"], p["relief"]) if p["matter"] else look.shade(name, p["base"], 0.72 if getattr(st, "place_name", "") == "space" else 0.38) if p["halo"] == "dark" else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
         if name in effects or p["shell"] is not None:
-            see_through(m, p["shell"], st.sky, p["base"])
+            see_through(m, p["shell"], st.sky, p["base"], st.look == "real")
         mats[name] = m
     for n in st.nodes.values():
         if n.name == "Floor":

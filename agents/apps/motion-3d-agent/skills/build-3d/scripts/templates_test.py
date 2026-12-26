@@ -647,6 +647,19 @@ def main():
                                  ('[(1, "wide"), (2, "close", "Core"), (2, "wide")]', "each step once"), ('[(1, "wide"), (3, "wide")]', "the same picture"), ('[(2, "wide")]', "does not fit"), ('[(1, "close", "Core")]', "at least once")):
                     refused(f"layers: VIEWS = {new}", d, own(new), rows, "VIEWS: ", say)
                 print("ok  layers: cuts to a picture for each step, or to VIEWS")
+            if name == "exploded":
+                assert load(shot(d, source, rows, 4)).look == "round", "something clear is no ready material"
+                metal = source.replace('cells, "#24408E"', 'cells, ("metal", "#24408E")')
+                assert metal != source
+                st = load(shot(d, metal.replace("S.block((0.15, 0.15, 0.012), 0.005, 1), (0.17 * i, 0.17 * j, 0)", "S.block((150, 150, 12), 5, 1), (170 * i, 170 * j, 0)")
+                               .replace("S.block((1.1, 0.76, 0.02), 0.008)", "S.block((1100, 760, 20), 8)").replace("S.block((1.08, 0.74, 0.012), 0.005)", "S.block((1080, 740, 12), 5)")
+                               .replace("S.block((1.1, 0.76, 0.03), 0.01)", "S.block((1100, 760, 30), 10)"), rows, 4))
+                assert st.look == "real" and st.paints[st.nodes["Cells"].paint[0]]["matter"] == "metal" and st.paints[st.nodes["Glass"].paint[0]]["shell"] == 0.25
+                assert 0.9 < np.abs(st.nodes["Glass"].mesh.v[:, 0]).max() < 1.1, "a material has the same grain whatever units the author draws in"
+                found = run(os.path.join(d, "scene.py"), make_checks.make(st))[0]
+                assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
+                refused("exploded: material wood", d, source.replace('"#24408E"', '"wood"'), rows, "material: ", "there is no 'wood'")
+                print("ok  exploded: a ready material turns on the look real")
             if name == "layers":  # small layers at the end, and nothing is wrong
                 path = shot(d, source, [{**r, "number": {70: 28, 25: 12}.get(r["number"], r["number"])} if "number" in r else r for r in rows], 4)
                 checks = make_checks.make(load(path))

@@ -98,12 +98,18 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
     return name
 
 
+def _shot(file, steps, place, mute, colours):
+    """A Shot in the look `real` if one of these colours is a ready material or a picture; a plain or clear colour begins with "#"."""
+    real = any(not str(c[0] if isinstance(c, tuple) and c else c).startswith("#") for c in colours)
+    st = Shot(file, steps, place, mute, **({"floor": "#4C5364", "wall": "#363E50"} if real and place == "studio" else {}))
+    if real:
+        st.look = "real"
+    return st
+
+
 def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1), surface=None, tilt=0.0, stand=True, place="outdoors", views=None, mute=False):
     """What is inside: a body with a quarter cut away. Each step names one layer, which lights up. views: see _layer_views; None makes the list."""
-    real = [c for p in parts for c in p[1:] if isinstance(c, tuple) or not str(c).startswith("#")]
-    st = Shot(file, steps, place, mute, **({"floor": "#4C5364", "wall": "#363E50"} if real and place == "studio" else {}))
-    if real:  # one named material is enough
-        st.look = "real"
+    st = _shot(file, steps, place, mute, [c for p in parts for c in p[1:]])
     layered(st, name, parts, measure, shape, half, surface, tilt)
     on = "space" if place == "space" else "floor"
     if on == "floor" and stand:
@@ -264,8 +270,8 @@ def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None,
 def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, place="studio", mute=False):
     """What it is made of: a stack that opens along its own axis and closes again. parts, from the bottom up:
     [(part, mesh, colour, sink)]; sink: how far it goes down into the part below, in the meshes' own units.
-    colour: "#RRGGBB", or ("#RRGGBB", 0.25) for something clear."""
-    st = Shot(file, steps, place, mute)
+    colour: "#RRGGBB", ("#RRGGBB", 0.25) for something clear, or a ready material as in layers."""
+    st = _shot(file, steps, place, mute, [p[2] for p in parts if len(p) == 4])
     st.reveal = "turn the whole thing further with TURN, such as TURN = 50"
     if not 2 <= len(parts) <= 7:
         raise ValueError(f"exploded: 2 to 7 parts, not {len(parts)}. Join small ones with S.join")
@@ -273,6 +279,9 @@ def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, pl
     if not 1 < open_step < close_step:
         raise ValueError("exploded: it needs at least three steps: together, apart, together again")
     st.add(name)
+    if st.look == "real" and all(len(p) == 4 for p in parts):  # the grain of a material counts in the units of the mesh: make them as large as a body of layers
+        big = max(np.abs(p[1].v[:, :2]).max() for p in parts)
+        parts = [(p, S.mesh(m.v / big, m.f, m.m), c, sink / big) for p, m, c, sink in parts]
     top = 0.0
     for n, p in enumerate(parts, 1):
         if len(p) != 4:
@@ -280,8 +289,9 @@ def exploded(file, name, parts, steps, turn=25, open_step=2, close_step=None, pl
         part, mesh, colour, sink = p
         lo, hi = mesh.v[:, 2].min(), mesh.v[:, 2].max()
         sink = max(sink, 0.04 * (hi - lo)) if n > 1 else 0  # parts that only touch would flicker
-        clear = {} if isinstance(colour, str) else {"shell": colour[1], "rough": 0.1}
-        st.part(part, mesh, colour if isinstance(colour, str) else colour[0], name, (0, 0, top - sink - lo), **clear)
+        see = isinstance(colour, tuple) and str(colour[0]).startswith("#")
+        clear = {"shell": colour[1], "rough": 0.1} if see else {}
+        st.part(part, mesh, colour[0] if see else colour, name, (0, 0, top - sink - lo), **clear)
         top = top - sink + hi - lo
     st.move(name, rz=np.radians(turn))
     lo, hi = st.box(name)

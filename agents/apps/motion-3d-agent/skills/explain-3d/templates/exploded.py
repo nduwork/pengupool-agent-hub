@@ -15,7 +15,7 @@ OPEN, CLOSE = 2, None  # the steps in which it opens and closes; None is the las
 # END
 
 # CHANGE PARTS: from the bottom up: (part, mesh, colour, how far it sinks into the part below). Any units.
-# colour: "#RRGGBB", or ("#RRGGBB", 0.25) for something clear. S.join makes one part of many pieces
+# colour: "#RRGGBB", or ("#RRGGBB", 0.25) for something clear, or a ready material such as "metal". S.join makes one part of many pieces
 NAME = "Panel"
 cells = S.join(*[(S.block((0.15, 0.15, 0.012), 0.005, 1), (0.17 * i, 0.17 * j, 0), 0) for i in np.arange(-2.5, 3) for j in np.arange(-1.5, 2)])
 PARTS = [("Back", S.block((1.1, 0.76, 0.02), 0.008), "#F4F6FA", 0), ("RearSheet", S.block((1.08, 0.74, 0.012), 0.005), ("#CDEBF7", 0.3), 0),
