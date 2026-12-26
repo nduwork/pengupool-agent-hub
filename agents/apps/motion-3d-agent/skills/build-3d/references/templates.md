@@ -9,7 +9,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | --- | --- | --- |
 | `STEPS` | One row for each spoken line: `("caption", "Part")`. No caption: `""`. No part to point at: `None`. Several: `["A", "B"]` | all |
 | `PARTS` | `(name, colour)` from the outside in | layers, presenter |
-| `PARTS` | In place of a colour a ready material: `"rock"`, `"molten"`, `"metal"`, or with its colour and how much it glows by itself, 0 to 2: `("metal", "#FFE9BE", 0.9)`. The first row takes a third value, what lies on the outside: a colour, a material, or a map of the globe beside `scene.py`, twice as wide as high: `("Crust", ("rock", "#9A7450"), "earth.png")`. One material or picture gives the whole shot the look `real` | layers |
+| `PARTS` | In place of a colour a ready material, chosen from the table under this one: `"rock"`, or with its colour and how much it glows by itself, 0 to 2: `("metal", "#FFE9BE", 0.9)`. The first row takes a third value, what lies on the outside: a colour, a material, or a map of the globe beside `scene.py`, twice as wide as high: `("Crust", ("rock", "#9A7450"), "earth.png")`. One material or picture gives the whole shot the look `real` | layers |
 | `PARTS` | `(name, mesh, colour, how far it sinks into the part below)` from the bottom up | exploded |
 | `THINGS` | `(name, mesh, colour)`, or `(name, make)` for a thing of several parts: `def make(st, name)` adds them with `name` as their parent | sizes |
 | `BUILD` | A function that adds each part with `st.part` and moves it with `st.move` | mechanism, presenter |
@@ -26,6 +26,21 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `OPEN`, `CLOSE` | The steps in which it opens and closes; `CLOSE = None` is the last one | exploded |
 | `VIEWS` | The pictures that the film cuts between, each until the next: `[(1, "wide"), (2, "close", "Crust"), (4, "inside", "Core")]`. `wide`: the whole thing, with a label for every layer named so far. `close`: the cut face where that layer shows. `inside`: from above into the opening, as far as that layer. `None`: the helper makes the list: a picture for each layer that a step names, a wide one for steps that name none, so a `layers` shot has cuts unless you write `[(1, "wide")]`: one picture for the whole shot | layers |
 | `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio` | all but turning, which is in space |
+
+Which material? Ask what the layer is made of, and take the first row that fits:
+
+| The layer is | Write | Not for |
+| --- | --- | --- |
+| Hot and liquid: lava, melted metal | `"molten"` | Cool liquids; hot things that are solid |
+| Metal: steel, brass, copper, a solid iron core | `"metal"`; hot and solid: `("metal", "#FFB648", 1.15)` | Painted things that do not shine |
+| Soft and wet: gel, jelly, flesh, wet clay, fruit | `"gel"` | Water that you must see through |
+| Powder, paste or a dry even mass: battery paste, chalk, plaster, sand, concrete | `"paste"` | Broken stone |
+| Rough and broken: rock, soil, ore | `"rock"` | Anything smooth |
+| None of these: plastic, paper, wood, paint | a plain colour such as `"#C8A06A"` | |
+
+- Give the colour of the real thing as the second value: `("paste", "#2E2E33")` is black battery paste.
+- Leave the third value out unless the layer is hot enough to glow. Rock, paste and gel do not glow.
+- Two layers that touch need colours that differ clearly in brightness: they are told apart by that, not by their material.
 
 Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its value only.
 

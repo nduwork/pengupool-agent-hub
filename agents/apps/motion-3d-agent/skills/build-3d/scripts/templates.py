@@ -20,6 +20,7 @@ import parts as P
 import places
 import shapes as S
 from audit import project
+from matter import LIFT
 from shot import Shot
 from stage import angles
 
@@ -58,7 +59,7 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
         if skin and not k:
             mesh, colour = S.recolour(mesh, lambda p: opening(p) - 0.15 * cell), [skin, colour]
         shows = share[k] - share[k + 1]
-        relief = {"relief": min(1.0, 3 * shows)} if colours[k][0] == "rock" and shows > 0.1 else {}
+        relief = {"relief": min(1.0, 3 * shows)} if colours[k][0] in LIFT and shows > 0.1 else {}
         st.part(part, mesh, colour, body, rough=0.55, glow=0.05 * k, line=0, **relief)
         if relief:  # torn where it shows: none on the outside, at its edges and under the next layer, or it would come through its neighbours
             st.nodes[part].torn = np.clip(np.minimum(-shape(share[k])(mesh.v), shape(share[k + 1])(mesh.v)) / 0.07, 0, 1)
@@ -84,7 +85,12 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
             st.dot(parts[k][0], band(k, up)[0], sure=False)
     front = np.array([0.35, -1.0, 0.1]) * half  # the innermost one is whole: on its front, below the others
     if reach(-1, front):
-        st.dot(parts[-1][0], reach(-1, front) * front, sure=False)
+        at = reach(-1, front) * front
+        tall = core.v[:, 2].max()
+        if tall > 2.5 * np.abs(core.v[:, :2]).max():  # a pin: half way up what shows of it, not at its foot
+            q = core.v[np.abs(core.v[:, 2] - tall / 2) < 0.2 * tall]
+            at = q[(q @ (0.35, -1.0, 0.0)).argmax()] if len(q) else at
+        st.dot(parts[-1][0], at, sure=False)
     if surface:
         surface(st, body, opening)
     st.offers["order"] = {"kind": "order", "names": [p for p, _ in reversed(parts)], "size": "X"}
@@ -94,7 +100,7 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
 def layers(file, name, parts, steps, measure="radius", shape=None, half=(1, 1, 1), surface=None, tilt=0.0, stand=True, place="outdoors", views=None, mute=False):
     """What is inside: a body with a quarter cut away. Each step names one layer, which lights up. views: see _layer_views; None makes the list."""
     real = [c for p in parts for c in p[1:] if isinstance(c, tuple) or not str(c).startswith("#")]
-    st = Shot(file, steps, place, mute, **({"floor": "#5A6170", "wall": "#2A3140"} if real and place == "studio" else {}))
+    st = Shot(file, steps, place, mute, **({"floor": "#4C5364", "wall": "#363E50"} if real and place == "studio" else {}))
     if real:  # one named material is enough
         st.look = "real"
     layered(st, name, parts, measure, shape, half, surface, tilt)
@@ -171,7 +177,10 @@ def _layer_views(st, name, size, views):
                                              others=[(True, mid + (0.004 * layer.index(part) + 0.002) * np.array([-turn, -1, 0]) / math.sqrt(2))])  # its dot lies on the cut, not on the outside
                     elif kind != "wide" and p == part == layer[-1]:  # it is whole: its dot lies where it faces the camera
                         e = math.radians(look["above"])
-                        st.wanted[-1]["others"] = [(True, q[(q @ m[:3, :3].T @ (0.15, -math.cos(e), math.sin(e))).argmax()])]
+                        top = q[:, 2].max() / 2  # half way up what the opening shows of it: a pin is pointed at in its middle, not at its tip
+                        mid = q[np.abs(q[:, 2] - top) < 0.35 * abs(top)] if top > 0 else q
+                        mid = mid if len(mid) else q
+                        st.wanted[-1]["others"] = [(True, mid[(mid @ m[:3, :3].T @ (0.15, -math.cos(e), math.sin(e))).argmax()])]
                 seen += [p] if p not in seen else []
         if kind == "wide" and n > 1:
             back = [p for p in seen if not any(w["part"] == p and w["step"] >= n for w in st.wanted)]

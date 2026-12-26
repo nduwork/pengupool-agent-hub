@@ -8,7 +8,7 @@ as shown.
 | Preset | Use |
 | --- | --- |
 | `round` | The default. Soft shading, rounded edges, warm key, cool fill, rim light, soft contact shadows, a softly blurred distance |
-| `real` | Real materials, one strong light, dark surroundings, slower to render. The template `layers` turns it on when `PARTS` names a material of `matter.py`; do not set it by hand |
+| `real` | Real materials, one strong light, an edge of light from behind, slower to render. Best in `space` and `studio`: both are dark. Words stand open there, without a plate. The template `layers` turns it on when `PARTS` names a material of `matter.py`; do not set it by hand |
 | `ink` | Only when the brief asks for a flat, drawn look: stepped colour and outlines |
 
 ```python
@@ -47,7 +47,6 @@ eye.pose(frame, look=(0.5, 0.1), blink=0.0)
     subject; to add life, slide the camera and its aim together.
 12. Calm water, glass and polish mirror bright things and labels as odd spots. Keep them at `rough` 0.5
     or more unless the mirror image is wanted.
-    In the look `real`, use `rock` for what is broken or grainy, `molten` for hot liquid only, `metal` for
-    metal, and a plain colour for what is smooth. Solid rock does not glow: leave its third value out.
+    The materials of the look `real`, and when to use which: the table in [templates.md](templates.md).
 13. Give inner parts and cut faces strong, plain colours and the surroundings quiet ones, so the eye
     goes to what is explained.

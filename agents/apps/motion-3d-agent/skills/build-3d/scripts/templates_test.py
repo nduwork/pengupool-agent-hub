@@ -666,7 +666,16 @@ def main():
                 assert all(st.nodes[n + ".edge"].text == st.nodes[n + ".text"].text and st.nodes[n].unseen and n + ".disc" not in st.nodes for n in ("Step1", "Step2")), "in space the letters stand open"
                 assert all(np.isfinite(p.mesh.v).all() for p in st.nodes.values() if p.mesh is not None), "a part without a size"
                 boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 4))
-                assert "Step1.disc" in boxed.nodes and "Step1.edge" not in boxed.nodes and not boxed.nodes["Step1"].unseen, "on a bright place the words keep their plates"
+                assert "Step1.edge" in boxed.nodes and "Step1.disc" not in boxed.nodes and boxed.nodes["Step1"].unseen and boxed.paints["Label.ink"]["base"] == "#FFFFFF", "in the dark studio the letters stand open and white"
+                for place, ink in (("outdoors", "#10172B"), ("indoors", "#10172B"), ("underwater", "#FFFFFF")):
+                    st = load(shot(d, look('[("Convection", "paste"), ("Radiative", "gel"), ("Core", "metal")]').replace('PLACE = "space"', f'PLACE = "{place}"'), rows, 4))
+                    assert st.look == "real" and st.paints["Label.ink"]["base"] == ink, (place, st.paints["Label.ink"]["base"])
+                    assert not any(x[0] == "FAIL" and x[1] == "21 labels" for x in run(os.path.join(d, "scene.py"), make_checks.make(st))[0]), place
+                assert st.nodes["Convection"].torn.max() > 0.5, "paste has a relief too"
+                pin = load(shot(d, re.sub(r"(?m)^SHAPE, HALF = [^#\n]*", "SHAPE, HALF = lambda s: S.cylinder((0, 0, 0), 0.46 * s, 0.86 + 0.14 * s, 'Z'), (0.46, 0.46, 1.0)  ", look('[("Convection", "metal"), ("Radiative", "gel"), ("Core", "metal")]')), [{**r, "number": 15} if r.get("part") == "Core" else r for r in rows], 4))
+                spots = [np.asarray(p.points_at[1], float).reshape(-1, 3)[0][2] for p in pin.nodes.values() if hasattr(p, "points_at") and p.points_at[0] == "Core"]
+                top = pin.nodes["Core"].mesh.v[:, 2].max()
+                assert spots and all(0.25 * top < z < 0.75 * top for z in spots), f"a pin is pointed at in its middle: {spots} of {top}"
                 for words, there in (("Convection zone not to scale", [1, 0, 0]), ("Model, not to scale", [1, 1, 1])):  # in the close views of Convection, Radiative and Core
                     st = load(shot(d, source, [*rows, {"shown": "not to scale", "note": "a test", "words": words, "check": "note"}], 4))
                     assert [int(st.value("Note", "fade", st.step(n)[k] - 1) < 0.5) for n in (2, 3, 4) for k in (0, 1)] == [t for t in there for _ in (0, 1)] and st.value("Note", "fade", 0) < 0.5, words

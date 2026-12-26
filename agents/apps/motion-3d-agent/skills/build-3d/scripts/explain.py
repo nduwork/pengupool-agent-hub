@@ -246,10 +246,16 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
     place: (across, up) of the middle of the plate, 0..1 of the frame, each one number or one per frame, moved in from the edge if needed.
     point: in the part's own axes, one for all or one per frame. height: font size as a share of the frame height.
     hide: 0 shown .. 1 hidden, one per frame, for a label whose thing goes out of sight.
-    In space with real materials the plate stays unseen: white letters with a dark edge, and no disc."""
-    bare = st.look == "real" and getattr(st, "place_name", "") == "space"
+    With real materials the plate stays unseen: open letters with an edge, and no disc; white in a dark place, dark in a bright one."""
+    bare = st.look == "real"
     if bare:
-        plate, ink, accent, step = "#0A0814", "#FFFFFF", "#FFFFFF", None
+        behind = st.paints[next(k for k in ("Night", "SkyWall", "RoomWall", st.floor and (st.floor["wall"] or st.floor["paint"])) if k in st.paints)]["base"]
+        if "Studio" in st.paints:  # its edges are darker than its paint
+            behind = "#" + "".join(f"{int(behind[i:i + 2], 16) // 2:02X}" for i in (1, 3, 5))
+        bright = sum(w * int(behind[i:i + 2], 16) for w, i in ((0.3, 1), (0.59, 3), (0.11, 5))) > 120
+        plate, ink = ("#FFFFFF", "#10172B") if bright else ("#0A0814", "#FFFFFF")
+        behind = "#FFFFFF" if bright else behind
+        accent, step = ink, None
     w = DEPTH * 36 / st.lens
     h = w * st.size[1] / st.size[0]
     em, lines = height * h, text.split("\n")
@@ -257,7 +263,7 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
     size = (max(map(len, lines)) * em * 0.53 + em * 1.1 + disc, em * (1.2 * len(lines) + 0.5))
     for p, colour in ((plate, "plate"), (ink, "ink"), (accent, "accent")):
         if "Label." + colour not in st.paints:
-            st.paint("Label." + colour, p, flat=True, glow=0.35 if (colour == "plate") != bare else 0.0)
+            st.paint("Label." + colour, p, flat=True, glow=0.35 if (p == "#FFFFFF" if bare else colour == "plate") else 0.0)
     if size[0] > 0.9 * w:
         raise ValueError(f"label {name!r} is wider than the picture: break the line or shorten it")
     # kept inside the safe area, 5% from each edge
@@ -289,8 +295,8 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
         put(".edge", None, "plate", 1.0, text=text)
         st.nodes[name + ".edge"].fit, st.nodes[name + ".edge"].bold = (em, size[0] - em * 0.8), 0.09
         if "Label.shade" not in st.paints:
-            st.paint("Label.shade", st.paints["Night"]["base"], flat=True, halo="dark")  # the colour of the sky, so that it does not show there
-        put(".shade", shapes.block((size[0] * 1.35, size[1] * 1.7, em * 0.004), em * 0.001, 1), "shade", 1.04)  # soft all round: it is no box, and bright metal behind the words sinks
+            st.paint("Label.shade", behind, flat=True, halo="dark")  # in a dark place its own colour, so that it does not show there
+        put(".shade", shapes.block((size[0] * 1.35, size[1] * 1.7, em * 0.004), em * 0.001, 1), "shade", 1.04)  # soft all round: it is no box, and what lies behind the words sinks
     else:
         put(".soft", pill(size[0] + em * 0.12, size[1] + em * 0.12, curve + em * 0.06, em * 0.002), "ink", 1.03, 0, -em * 0.1, solid=0.16)
     put(".text", None, "ink", 0.985, disc / 2, text=text)

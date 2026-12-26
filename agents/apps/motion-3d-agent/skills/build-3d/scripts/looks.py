@@ -9,7 +9,7 @@
     glide(cam, (0.4, -6.4, 1.5), (0, 0, 0.8), 1, 192)
 
 Metres, Z up, camera looking roughly along +Y. "round": soft light, rounded edges, contact shadows,
-a blurred distance. "ink": stepped colour and drawn outlines. "real": path-traced, one strong light, dark surroundings.
+a blurred distance. "ink": stepped colour and drawn outlines. "real": path-traced, one strong light, an edge of light from behind, dark surroundings.
 """
 import math
 
@@ -237,7 +237,7 @@ class Look:
         return m
 
     def shade(self, name, colour, much=0.72):
-        """A soft dark place behind words, on a flat block: strongest in the middle, nothing at its edges."""
+        """A soft place behind words, on a flat block: strongest in the middle, nothing at its edges."""
         m = self.flat(name, colour)
         t = m.node_tree
         e, out = (next(n for n in t.nodes if n.type == k) for k in ("EMISSION", "OUTPUT_MATERIAL"))
@@ -328,7 +328,7 @@ class Look:
         """Warm key from the front, cool fill, rim from behind. Suns, so the size of the set is free."""
         x, y, z = key_from
         if self.name == "real":
-            rig = (("Key", (x * 1.2, y, z * 0.75), 4.2, "#FFF1DE", 1.5 if dark else 6, True), ("Rim", (-x * 1.2, -y * 0.5, z * 0.4), 2.6, "#7FA8FF", 6, True))
+            rig = (("Key", (x * 1.2, y, z * 0.75), 4.2, "#FFF1DE", 1.5 if dark else 6, True), ("Rim", (-x * 1.2, -y * 0.5, z * 0.4), 2.6 if dark else 10.0, "#7FA8FF" if dark else "#C4D4FF", 6, True))
             ambient, sky = (0.05, "#5A78C8") if dark else (0.3, "#C9D6F2")
         elif self.round:
             rig = (("Key", key_from, 3.8, "#FFE6C4", 11, True), ("Fill", (-x, y, z * 0.5), 0.75, "#CFE0FF", 60, False),
@@ -346,6 +346,12 @@ class Look:
             self.scene.collection.objects.link(obj)
             obj.location = where
             aim(obj, (0, 0, 0))
+            floor = bpy.data.objects.get("Backdrop")
+            if self.name == "real" and name == "Rim" and floor:  # it draws an edge on the thing, and no second shadow on the floor
+                all_but = bpy.data.collections.new("RimSkips")
+                all_but.objects.link(floor)
+                all_but.collection_objects[0].light_linking.link_state = "EXCLUDE"
+                obj.light_linking.receiver_collection = all_but
         world = bpy.data.worlds.new("Sky")
         self.scene.world = world
         t = _nodes(world)
@@ -366,9 +372,9 @@ class Look:
             _link(t, (t.nodes.new("ShaderNodeTexCoord").outputs["Generated"], side.inputs[0]), (side.outputs[0], half.inputs[0]), (half.outputs[0], ramp.inputs[0]),
                   (t.nodes.new("ShaderNodeLightPath").outputs["Is Glossy Ray"], only.inputs[0]), (ramp.outputs[0], only.inputs[3]), (only.outputs[0], b.inputs[1]))
 
-    def backdrop(self, colour, wall=None, front=-14.0, back=9.0, half=26.0, height=14.0, bend=5.0):
+    def backdrop(self, colour, wall=None, front=-14.0, back=9.0, half=26.0, height=14.0, bend=5.0, pool=False):
         """Floor that curves up into a wall, so there is no hard horizon line. wall: a second colour that
-        the floor blends into on the curve."""
+        the floor blends into on the curve. pool: brighter behind the middle of the picture and dark at its edges, wherever the camera stands."""
         row = [(front, self.floor), (back - bend, self.floor)]
         row += [(back - bend + bend * math.sin(a), self.floor + bend * (1 - math.cos(a)))
                 for a in (math.tau / 4 * k / 24 for k in range(1, 25))] + [(back, self.floor + height)]
@@ -381,6 +387,21 @@ class Look:
         if wall:
             obj.data.materials.append(self.material("BackdropWall", wall, rough=0.9))
             self._blend(obj, colour, wall, bend)
+        if pool:
+            obj.visible_shadow = obj.visible_glossy = False  # it would stand before the light from behind, and before the bright panels that metal mirrors
+            t = obj.data.materials[0].node_tree
+            p = next(n for n in t.nodes if n.type == "BSDF_PRINCIPLED")
+            at, off, ramp, dim = (t.nodes.new("ShaderNode" + k) for k in ("TexCoord", "VectorMath", "MapRange", "VectorMath"))
+            off.operation, off.inputs[1].default_value = "DISTANCE", (0.5, 0.52, 0)
+            ramp.interpolation_type, dim.operation = "SMOOTHSTEP", "SCALE"
+            for k, v in enumerate((0.0, 0.62, 1.7, 0.3)):
+                ramp.inputs[k + 1].default_value = v
+            base = p.inputs["Base Color"]
+            if base.is_linked:
+                t.links.new(base.links[0].from_socket, dim.inputs[0])
+            else:
+                dim.inputs[0].default_value = base.default_value[:3]
+            _link(t, (at.outputs["Window"], off.inputs[0]), (off.outputs["Value"], ramp.inputs[0]), (ramp.outputs[0], dim.inputs["Scale"]), (dim.outputs[0], base))
         return obj
 
     def _blend(self, obj, colour, wall, bend):

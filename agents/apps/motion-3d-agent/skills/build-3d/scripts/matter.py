@@ -7,8 +7,8 @@ Relief is made by the renderer: the mesh stays the one that the checks judged.
 """
 import math
 
-DEFAULT = {"rock": "#8A5A44", "molten": "#FF8A1E", "metal": "#C9CDD3"}  # every name, and its colour when none is given
-LIFT = 0.1  # how far rock stands out of its cut face, at the most. Only the renderer sees it
+DEFAULT = {"rock": "#8A5A44", "paste": "#4A4A4E", "gel": "#9FB4C4", "molten": "#FF8A1E", "metal": "#C9CDD3"}  # every name, and its colour when none is given
+LIFT = {"rock": 0.1, "paste": 0.022}  # how far it stands out of its cut face, at the most. Only the renderer sees it
 CLOCK = 5e-6  # metres a second: the unseen shift of a part that tells its material the time; so small that to_blender.prove() holds it for the same place through the longest shot. To change a material in every picture is slow
 # ponytail: a molten part that itself moves sideways would stream wildly; give it a clock of its own when a template needs that
 
@@ -74,7 +74,24 @@ def rock(t, rgba, glow):
     high = _math(t, "ADD", _math(t, "MULTIPLY_ADD", big, -0.85, 0.75), _math(t, "MULTIPLY_ADD", blocks, 0.5, _math(t, "MULTIPLY", chips, -0.3)))
     tone = _math(t, "ADD", _math(t, "MULTIPLY", high, 0.7), _math(t, "MULTIPLY_ADD", fine, 0.35, -0.05))
     skin = _ramp(t, tone, [(0.2, _tone(rgba, 0.25, -0.1)), (0.45, _tone(rgba, 0.7)), (0.68, rgba), (0.95, _tone(rgba, 1.6, 0.12))])
-    return dict(colour=skin, rough=0.9, bump=(_math(t, "MULTIPLY_ADD", fine, 0.6, _math(t, "MULTIPLY", chips, -0.9)), 0.02), lift=(high, LIFT), glow=(skin, glow))
+    return dict(colour=skin, rough=0.9, bump=(_math(t, "MULTIPLY_ADD", fine, 0.6, _math(t, "MULTIPLY", chips, -0.9)), 0.02), lift=(high, LIFT["rock"]), glow=(skin, glow))
+
+
+def paste(t, rgba, glow):
+    """Packed powder: matte and even, with small dents and fine grains."""
+    at = _bent(t, 5.0, 0.05)
+    dents, fine = _noise(t, at, 7.0, 5.0, 0.5).outputs[0], _noise(t, at, 90.0, 4.0, 0.6).outputs[0]
+    skin = _ramp(t, _math(t, "MULTIPLY_ADD", dents, 0.6, _math(t, "MULTIPLY", fine, 0.4)), [(0.3, _tone(rgba, 0.62)), (0.52, rgba), (0.72, _tone(rgba, 1.35))])
+    return dict(colour=skin, rough=0.95, bump=(fine, 0.006), lift=(dents, LIFT["paste"]), glow=(skin, glow))
+
+
+def gel(t, rgba, glow):
+    """Soft and wet: light goes a little way in, the skin shines, and specks float in it."""
+    at = _bent(t, 2.0, 0.15)
+    soft = _noise(t, at, 3.4, 2.0, 0.4).outputs[0]
+    speck = _node(t, "TexVoronoi", {"Vector": at, "Scale": 70.0, "Randomness": 1.0}).outputs["Distance"]
+    skin = _ramp(t, _math(t, "MULTIPLY_ADD", speck, 0.7, _math(t, "MULTIPLY", soft, 0.35)), [(0.15, _tone(rgba, 0.6)), (0.32, _tone(rgba, 0.85)), (0.6, rgba)])
+    return dict(colour=skin, rough=0.25, bump=(soft, 0.35), wet=1.0, glow=(skin, glow))
 
 
 def molten(t, rgba, glow):
@@ -103,8 +120,8 @@ def metal(t, rgba, glow):
     grain = _node(t, "TexVoronoi", {"Vector": _bent(t, 5.0, 0.03), "Scale": 19.0})
     one = _node(t, "SeparateColor", {0: grain.outputs["Color"]}).outputs[0]
     fine = _noise(t, at, 60.0, 4.0).outputs[0]
-    skin = _ramp(t, one, [(0.0, _tone(rgba, 0.86)), (1.0, rgba)])
-    return dict(colour=skin, metal=1.0, rough=_math(t, "MULTIPLY_ADD", fine, 0.2, 0.18), bump=(fine, 0.0012),
+    skin = _ramp(t, one, [(0.0, _tone(rgba, 0.93)), (1.0, rgba)])
+    return dict(colour=skin, metal=1.0, rough=_math(t, "MULTIPLY_ADD", fine, 0.2, 0.18), bump=(fine, 0.0002),
                 glow=(rgba, _math(t, "MULTIPLY", _math(t, "MULTIPLY_ADD", one, 0.9, 0.5), glow)))
 
 
@@ -120,10 +137,11 @@ def picture(t, file):
 
 def build(t, kind, rgba, glow=0.0, file=None, relief=0.0):
     """The nodes of a material. Returns what goes into the output node: (surface, displacement or None)."""
-    m = picture(t, file) if kind == "picture" else {"rock": rock, "molten": molten, "metal": metal}[kind](t, tuple(rgba), glow)
+    m = picture(t, file) if kind == "picture" else {"rock": rock, "paste": paste, "gel": gel, "molten": molten, "metal": metal}[kind](t, tuple(rgba), glow)
     light, power = m["glow"]
     p = _node(t, "BsdfPrincipled", {"Base Color": m["colour"], "Metallic": m.get("metal", 0.0), "Roughness": m["rough"], "Specular IOR Level": 0.4,
                                     "Normal": _node(t, "Bump", {"Strength": 1.0, "Distance": m["bump"][1], "Height": m["bump"][0]}).outputs[0],
-                                    "Emission Color": light, "Emission Strength": power})
+                                    "Emission Color": light, "Emission Strength": power,
+                                    **({"Coat Weight": 1.0, "Coat Roughness": 0.06, "Subsurface Weight": 0.35, "Subsurface Scale": 0.05} if "wet" in m else {})})
     lift = "lift" in m and relief and _node(t, "Displacement", {"Height": _math(t, "MULTIPLY", m["lift"][0], _node(t, "Attribute", attribute_name="torn").outputs["Fac"]), "Midlevel": 0.0, "Scale": m["lift"][1] * relief}).outputs[0]
     return p.outputs[0], lift or None

@@ -16,7 +16,7 @@ import numpy as np  # noqa: E402
 
 from looks import Look, _link, rgb  # noqa: E402
 from preflight import load  # noqa: E402
-from matter import CLOCK  # noqa: E402
+from matter import CLOCK, LIFT  # noqa: E402
 from stage import CHANNELS, SHOWN  # noqa: E402
 
 PATHS = {c: (("location", "rotation_euler", "scale")[i // 3], i % 3) for i, c in enumerate(CHANNELS)}
@@ -70,14 +70,14 @@ def build(st):
     effects = {k for n in st.nodes.values() for k in n.paint if any((n.name, c) in st.channels for c in SHOWN) and not (n.role == "label" and st.look == "real")}
     mats, objs = {}, {}
     for name, p in st.paints.items():
-        m = look.matter(name, p["matter"], p["base"], p["glow"], p["file"], p["relief"]) if p["matter"] else look.shade(name, p["base"]) if p["halo"] == "dark" else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
+        m = look.matter(name, p["matter"], p["base"], p["glow"], p["file"], p["relief"]) if p["matter"] else look.shade(name, p["base"], 0.72 if getattr(st, "place_name", "") == "space" else 0.38) if p["halo"] == "dark" else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
         if name in effects or p["shell"] is not None:
             see_through(m, p["shell"], st.sky, p["base"])
         mats[name] = m
     for n in st.nodes.values():
         if n.name == "Floor":
             wall = st.floor["wall"]
-            look.backdrop(st.paints[st.floor["paint"]]["base"], wall=st.paints[wall]["base"] if wall else None)
+            look.backdrop(st.paints[st.floor["paint"]]["base"], wall=st.paints[wall]["base"] if wall else None, pool=st.look == "real" and getattr(st, "place_name", "") == "studio")
             continue
         if n.role == "eye":
             from eyes import Eye
@@ -124,7 +124,7 @@ def build(st):
                     b.slider_min = -1.0  # a wave needs a key that swings both ways
                     b.points.foreach_set("co", v.astype(np.float32).ravel())
             look.finish(o, line=n.line)
-            if any(st.paints[k]["matter"] == "rock" and st.paints[k]["relief"] for k in n.paint):  # small faces for its relief, in the renderer only
+            if any(st.paints[k]["matter"] in LIFT and st.paints[k]["relief"] for k in n.paint):  # small faces for its relief, in the renderer only
                 fine = o.modifiers.new("fine", "SUBSURF")
                 fine.subdivision_type, fine.levels, fine.render_levels = "SIMPLE", 0, 3
         if n.role == "label" and n.name + ".text" in st.nodes:
