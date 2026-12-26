@@ -12,7 +12,7 @@ STEPS = [("Inside the Sun", None), ("Hot gas rises and sinks here", "Convection"
          ("Fusion here powers the Sun", "Core")]
 # END
 
-# CHANGE PARTS: the thing's name, and its layers from the outside in: (part, colour). facts.json gives their sizes.
+# CHANGE PARTS: the thing's name, and its layers from the outside in: (part, colour). facts.json gives their sizes
 # For real materials write "rock", "paste", "gel", "molten" or "metal" in place of a colour: templates.md says which one
 NAME = "Sun"
 PARTS = [("Convection", "#F47C20"), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]

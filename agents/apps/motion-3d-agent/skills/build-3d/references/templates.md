@@ -39,7 +39,7 @@ Which material? Ask what the layer is made of, and take the first row that fits:
 | None of these: plastic, paper, wood, paint | a plain colour such as `"#C8A06A"` | |
 
 - Give the colour of the real thing as the second value: `("paste", "#2E2E33")` is black battery paste.
-- A map of the globe: the person supplies the file, such as Blue Marble from NASA's Visible Earth site. It needs a credit: put it in a note row of `facts.json`, such as `Earth imagery: NASA Earth Observatory, Blue Marble Next Generation`, and in your report.
+- A map of the globe: the person supplies the file, such as Blue Marble from NASA's Visible Earth site. It needs a credit: put it in the `note` of a row of `facts.json`: `{"shown": "simplified", "note": "The outside is a satellite map. Earth imagery: NASA Earth Observatory, Blue Marble Next Generation", "check": "note"}`, and in your report. That row does not show in the film: say in the report that the credit must stand below it. Only `.png` and `.jpg` work.
 - Leave the third value out unless the layer is hot enough to glow. Rock, paste and gel do not glow.
 - Two layers that touch need colours that differ clearly in brightness: they are told apart by that, not by their material.
 
