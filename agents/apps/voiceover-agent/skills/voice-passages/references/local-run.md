@@ -112,6 +112,6 @@ run `status`: that makes new takes, and the finished recording stays. To move a 
   word in order. `report.json`: every take with its verdict, the take used, loudness and true peak.
 - Word times come from Whisper: exact at a pause, and within about a tenth of a second inside running
   speech. Tell whoever times pictures to them.
-  A place in `words.json` under `listen` is a line without the pause asked before it: hear where its first word really starts
+  `word-time` under `listen` in `report.json` is a line without the pause asked before it: hear where its first word really starts
   before a picture is cut there.
 - Say how many takes each passage needed, and list each LISTEN with its time.

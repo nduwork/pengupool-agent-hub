@@ -441,7 +441,7 @@ def no_pause(lines, words):
         at += len(word_times.spoken(line["say"]))
         word, gap = words[at], words[at]["start"] - words[at - 1]["end"]
         if gap < line["after"] - 0.1:
-            out.append({"file": "words.json", "start": word["start"], "why": f"word-time: {word['word']!r} begins a line, but {gap:.2f} s after the word before it and not {line['after']} s: its time is wrong, or the voice ran the lines together"})
+            out.append({"file": "voice.wav", "start": word["start"], "why": f"word-time: {word['word']!r} begins a line, but in words.json it comes {gap:.2f} s after the word before it and not {line['after']} s: its time is wrong, or the voice ran the lines together"})
     return out
 
 
@@ -1223,9 +1223,10 @@ def selftest():
         assert [w["word"] for w in json.load(open(os.path.join(short["out"], "words.json"), encoding="utf-8"))] == ["One", "two", "three."]
         two = dict(short, lines=[{"say": "One two three.", "after": 0.8}, {"say": "Four."}], out=os.path.join(d, "late"))
         assert record(two, speak, check, (lambda: Hears("One two three. Four."),)) != 2
-        told = [n for n in json.load(open(os.path.join(d, "late", "report.json")))["listen"] if n["file"] == "words.json"]
+        told = [n for n in json.load(open(os.path.join(d, "late", "report.json")))["listen"] if n["why"].startswith("word-time")]
         assert len(told) == 1 and "'Four.' begins a line" in told[0]["why"], told  # this Whisper hears no pause
-        assert not no_pause(two["lines"], [{"word": w, "start": s, "end": s + 0.3} for w, s in (("One", 0), ("two", 0.3), ("three.", 0.6), ("Four.", 1.7))])
+        dash = [{"say": "One two - three.", "after": 0.8}, {"say": "Four."}]  # a dash has no time; 0.05 s too little is no fault
+        assert not no_pause(dash, [{"word": w, "start": s, "end": s + 0.3} for w, s in (("One", 0), ("two", 0.3), ("three.", 0.6), ("Four.", 1.65))])
         always = lambda x, sr_, t: ([("dropout", 0, 0, "")], [])  # noqa: E731
         job = dict(job, out=os.path.join(d, "third"))
         assert record(job, speak, always) == 1 and json.load(open(os.path.join(d, "third", "report.json")))["passages"][0]["tried"] == 3
