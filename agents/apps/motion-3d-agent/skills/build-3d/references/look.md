@@ -8,7 +8,7 @@ as shown.
 | Preset | Use |
 | --- | --- |
 | `round` | The default. Soft shading, rounded edges, warm key, cool fill, rim light, soft contact shadows, a softly blurred distance |
-| `real` | Real materials, one strong light, an edge of light from behind, slower to render. Best in `space` and `studio`: both are dark. Words stand open there, without a plate. The template `layers` turns it on when `PARTS` names a material of `matter.py`; do not set it by hand |
+| `real` | Real materials, one strong light, an edge of light from behind, slower to render. For `space` and `studio` only for now: the other places throw their colour on the materials, and the check warns. Words stand open, without a plate. The template `layers` turns it on when `PARTS` names a material of `matter.py`; do not set it by hand |
 | `ink` | Only when the brief asks for a flat, drawn look: stepped colour and outlines |
 
 ```python

@@ -169,6 +169,8 @@ FAULTS = [
      "PLACES: a place near a pole has no real day or night when the axis leans; take a latitude between -60 and 60."),
     (20, r"tumbles", "The wheel does not turn about its own axis.",
      'scene.py: use st.spin("{what}", turns) and no rx, ry or rz. Its mesh must lie the right way: S.lathe(profile, axis="Y") faces the camera.'),
+    (20, r"real materials are ready", "This place throws its own colour on the materials, such as green from the lawn on metal.",
+     "scene.py: write PLACE = \"studio\", or \"space\" for a thing in space. To keep the place, write plain colours in PARTS."),
     (20, r"nothing but the camera", "Nothing of the subject moves while this line is spoken, so the picture explains nothing new.",
      "scene.py: let a part move, or beads or an arrow run, in this step. Or join this line with the one before it."),
     (21, r"^its line runs across (?P<o>.+) on the way to (?P<p>.+)", "The line of the label lies over {o}, so it is not clear which part it names.",

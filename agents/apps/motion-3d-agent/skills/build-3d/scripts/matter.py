@@ -132,7 +132,7 @@ def picture(t, file):
     way = _node(t, "VectorMath", {0: way, 1: (1, -1, 1)}, operation="MULTIPLY").outputs[0]
     c = _node(t, "TexEnvironment", {0: way}, image=bpy.data.images.load(file), interpolation="Cubic").outputs[0]
     high = _math(t, "MULTIPLY_ADD", _noise(t, _node(t, "TexCoord").outputs["Object"], 24.0).outputs[0], 0.3, _node(t, "RGBToBW", {0: c}).outputs[0])
-    return dict(colour=c, rough=0.62, bump=(high, 0.02), glow=(c, 0.0))
+    return dict(colour=c, rough=0.62, bump=(high, 0.006), glow=(c, 0.0))
 
 
 def build(t, kind, rgba, glow=0.0, file=None, relief=0.0):

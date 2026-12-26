@@ -25,7 +25,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `CLOSE` | `(step, ["Part", "Part"])`: from that step on these parts fill the picture, and the rest may leave it. Use it when a caption speaks of something small, such as teeth. Several moves: `[(3, ["Ring", "Chain"]), (5, ["Bike"])]`; the name of the whole goes back out. No move: `None` | mechanism |
 | `OPEN`, `CLOSE` | The steps in which it opens and closes; `CLOSE = None` is the last one | exploded |
 | `VIEWS` | The pictures that the film cuts between, each until the next: `[(1, "wide"), (2, "close", "Crust"), (4, "inside", "Core")]`. `wide`: the whole thing, with a label for every layer named so far. `close`: the cut face where that layer shows. `inside`: from above into the opening, as far as that layer. `None`: the helper makes the list: a picture for each layer that a step names, a wide one for steps that name none, so a `layers` shot has cuts unless you write `[(1, "wide")]`: one picture for the whole shot | layers |
-| `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio` | all but turning, which is in space |
+| `PLACE` | `outdoors`, `indoors`, `space`, `underwater` or `studio`. With ready materials only `studio`, or `space` for a thing in space | all but turning, which is in space |
 
 Which material? Ask what the layer is made of, and take the first row that fits:
 
@@ -39,6 +39,7 @@ Which material? Ask what the layer is made of, and take the first row that fits:
 | None of these: plastic, paper, wood, paint | a plain colour such as `"#C8A06A"` | |
 
 - Give the colour of the real thing as the second value: `("paste", "#2E2E33")` is black battery paste.
+- A map of the globe: the person supplies the file, such as Blue Marble from NASA's Visible Earth site. It needs a credit: put it in a note row of `facts.json`, such as `Earth imagery: NASA Earth Observatory, Blue Marble Next Generation`, and in your report.
 - Leave the third value out unless the layer is hot enough to glow. Rock, paste and gel do not glow.
 - Two layers that touch need colours that differ clearly in brightness: they are told apart by that, not by their material.
 
