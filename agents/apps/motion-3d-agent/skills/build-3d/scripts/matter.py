@@ -85,14 +85,21 @@ def molten(t, rgba, glow):
     stream = _node(t, "TexNoise", {"Vector": w, "W": _math(t, "MULTIPLY", time, 0.10), "Scale": 3.2, "Detail": 5.0, "Roughness": 0.5, "Distortion": 1.1}, noise_dimensions="4D")
     wave = _node(t, "TexWave", {"Vector": w, "Scale": 2.4, "Distortion": 7.0, "Detail": 4.0, "Detail Scale": 1.6, "Phase Offset": _math(t, "MULTIPLY", time, 0.55)})
     heat = _math(t, "MULTIPLY_ADD", stream.outputs[0], 0.62, _math(t, "MULTIPLY", wave.outputs["Fac"], 0.38))
-    light = _ramp(t, heat, [(0.28, _heat(rgba, -0.6)), (0.46, _heat(rgba, 0.0)), (0.62, _heat(rgba, 0.45)), (0.82, _heat(rgba, 1.0))])
-    power = _math(t, "MULTIPLY_ADD", _math(t, "POWER", heat, 2.0), 1.9, 0.5)
+    light = _ramp(t, heat, [(0.34, _heat(rgba, -1.0)), (0.48, _heat(rgba, -0.65)), (0.62, _heat(rgba, 0.0)), (0.84, _heat(rgba, 0.7))])
+    power = _math(t, "MULTIPLY_ADD", _math(t, "POWER", heat, 3.4), 2.4, 0.1)  # dark red streams, so that a white-hot thing beside it stands out
     return dict(colour=light, metal=0.9, rough=0.22, bump=(heat, 0.03), glow=(light, _math(t, "MULTIPLY", power, 1 + glow)))
 
 
 def metal(t, rgba, glow):
     """Metal: faint grains, fine scratches; hot, its grains show. glow: how hot it is, 0 cold .. 1 white-hot."""
     at = _node(t, "TexCoord").outputs["Object"]
+    if glow:  # hot: calm and even, a little redder where it turns away, so that a ball looks round; a fine rough skin, no grains
+        soft, fine = _noise(t, at, 7.0, 5.0, 0.55).outputs[0], _noise(t, at, 55.0, 6.0, 0.7).outputs[0]
+        skin = _math(t, "MULTIPLY_ADD", soft, 0.6, _math(t, "MULTIPLY", fine, 0.4))
+        turned = _node(t, "LayerWeight", {"Blend": 0.5}).outputs["Facing"]
+        heat = _math(t, "MULTIPLY_ADD", skin, 1.3, _math(t, "MULTIPLY_ADD", turned, -2.1, 0.42))
+        light = _ramp(t, heat, [(0.0, _heat(rgba, -0.6)), (0.4, _heat(rgba, -0.2)), (0.7, rgba), (1.0, _tone(rgba, 1.0, 0.3))])
+        return dict(colour=light, metal=0.4, rough=0.65, bump=(skin, 0.03), glow=(light, _math(t, "MULTIPLY", _math(t, "MULTIPLY_ADD", _math(t, "POWER", _math(t, "MAXIMUM", heat, 0.0), 2.0), 2.6, 0.4), glow)))
     grain = _node(t, "TexVoronoi", {"Vector": _bent(t, 5.0, 0.03), "Scale": 19.0})
     one = _node(t, "SeparateColor", {0: grain.outputs["Color"]}).outputs[0]
     fine = _noise(t, at, 60.0, 4.0).outputs[0]

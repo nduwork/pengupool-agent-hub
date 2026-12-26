@@ -70,7 +70,7 @@ def build(st):
     effects = {k for n in st.nodes.values() for k in n.paint if any((n.name, c) in st.channels for c in SHOWN) and not (n.role == "label" and st.look == "real")}
     mats, objs = {}, {}
     for name, p in st.paints.items():
-        m = look.matter(name, p["matter"], p["base"], p["glow"], p["file"], p["relief"]) if p["matter"] else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
+        m = look.matter(name, p["matter"], p["base"], p["glow"], p["file"], p["relief"]) if p["matter"] else look.shade(name, p["base"]) if p["halo"] == "dark" else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
         if name in effects or p["shell"] is not None:
             see_through(m, p["shell"], st.sky, p["base"])
         mats[name] = m
@@ -89,7 +89,7 @@ def build(st):
         if n.text:
             data = bpy.data.curves.new(n.name, "FONT")
             data.body, data.size, data.align_x, data.align_y = n.text, n.fit[0], "CENTER", "CENTER"
-            data.offset = n.fit[0] * 0.012  # a little bolder, for small screens
+            data.offset = n.fit[0] * getattr(n, "bold", 0.012)  # a little bolder, for small screens
             data.materials.append(mats[n.paint[0]])
         elif n.mesh is not None:
             data = bpy.data.meshes.new(n.name)
@@ -110,6 +110,7 @@ def build(st):
         o.visible_shadow = n.shadow
         if n.role == "label" and st.look == "real":  # words are seen by the camera only, not by a mirror
             o.visible_diffuse = o.visible_glossy = o.visible_transmission = False
+            o.visible_camera = not getattr(n, "unseen", False)
         o.color = (0, 0, 0, 1)  # not dimmed, not glowing, solid: Blender's own default is white
         if n.text:
             bpy.context.view_layer.update()

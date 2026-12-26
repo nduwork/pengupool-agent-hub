@@ -245,7 +245,11 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
 
     place: (across, up) of the middle of the plate, 0..1 of the frame, each one number or one per frame, moved in from the edge if needed.
     point: in the part's own axes, one for all or one per frame. height: font size as a share of the frame height.
-    hide: 0 shown .. 1 hidden, one per frame, for a label whose thing goes out of sight."""
+    hide: 0 shown .. 1 hidden, one per frame, for a label whose thing goes out of sight.
+    In space with real materials the plate stays unseen: white letters with a dark edge, and no disc."""
+    bare = st.look == "real" and getattr(st, "place_name", "") == "space"
+    if bare:
+        plate, ink, accent, step = "#0A0814", "#FFFFFF", "#FFFFFF", None
     w = DEPTH * 36 / st.lens
     h = w * st.size[1] / st.size[0]
     em, lines = height * h, text.split("\n")
@@ -253,7 +257,7 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
     size = (max(map(len, lines)) * em * 0.53 + em * 1.1 + disc, em * (1.2 * len(lines) + 0.5))
     for p, colour in ((plate, "plate"), (ink, "ink"), (accent, "accent")):
         if "Label." + colour not in st.paints:
-            st.paint("Label." + colour, p, flat=True, glow=0.35 if colour == "plate" else 0.0)
+            st.paint("Label." + colour, p, flat=True, glow=0.35 if (colour == "plate") != bare else 0.0)
     if size[0] > 0.9 * w:
         raise ValueError(f"label {name!r} is wider than the picture: break the line or shorten it")
     # kept inside the safe area, 5% from each edge
@@ -280,9 +284,19 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
         return n
     curve = min(size[1] / 2, em * 0.85) * 0.999
     put("", pill(*size, curve, em * 0.01), "plate", 1.0)
-    put(".soft", pill(size[0] + em * 0.12, size[1] + em * 0.12, curve + em * 0.06, em * 0.002), "ink", 1.03, 0, -em * 0.1, solid=0.16)
+    st.nodes[name].unseen = bare  # the checks still measure it
+    if bare:
+        put(".edge", None, "plate", 1.0, text=text)
+        st.nodes[name + ".edge"].fit, st.nodes[name + ".edge"].bold = (em, size[0] - em * 0.8), 0.09
+        if "Label.shade" not in st.paints:
+            st.paint("Label.shade", st.paints["Night"]["base"], flat=True, halo="dark")  # the colour of the sky, so that it does not show there
+        put(".shade", shapes.block((size[0] * 1.35, size[1] * 1.7, em * 0.004), em * 0.001, 1), "shade", 1.04)  # soft all round: it is no box, and bright metal behind the words sinks
+    else:
+        put(".soft", pill(size[0] + em * 0.12, size[1] + em * 0.12, curve + em * 0.06, em * 0.002), "ink", 1.03, 0, -em * 0.1, solid=0.16)
     put(".text", None, "ink", 0.985, disc / 2, text=text)
     st.nodes[name + ".text"].fit = (em, size[0] - em * 0.9 - disc)
+    if bare:
+        st.nodes[name + ".text"].bold = 0.025
     if step is not None:
         side = -size[0] / 2 + size[1] / 2 if len(lines) == 1 else -size[0] / 2 + em * 1.05
         put(".disc", shapes.lathe([(0, -em * 0.004), (em * 0.62, -em * 0.004), (em * 0.62, em * 0.004), (0, em * 0.004)], 32), "accent", 0.985, side)
@@ -300,11 +314,13 @@ def label(st, name, text, place, part=None, point=(0, 0, 0), f0=None, f1=None, h
             tip.append(q[:2] * DEPTH / -q[2])
         tip = np.array(tip)
         gap = tip - (x, y)
+        if bare:  # the line ends beside the words, not under them
+            gap = gap * (1 - np.minimum(1, (np.array(size) / 2 / np.maximum(np.abs(gap), 1e-9)).min(axis=1)))[:, None]
         run = np.linalg.norm(gap, axis=1)
-        for suffix, paint, thick, z in ((".halo", "plate", 0.15, 1.02), (".line", "ink", 0.06, 1.01)):
+        for suffix, paint, thick, z in ((".halo", "plate", 0.24 if bare else 0.15, 1.02), (".line", "ink", 0.06, 1.01)):
             n = put(suffix, shapes.block((1, em * thick, em * 0.004), em * 0.001, 1), paint, z)
-            st.move(n, x=(x + gap[:, 0] / 2) * z, y=(y + gap[:, 1] / 2) * z, rz=np.arctan2(gap[:, 1], gap[:, 0]), sx=np.maximum(run * z, 1e-5), sy=1)
-        for suffix, paint, r, z in ((".ring", "plate", 0.21, 1.0), (".dot", "accent", 0.13, 0.995)):
+            st.move(n, x=(tip[:, 0] - gap[:, 0] / 2) * z, y=(tip[:, 1] - gap[:, 1] / 2) * z, rz=np.arctan2(gap[:, 1], gap[:, 0]), sx=np.maximum(run * z, 1e-5), sy=1)
+        for suffix, paint, r, z in ((".ring", "plate", 0.25 if bare else 0.21, 1.0), (".dot", "accent", 0.13, 0.995)):
             n = put(suffix, shapes.lathe([(0, -em * 0.004), (em * r, -em * 0.004), (em * r, em * 0.004), (0, em * 0.004)], 24), paint, z)
             st.move(n, x=tip[:, 0] * z, y=tip[:, 1] * z)
         st.nodes[name].points_at = (part, points)

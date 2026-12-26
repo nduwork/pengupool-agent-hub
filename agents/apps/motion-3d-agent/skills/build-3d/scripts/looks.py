@@ -236,6 +236,28 @@ class Look:
         _link(t, (power, e.inputs[1]), (e.outputs[0], add.inputs[0]), (clear.outputs[0], add.inputs[1]), (add.outputs[0], out.inputs[0]))
         return m
 
+    def shade(self, name, colour, much=0.72):
+        """A soft dark place behind words, on a flat block: strongest in the middle, nothing at its edges."""
+        m = self.flat(name, colour)
+        t = m.node_tree
+        e, out = (next(n for n in t.nodes if n.type == k) for k in ("EMISSION", "OUTPUT_MATERIAL"))
+        split, clear, mix = (t.nodes.new(n) for n in ("ShaderNodeSeparateXYZ", "ShaderNodeBsdfTransparent", "ShaderNodeMixShader"))
+        _link(t, (t.nodes.new("ShaderNodeTexCoord").outputs["Generated"], split.inputs[0]))
+        power = much
+        for k in (0, 1):  # 0 at both ends, and flat in the middle
+            away, ramp, both = (t.nodes.new(n) for n in ("ShaderNodeMath", "ShaderNodeMapRange", "ShaderNodeMath"))
+            away.operation, away.inputs[1].default_value = "PINGPONG", 0.5
+            ramp.interpolation_type, both.operation = "SMOOTHERSTEP", "MULTIPLY"
+            ramp.inputs[2].default_value = (0.24, 0.42)[k]
+            _link(t, (split.outputs[k], away.inputs[0]), (away.outputs[0], ramp.inputs[0]), (ramp.outputs[0], both.inputs[0]))
+            if hasattr(power, "node"):
+                _link(t, (power, both.inputs[1]))
+            else:
+                both.inputs[1].default_value = power
+            power = both.outputs[0]
+        _link(t, (power, mix.inputs[0]), (clear.outputs[0], mix.inputs[1]), (e.outputs[0], mix.inputs[2]), (mix.outputs[0], out.inputs[0]))
+        return m
+
     def finish(self, obj, material=None, bevel=0.0, line=0.012):
         """Material, smooth shading, rounded edges, and in the ink look the outline (line=0: none)."""
         if material:

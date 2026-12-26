@@ -660,6 +660,10 @@ def main():
                 labels = {n.name for n in st.nodes.values() if n.role == "label"}
                 assert not [c for c in st.channels if c[1] in ("glow", "dim") and c[0] not in labels], "a colour that changes makes each picture slow"
                 assert not any(x[0] == "FAIL" for x in run(os.path.join(d, "scene.py"), make_checks.make(st))[0])
+                assert all(st.nodes[n + ".edge"].text == st.nodes[n + ".text"].text and st.nodes[n].unseen and n + ".disc" not in st.nodes for n in ("Step1", "Step2")), "in space the letters stand open"
+                assert all(np.isfinite(p.mesh.v).all() for p in st.nodes.values() if p.mesh is not None), "a part without a size"
+                boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 4))
+                assert "Step1.disc" in boxed.nodes and "Step1.edge" not in boxed.nodes and not boxed.nodes["Step1"].unseen, "on a bright place the words keep their plates"
                 assert load(shot(d, source, rows, 4)).look == "round"
                 for new, say in (("wood", "there is no 'wood'"), ("sun.png", "no picture 'sun.png'")):
                     refused(f"layers: material {new}", d, look(f'[("Convection", "{new}"), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", say)
