@@ -137,7 +137,7 @@ sheet for each shot. Otherwise:
 | Write | Proves |
 | --- | --- |
 | `"plain"` | Nothing: a title. It needs only `words` |
-| `"note"` | Nothing: what differs from life. It needs `shown`, `note` and, if the screen says it, `words`; no source |
+| `"note"` | Nothing: what differs from life. It needs `shown`, `note` and, if the screen says it, `words`; no source. One that names a part, such as `Crust not to scale`, leaves the close views of the other parts |
 | `"order"` | The parts lie in the order you listed them (layers, exploded, sizes) |
 | `"together"`, `"returns"` | It closes again (exploded); the cycle ends as it began (process) |
 | `{"kind": "count", "match": "Pin.*", "equals": 5, "step": 2}` | How many there are |

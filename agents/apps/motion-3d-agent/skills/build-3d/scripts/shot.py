@@ -666,7 +666,12 @@ class Shot(Stage):
                 X.label(self, f"Step{n}", "\n".join(caption), (0.5, 0.9525 - self.words * (1.2 * len(caption) + 0.5) / 2), f0=a if n > 1 else -20, f1=b if n < len(self.spans) else self.last + 20, step=n if many > 1 else None, height=self.words)
                 self._context(f"Step{n}", a)
         if scale:
-            X.label(self, "Note", self._note(scale), (0.94, 0.06), height=self.note)
+            note, hide = self._note(scale), np.zeros(len(self.frames))
+            told = {p for p in {q for _, ps, *_ in self.views for q in ps} | {w["part"] for w in self.wanted} if re.search(rf"\b{re.escape(self.sheet.words(p).split(':')[0].strip())}\b", note, re.I)}
+            for (n, parts, a, _), end in zip(self.views, ends):  # a note about one part leaves the close views of the others free
+                if told and self.cuts.get(n, {}).get("points") is not None and not told & set(parts):
+                    hide[a - self.first:end - self.first] = 1
+            X.label(self, "Note", note, (0.94, 0.06), height=self.note, hide=hide)
             if any(v.get("points") is not None for v in self.cuts.values()):  # a close view fills the corner too
                 self.nodes["Note"].over = {k for n in self.subjects for k in self.family(n)}
         self.done = True

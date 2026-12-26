@@ -664,6 +664,9 @@ def main():
                 assert all(np.isfinite(p.mesh.v).all() for p in st.nodes.values() if p.mesh is not None), "a part without a size"
                 boxed = load(shot(d, look('[("Convection", "rock"), ("Radiative", "molten"), ("Core", "metal")]').replace('PLACE = "space"', 'PLACE = "studio"'), rows, 4))
                 assert "Step1.disc" in boxed.nodes and "Step1.edge" not in boxed.nodes and not boxed.nodes["Step1"].unseen, "on a bright place the words keep their plates"
+                for words, there in (("Convection zone not to scale", [1, 0, 0]), ("Model, not to scale", [1, 1, 1])):  # in the close views of Convection, Radiative and Core
+                    st = load(shot(d, source, [*rows, {"shown": "not to scale", "note": "a test", "words": words, "check": "note"}], 4))
+                    assert [int(st.value("Note", "fade", st.step(n)[k] - 1) < 0.5) for n in (2, 3, 4) for k in (0, 1)] == [t for t in there for _ in (0, 1)] and st.value("Note", "fade", 0) < 0.5, words
                 assert load(shot(d, source, rows, 4)).look == "round"
                 for new, say in (("wood", "there is no 'wood'"), ("sun.png", "no picture 'sun.png'")):
                     refused(f"layers: material {new}", d, look(f'[("Convection", "{new}"), ("Radiative", "#FFB52E"), ("Core", "#FFF3B0")]'), rows, "material: ", say)
