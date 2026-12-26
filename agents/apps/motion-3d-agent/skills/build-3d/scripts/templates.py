@@ -192,8 +192,11 @@ def _layer_views(st, name, size, views):
             for p in st.steps[s - 1][1]:
                 if not any(w["part"] == p and w["f1"] >= st.step(n)[0] for w in st.wanted):
                     st.label(p, step=s, until=math.ceil(end) - 1, not_before=max(st.step(s)[0], st.step(n)[0]) + 4)
-                    if end in st.halves:  # it leaves with its picture: a quarter of a line over LONG is time enough to read three words
+                    if end in st.halves:  # it leaves with its picture; its word may be spoken so late that nobody could read it before the cut: then it comes with the next one
                         st.wanted[-1]["f1"] = st.halves[end] - 1
+                        if st.halves[end] - st.wanted[-1]["f0"] < _reading(st, st.wanted[-1]["words"]):
+                            del st.wanted[-1]
+                            continue
                     if spot and p == part:
                         st.wanted[-1].update(side="right" if turn > 0 else "left",  # away from the middle, so that its line crosses no other layer
                                              others=[(True, mid * (1 + shade * spot[1] / np.linalg.norm(mid)) + (0.004 * layer.index(part) + 0.002) * np.array([-turn, -1, 0]) / math.sqrt(2))])  # its dot lies on the cut, not on the outside
