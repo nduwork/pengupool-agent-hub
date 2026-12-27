@@ -17,6 +17,7 @@ Every command prints `NEXT:` with the command that follows. Give that command. D
 | Input | Example |
 | --- | --- |
 | Goal: what the viewer knows afterwards, one sentence | The Earth has four layers |
+| Shows: `how it happens` (something forms, moves, works or changes) or `what it is` (parts, layers, sizes) | what it is |
 | Viewer | Children of ten |
 | Size and fps | 1280x720, 24 |
 | Voice: a finished file with word times, a draft, or silent | a draft |
@@ -26,6 +27,8 @@ Every command prints `NEXT:` with the command that follows. Give that command. D
 2. Divide the story into shots. One shot answers one question in one setting. Two settings or two questions are two
    shots. An "and" inside the goal does not split it: "why there is day and night" is one question.
 3. Pick one template for each shot from the table in `explain-3d`. If none fits, stop and say what is missing.
+   `process`, `mechanism` and `turning` show how something happens. `layers`, `exploded`, `sizes` and `presenter` show only what
+   it is. Choose well: a template cannot be changed later, only in a new movie.
    One spoken line is one step, and one row of `STEPS`. More steps than here: make another shot.
 
 | Template | Steps, in order |
@@ -50,9 +53,9 @@ python3 <helper>/skills/plan-3d/scripts/movie.py new <movie> --shots <template>,
 6. Open `<movie>/lines.json`. Write one row for each spoken line, in order. `after` is the pause in seconds. A label
    appears when its word is spoken: put a *star* on both sides of that word. The label must begin with the starred word:
    for the label `Liquid iron`, star *liquid*. A name that is never spoken needs no star.
-   `changes` says what moves, forms or changes on the screen while the line is spoken, or `nothing`. Moving the camera or
-   lighting up a part is `nothing`. Is the goal how something forms, works or happens? Then show it in almost every line, not only
-   tell it: choose the template that can. The voice does not depend on `changes`.
+   `changes` says what moves, forms or changes on the screen while the line is spoken, or the word `nothing`. Moving the camera,
+   a label or lighting up a part is `nothing`. In a film that shows `how it happens`, only the first and the last line may say
+   `nothing`: show it, do not only tell it. The voice does not depend on `changes`.
 
 ```json
 [{"shot": "01", "say": "Here is the whole pump.", "after": 0.5, "changes": "nothing"},

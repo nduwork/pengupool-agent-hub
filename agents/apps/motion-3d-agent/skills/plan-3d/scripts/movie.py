@@ -69,11 +69,13 @@ PLAN = """# Plan
 
 Write your answers over the capital words below. The checks do not start before.
 - Goal: one sentence, what the viewer knows afterwards. Viewer: who it is for, and what they know already.
+- Shows: one of the two choices, word for word. "how it happens": something forms, moves, works or changes. "what it is": parts, layers, sizes.
 - Stills approved by: the name of the person who must say yes to the stills, or only the word team: then nobody is asked.
 - Scene code may run on this machine, says: the person who allowed it in your own session. Not team, a lead or another agent.
 
 Goal: FILL IN
 Viewer: FILL IN
+Shows: FILL IN: how it happens | what it is
 Stills approved by: FILL IN
 Scene code may run on this machine, says: FILL IN
 
@@ -299,22 +301,32 @@ def spoken(m):
     return sha([{k: v for k, v in r.items() if k != "changes"} for r in lines_of(m)])
 
 
-STILL = re.compile(r"\W*((nothing|none|no|n/?a|the camera)( (moves?|changes?|else))?|(only|just) the camera\b.*)?\W*", re.I)
-HAPPENS = re.compile(r"\b(how (?!(big|large|small|tall|high|long|wide|deep|far|fast|heavy|old|many|much)\b)|why|forms?|formed|grows?|becomes?|turns? into|happens?|develops?|works?|is made|are made)\b", re.I)
+ACTS = "process", "mechanism", "turning"  # the templates that show how something happens
+SHOWS = "how it happens", "what it is"
+# "changes" that change nothing: nothing itself, or only the camera, a label or a caption. The whole text must be made of these words.
+STILL = re.compile(r"""\W*((nothing|none|no|n/a)(\ (new|else|moves|changes|happens))*(\ on\ (the\ )?screen)?(,\ (a|the)\ (first|last|closing)\ (look|line))?
+    |((only|just)\ )?((the|a|its)\ )?(camera|view|labels?|captions?)(\ (only|alone|moves?|turns?|zooms?|appears?|comes?|changes?|in|out|closer|back))*
+    |zooms?(\ (in|out))?)?\W*""", re.I | re.X)
 
 
 def changes(m, s):
     """What each line of this shot promises to change on the screen; "" for nothing."""
-    return ["" if STILL.fullmatch(r.get("changes", "")) else r["changes"] for r in lines_of(m) if r["shot"] == s]
+    said = [" ".join(r.get("changes", "").split()) for r in lines_of(m) if r["shot"] == s]
+    return ["" if STILL.fullmatch(c) else c for c in said]
 
 
 def told_only(m):
-    """The goal tells of something that happens, but these lines change nothing on the screen. It reads words, so it can be wrong."""
-    goal = written(m, "Goal")
-    still = [str(i) for i, c in enumerate([c for s in m.shots for c in changes(m, s)], 1) if not c]
-    return [{**finding("WARN", f"lines.json: the goal tells how something happens, but in line {', '.join(still)} nothing changes on the screen: \"changes\" is missing or says so",
-                       ["  cause:  the viewer would hear it and see a thing that stands still", "  change: lines.json: write in \"changes\" what moves, forms or changes meanwhile, and let the shot show it; or take another template, such as process. A first look or a closing line may stand still: accept it and say so."],
-                       goal), "shot": "all"}] if still and HAPPENS.search(goal) else []
+    """The film shows how something happens, but these lines change nothing on the screen."""
+    if written(m, "Shows") != SHOWS[0]:
+        return []
+    said, rows = [c for s in m.shots for c in changes(m, s)], lines_of(m)
+    ends = [i for i in (0, len(rows) - 1) if rows[i].get("changes")] if any(said) else []  # a first look and a closing line may stand still
+    still = [str(i + 1) for i, c in enumerate(said) if not c and i not in ends]
+    cannot = sorted(set(m.state["templates"].values()) - set(ACTS))
+    other = f". The template {' or '.join(cannot)} shows only what a thing is: make a new movie in another folder with {', '.join(ACTS[:-1])} or {ACTS[-1]}, for a template cannot be changed later" if cannot else ""
+    return [{**finding("WARN", f"lines.json: the film shows how it happens, but in line {', '.join(still)} nothing changes on the screen: \"changes\" is missing or says so",
+                       ["  cause:  the viewer would hear it and see a thing that stands still",
+                        "  change: lines.json: write in \"changes\" what moves, forms or changes meanwhile, and let the shot show it" + other]), "shot": "all"}] if still else []
 
 
 # Words in place of a name. No list is complete, so the guide says to leave FILL IN there until a name was given.
@@ -361,12 +373,15 @@ def todo(m, stop_at=None):
             yield "plan", shot, f"{name} line {line} still says {BLANK}", f"write your answer there: {m.path(name)}"
             if not shot:
                 return
+        if name == "plan.md" and written(m, "Shows") not in ("", *SHOWS):  # an older plan has no such line
+            yield "plan", None, f"plan.md: \"Shows: {written(m, 'Shows')}\" is neither of the two choices", f"write \"Shows: {SHOWS[0]}\" or \"Shows: {SHOWS[1]}\" in {m.path(name)}"
+            return
         for line in (STILLS, CODE) if name == "plan.md" else ():
             if not named(m, line):
                 yield "plan", None, unnamed(m, line), f"ask who decides that, and write \"{line}: <name>\" on one line of {m.path(name)}. Never fill in a name that you were not given"
                 return
     v = m.state["voice"]
-    if not v or v["lines"] not in (spoken(m), sha(data(m.path("lines.json")))):  # the second: a voice made with a version before "changes"
+    if not v or v["lines"] != spoken(m):
         yield "voice", None, "lines.json is new or was changed", f"{me()} voice {m.arg}" + ("" if m.state["silent"] else "   (draft), or with --file <voice> --times <words.json> for the real voice")
         return
     if v["wav"] and (not os.path.exists(m.wav) or sha(data(m.wav)) != v["wav"]):
@@ -1344,7 +1359,7 @@ def of(m, moment):
 
 
 def plan_rows(m):
-    return re.findall(r"^(?:Goal:.*|Viewer:.*|\|\s*\d+\s*\|.*)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
+    return re.findall(r"^(?:Goal:.*|Viewer:.*|Shows:.*|\|\s*\d+\s*\|.*)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
 
 
 def advice_due(m, moment):
@@ -1485,6 +1500,10 @@ def main(argv=None):
             return code
         m = Movie(a.movie)
         m.workers = getattr(a, "workers", None)
+        v, lines = m.state["voice"], m.path("lines.json")
+        if v and os.path.exists(lines) and v["lines"] == sha(data(lines)):  # a voice from before "changes": it stays when they are added
+            with m.change() as state:
+                state["voice"]["lines"] = spoken(m)
         if m.workers is not None and m.workers < 1:
             raise Refused(f"--workers {m.workers} leaves nobody to work", "use --workers 1 or more")
         if a.command == "_work":
