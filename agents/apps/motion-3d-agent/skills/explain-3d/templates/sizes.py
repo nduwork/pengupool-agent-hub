@@ -14,6 +14,7 @@ STEPS = [("Three worlds, one scale", None), ("Mars is about half as wide as the 
 # END
 
 # CHANGE THINGS: (name, mesh, colour), or (name, make) with def make(st, name) for one of several parts. Any units.
+# In place of a colour a ready material works too, such as "rock" or ("metal", "#B87333"): templates.md says which one
 # MEASURE: what the numbers in facts.json measure: height, length, width, radius or diameter
 MEASURE = "radius"
 THINGS = [("Earth", S.ball(1), "#2F86D6"), ("Mars", S.ball(1), "#D2603A"), ("Moon", S.ball(1), "#C9CCD6")]
