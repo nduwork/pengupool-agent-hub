@@ -39,6 +39,7 @@ python3 <helper>/skills/plan-3d/scripts/movie.py look <movie>
 python3 <helper>/skills/plan-3d/scripts/movie.py look <movie> <sheet> <code> no,no,yes@120
 ```
 
+   Some questions of the facts sheet also take `voice`: see below. A sheet whose picture is as before asks only what is new.
 6. Repeat steps 2 to 5 until it says that every sheet is answered.
 7. A fault you saw is printed with an id and a `change:` line. Go to `build-3d`, make the change, then begin here again.
 
@@ -61,7 +62,24 @@ One question is about the whole film: do the shots together show everything that
 the request again. If something is missing, correct it now, before a shot is rendered. If not, answer with the shot that shows each thing.
 
 The sheet `<shot>-facts-1` lists the facts that no number can decide. Open the page of each row, then answer `yes` only
-when the page and the picture both say it. These go into the report as one list.
+when the page and the picture both say it, and `voice` when the page says it but the picture does not show it. These go into the report as one list.
+
+## A second look by a stronger model
+
+`NEXT:` asks for it twice: for the plan, before the first stills, and for the stills, before they are approved. `advise` writes a small package and
+prints the one sentence to give away:
+
+```bash
+python3 <helper>/skills/plan-3d/scripts/movie.py advise <movie> plan
+```
+
+1. Ask a fresh helper on the strongest model you have. Give it that sentence only, never your conversation.
+2. No stronger model, or no helpers: send the sentence to your team lead or the owner. Nobody can: write down `nobody` as printed, and go on.
+3. Write down what they really said: `go`, or at most 3 things to fix.
+4. Correct each thing. If you do not agree, keep it. Say which with `--did`, as printed: the report shows both.
+5. You changed something: `NEXT:` asks once more, and never a third time.
+
+It is advice. It stops no stage, and it is not the approval of the stills.
 
 ## Verdict
 

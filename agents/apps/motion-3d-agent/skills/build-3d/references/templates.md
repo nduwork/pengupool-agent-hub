@@ -48,7 +48,7 @@ Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its v
 
 In `mechanism`, a label shows in the step that names its part, then it leaves. To keep it, name the part again in the next step. In the other templates
 the labels stay and add up, but in `layers` a label leaves at the cut, and a later wide view names all again. The dot finds a spot that the camera sees, and stands still when the part turns: add no part only to hold a dot. In `layers` and `presenter` it sits on the cut wall.
-To choose the spot yourself, write `st.dot("Part", (x, y, z))`, a point on the surface of its mesh, after the part is made: in `BUILD`, or in `SCENERY` or `ACTIONS` of `process`.
+To choose the spot yourself, write `st.dot("Part", (x, y, z))`, a point on the surface of its mesh, after the part is made: in `BUILD`, in `OUTSIDE` of `layers`, or in `SCENERY` or `ACTIONS` of `process`.
 
 In `sizes`, each thing comes up out of the ground in the first step that names it, with its label. One that no step names is there from step 1. The camera
 starts close to the first one and moves back for each larger one: so name the smallest first. A thing that is only a dot in the picture is refused.
