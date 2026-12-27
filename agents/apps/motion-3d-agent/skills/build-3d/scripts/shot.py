@@ -100,6 +100,7 @@ class Shot(Stage):
         self.cuts = {}  # {step: {"points": what the picture holds, or None for whole parts, "above", "side": degrees}}: the camera cuts there and does not move
         self.plan = {k: [] for k in ("support", "wheels", "vehicles", "talking", "attached", "solids", "may_touch", "feet", "joints", "whole", "in_frame")}
         self.offers, self.axes, self.wanted, self.subjects, self.above, self.events, self.rounds, self.lively, self.shows, self.joined, self.odd, self.loose, self.dots, self.outer, self.driven, self.turned, self.meshed = {}, {}, [], [], [], {}, [], False, [], [], [], [], {}, {}, set(), {}, set()
+        self.each = False  # True: any part may take a ready material, and each part has the grain of its own size
         if place == "studio":
             self.paint("Studio", colours.get("floor", "#F2D9A6"), rough=0.95)
             self.paint("StudioWall", colours.get("wall", "#8CCDEA"))
@@ -181,6 +182,8 @@ class Shot(Stage):
         """Add a part with a colour such as "#E8483F"; the paint is made for you."""
         one = isinstance(colour, str) or isinstance(colour, (tuple, list)) and colour and str(colour[0]) in MATTER and (isinstance(colour, tuple) or mesh is not None and not max(mesh.m, default=0))
         colours = [colour] if one or not isinstance(colour, (tuple, list, type(None))) else list(colour or [])  # two for a mesh from S.painted
+        if self.each and isinstance(colour, (tuple, list)) and len(colour) == 2 and isinstance(colour[1], (int, float)):
+            raise ValueError(f"{name!r}: for something clear write its colour and shell=, such as st.part({name!r}, mesh, \"{colour[0]}\", ..., shell={colour[1]:g})")
         colours, matter = zip(*map(self._matter, colours)) if colours else ([], [])
         for c in colours if mesh is None else colours or [colour]:
             if not (isinstance(c, str) and re.fullmatch("#[0-9A-Fa-f]{6}", c)):
@@ -188,14 +191,34 @@ class Shot(Stage):
         if mesh is not None and max(mesh.m, default=0) >= len(colours):
             raise ValueError(f"{name!r}: this mesh has {max(mesh.m) + 1} colours: give [\"#base\", \"#pattern\"]")
         paint = {k: more.pop(k) for k in ("rough", "glow", "shell", "flat", "relief") if k in more}
+        self._alone(all(matter) and matter, paint)
         return self.add(name, mesh, [self.colour(c, **{**paint, **m}) for c, m in zip(colours, matter)] or None, parent, at, turn, **more)
+
+    def real(self):
+        """The look `real`, with a dark studio."""
+        self.look = "real"
+        if self.place_name == "studio":
+            self.paints["Studio"]["base"], self.paints["StudioWall"]["base"] = "#4C5364", "#363E50"
+
+    def _alone(self, ready, paint):
+        """A ready material brings its own shine: what stands beside it would do nothing."""
+        mine = os.path.abspath(sys._getframe(2).f_code.co_filename) == self.file  # a ready thing such as X.wire sets its own shine: the author cannot take it out there
+        lost = [k for k in ("rough", "glow", "shell", "flat") if k in paint] if self.each and ready and mine else []
+        if lost:
+            raise ValueError(f"material: {lost[0]}= does nothing beside a ready material: take it out" + ("; how much it glows is the third value, such as (\"molten\", \"#FF8A1E\", 0.5)" if "glow" in lost else ""))
 
     def _matter(self, c):
         """What an author wrote for a colour -> (colour, more for the paint): "#E8483F", "rock", ("rock", "#8C2F22"), ("metal", "#FFE3A6", 0.5) or "earth.png"."""
         name, *more = c if isinstance(c, (tuple, list)) and c else (c,)
         picture = isinstance(c, str) and re.search(r"\.(png|jpe?g|webp|tiff?|gif|bmp|exr|hdr)$", c, re.I)
+        if self.each and picture:
+            raise ValueError(f"material: {c!r}: only the outside of layers takes a picture; write a colour such as \"#E8483F\" or a material such as \"rock\"")
+        if self.each and str(name) in MATTER:
+            self.real()
+        if name == "water" and not self.each:
+            raise ValueError("material: \"water\" works only in the templates process, mechanism and sizes; here write a colour such as \"#7FC4EA\"")
         if (picture or str(name) in MATTER) and self.look != "real":
-            raise ValueError(f"material: {c!r} works only in the templates layers and exploded, when PARTS names a material; write a colour such as \"#E8483F\"")
+            raise ValueError(f"material: {c!r} works only in the templates layers, exploded, process, mechanism and sizes; in layers and exploded only when PARTS names a material. Write a colour such as \"#E8483F\"")
         if str(name) in MATTER:
             if len(more) > 2 or more[1:] and not (isinstance(more[1], (int, float)) and 0 <= more[1] <= 2):
                 raise ValueError(f"material: write (\"{name}\", \"#8C2F22\", 0.5): the last number is how much it glows by itself, 0 to 2; not {c!r}")
@@ -251,7 +274,11 @@ class Shot(Stage):
             self.joined.append({"part": j[0], "at": [float(v) for v in j[1]], "to": j[2], "there": [float(v) for v in j[3]], "within": within, "from": "scene.py, BUILD (JOINTS)"})
 
     def colour(self, colour, **paint):
-        """The name of a paint in this colour, for X.flow and other calls that want one."""
+        """The name of a paint in this colour or ready material, for X.flow and other calls that want one."""
+        if self.each and not str(colour).startswith("#"):
+            colour, more = self._matter(colour)
+            self._alone(more, paint)
+            paint = {**paint, **more}
         key = colour + "".join(f" {k}{os.path.relpath(v, self.folder) if k == 'file' and v else v if isinstance(v, str) else format(v, 'g')}" for k, v in paint.items())  # :g, for Blender crashes on a name that ends in a dot and ten digits or more
         if key not in self.paints:
             self.paint(key, colour, **paint)
@@ -853,6 +880,7 @@ class Shot(Stage):
                 taken = np.max([taken, pad[1:-1, 1:-1], pad[:-2, 1:-1], pad[2:, 1:-1], pad[1:-1, :-2], pad[1:-1, 2:]], axis=0)
             others = [o for o in labels if o is not w and o["f0"] < w["f1"] and w["f0"] < o["f1"]]
             free = lambda c, h: not (taken[tuple(slice(*np.clip((math.floor(a), math.ceil(b)), 0, m)) for a, b, m in zip((c - h) * (cols, rows), (c + h) * (cols, rows), (cols, rows)))] > 0.5).any()  # noqa: E731
+            lines = [middle(o) + (self._seen(o, i) - middle(o)) * np.linspace(0, 1, 60)[:, None] for o in others]
             total = np.pad(taken.cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0)))
             h = half(w)
             x, y = np.meshgrid(np.arange(0.051 + h[0], 0.95 - h[0], 0.02), np.arange(low + h[1], high - h[1], 0.02), indexing="ij")
@@ -863,6 +891,8 @@ class Shot(Stage):
             ground = ground + 9 * ((at[:, 0] + h[0] > self.note_left - 0.01) & (at[:, 1] - h[1] < 0.15))  # the note
             for o in others:
                 ground = ground + 9 * (np.abs(at - middle(o)) < h + half(o) + 0.015).all(axis=1)
+            for line in lines:  # nor on the line of another label
+                ground = ground + 3 * (np.abs(line - at[:, None]) < h + 0.01).all(axis=2).any(axis=1)
             best = (np.inf, None, None)
             family = set(self.family(w["part"]))
 

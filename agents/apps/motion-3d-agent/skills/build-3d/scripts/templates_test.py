@@ -603,6 +603,10 @@ def main():
                 print(f"ok  {name}: a change that a line promises is " + ("missed" if got else "there"))
             if name in ("layers", "presenter"):
                 dots_on_the_cut(name, d, source.replace("VIEWS = None", "VIEWS = [(1, \"wide\")]"), rows)
+            if name in ("layers", "exploded", "presenter"):
+                wet = re.sub(r'(?m)^(PARTS = .*?)"#\w{6}"', r'\1"water"', source)
+                assert wet != source
+                refused(f"{name}: water", d, wet, rows, '"water" works only in the templates process, mechanism and sizes')
             if name == "layers":  # a picture for each step, cut hard, or the author's own list
                 path = shot(d, source, rows, 4)
                 st = load(path)
@@ -656,6 +660,58 @@ def main():
                                  ('[(1, "wide"), (2, "close", "Core"), (2, "wide")]', "each step once"), ('[(1, "wide"), (3, "wide")]', "the same picture"), ('[(2, "wide")]', "does not fit"), ('[(1, "close", "Core")]', "at least once")):
                     refused(f"layers: VIEWS = {new}", d, own(new), rows, "VIEWS: ", say)
                 print("ok  layers: cuts to a picture for each step, or to VIEWS")
+            real = {"process": (('"#7DBB62", name, rough=0.85', '("rock", "#7A8A52"), name'), ('"#8A5A3C", name', '("rock", "#8A5A3C"), name'), ('"#FFC93C", name, (-2.9, 0.8, 3.0), glow=1.2', '"molten", name, (-2.9, 0.8, 3.0)'),
+                                ('st.colour("#1F6FC4")', 'st.colour("water")')),
+                    "mechanism": (('GREY, GOLD, RED, BLUE, STEEL, TEAL, WOOD = "#8E9BB3"', 'GREY, GOLD, RED, BLUE, STEEL, TEAL, WOOD = "metal"'),), "sizes": (('"#C9CCD6")', '("paste", "#C9CCD6"))'),)}.get(name, ())
+            if real:  # one ready material anywhere turns on the look real, and each part has the grain of its own size
+                path = shot(d, source, rows, 4)
+                assert load(path).look == "round"
+                new = source
+                for a, b in real:
+                    assert a in new, a
+                    new = new.replace(a, b)
+                st = load(shot(d, new, rows, 4))
+                assert st.look == "real" and ("Studio" not in st.paints or st.paints["Studio"]["base"] == "#4C5364")
+                found = run(path, make_checks.make(st))[0]
+                assert not any(x[0] == "FAIL" or x[1] in ("20 framing", "21 labels") for x in found), found
+                if name == "mechanism":  # the words of one label may not stand on the line of another
+                    for seconds in (2.5, 4, 5, 6, None):
+                        path = shot(d, new, rows, seconds)
+                        crossing = [x for x in run(path, make_checks.make(load(path)))[0] if "across the words" in str(x)]
+                        assert not crossing, (seconds, crossing)
+                    st = load(shot(d, new, rows, 4))
+                    a, b = (next(n for n in st.nodes if re.fullmatch(rf"L\d+\.{p}", n)) for p in ("KeyPin.5", "ShearLine"))
+                    i = (st.step(2)[0] + st.step(2)[1]) // 2 - st.first
+                    middle = lambda n: st.verts(n, i).mean(axis=0)  # noqa: E731
+                    eye, tip = st.world("Camera", i), st.world("KeyPin.5", i)[:3, 3]
+                    to = (np.linalg.inv(eye) @ [*(middle(a) + 0.5 * (tip - middle(a))), 1])[:3]  # half way along the line, as far from the camera as the words
+                    to, now = to * (np.linalg.inv(eye) @ [*middle(b), 1])[2] / to[2], (np.linalg.inv(eye) @ [*middle(b), 1])[:3]
+                    st.nodes[b].rest["x"] += to[0] - now[0]
+                    st.nodes[b].rest["y"] += to[1] - now[1]
+                    st._cache.clear()
+                    assert any("across the words" in str(x) for x in audit.judge(st, make_checks.make(load(path)))), "a line through words is not seen"
+                if name == "process":
+                    scene, objs = to_blender.build(st)
+                    to_blender.prove(st, scene, objs)
+                    for part in ("Land", "Trunk.0", "Rain0.1"):
+                        reach = np.ptp(st.nodes[part].mesh.v, axis=0).max() / 2
+                        assert abs(objs[part]["grain"] * reach - 1) < 1e-6 and 0 < objs[part]["deep"] < 5, (part, objs[part]["deep"])
+                    assert len({tuple(objs[f"Trunk.{k}"]["spot"]) for k in range(4)}) == 4, "parts that are alike look like copies"
+                    scene.frame_set(25)
+                    assert abs(objs["Sun"].color[2] - 1) < 1e-6 and objs["Land"].color[2] == 0, "molten material reads the seconds from its colour"
+                    nodes = objs["Sun"].data.materials[0].node_tree.nodes
+                    assert not any(n.outputs["Location"].links for n in nodes if n.type == "OBJECT_INFO"), "a molten part that moves would flicker"
+                old, _ = real[0]
+                for bad, say in (('"map.png"', "only the outside of layers"), ('"wood"', "there is no 'wood'")):
+                    refused(f"{name}: material {bad}", d, source.replace(re.search(r'"#\w{6}"', old)[0], bad), rows, "material: ", say)
+                if name == "process":
+                    pipe = source.replace('    X.flow(st, "Run"', '    X.wire(st, "Pipe", NAME, [(-1, -0.9, 0.5), (1, -0.9, 0.5)], 0.05, beads="water")\n    X.flow(st, "Run"')
+                    st = load(shot(d, pipe, rows, 4))
+                    assert pipe != source and st.look == "real" and st.paints[st.nodes["Pipe.bead.1"].paint[0]]["matter"] == "water", "a ready thing sets glow by itself"
+                    load(shot(d, source.replace('"#7DBB62", name, rough=0.85', '["#7DBB62", "rock"], name, rough=0.85'), rows, 4))  # rough= works on the plain one of the two
+                    refused("process: glow beside a material", d, source.replace('"#FFC93C", name', '"molten", name'), rows, "material: ", "third value")
+                    refused("process: clear as in exploded", d, source.replace('"#FFFFFF", name, (-1.7', '("#FFFFFF", 0.25), name, (-1.7'), rows, "shell=0.25")
+                print(f"ok  {name}: a ready material turns on the look real")
             if name == "exploded":
                 assert load(shot(d, source, rows, 4)).look == "round", "something clear is no ready material"
                 metal = source.replace('cells, "#24408E"', 'cells, ("metal", "#24408E")')
@@ -780,7 +836,7 @@ def main():
                         st.part("Other", shapes.ball(1), new)
                         raise AssertionError(f"{new} was taken in the look round")
                     except ValueError as e:
-                        assert "only in the templates layers and exploded" in str(e), e
+                        assert "only when PARTS names a material" in str(e), e
                 print("ok  layers: ready materials turn on the look real")
             refused(f"{name}: a marked name that is gone", d, re.sub(r"(?m)^(PLACE|EVENTS)\b.*\n", "", source), rows, "not defined")
     print("templates selftest: every template builds at every length and size")

@@ -7,8 +7,8 @@ Relief is made by the renderer: the mesh stays the one that the checks judged.
 """
 import math
 
-DEFAULT = {"rock": "#8A5A44", "paste": "#4A4A4E", "gel": "#9FB4C4", "molten": "#FF8A1E", "metal": "#C9CDD3"}  # every name, and its colour when none is given
-LIFT = {"rock": 0.1, "paste": 0.022}  # about how far it stands out of its cut face; rock a sixth more at single points. Only the renderer sees it
+DEFAULT = {"rock": "#8A5A44", "paste": "#4A4A4E", "gel": "#9FB4C4", "molten": "#FF8A1E", "water": "#7FC4EA", "metal": "#C9CDD3"}  # every name, and its colour when none is given
+LIFT = {"rock": 0.1, "paste": 0.022}  # about how far it stands out of its cut face; rock a tenth more at single points. Only the renderer sees it
 CLOCK = 5e-6  # metres a second: the unseen shift of a part that tells its material the time; so small that to_blender.prove() holds it for the same place through the longest shot. To change a material in every picture is slow
 # ponytail: a molten part that itself moves sideways would stream wildly; give it a clock of its own when a template needs that
 
@@ -64,25 +64,38 @@ def _noise(t, at, scale, detail=8.0, rough=0.55, **more):
     return _node(t, "TexNoise", {"Vector": at, "Scale": scale, "Detail": detail, "Roughness": rough, **more})
 
 
+def _chips(t, at, scale):
+    """Flat faces that lean every way, as where stone has split: -> (their height, about -0.7 .. 0.7, one number 0 .. 1 for each face)."""
+    n = _node(t, "TexVoronoi", {"Vector": at, "Scale": scale, "Randomness": 1.0})
+    off = _node(t, "VectorMath", {0: at, 1: n.outputs["Position"]}, operation="SUBTRACT").outputs[0]
+    lean = _node(t, "VectorMath", {0: n.outputs["Color"], 1: (0.5, 0.5, 0.5)}, operation="SUBTRACT").outputs[0]
+    return (_math(t, "MULTIPLY", _node(t, "VectorMath", {0: off, 1: lean}, operation="DOT_PRODUCT").outputs["Value"], 2.0 * scale),
+            _node(t, "SeparateColor", {0: n.outputs["Color"]}).outputs[0])
+
+
 def rock(t, rgba, glow):
-    """Broken stone: torn blocks, chips on them, grains for a close view; darker in the cracks."""
-    w = _bent(t, 2.6, 0.22)
-    big = _math(t, "ABSOLUTE", _math(t, "MULTIPLY_ADD", _noise(t, w, 4.6, 7.0, 0.58).outputs[0], 2.0, -1.0))  # folded noise has sharp ridges
-    blocks = _node(t, "TexVoronoi", {"Vector": _bent(t, 5.0, 0.12), "Scale": 9.0, "Randomness": 1.0}, feature="SMOOTH_F1").outputs["Distance"]
-    chips = _math(t, "ABSOLUTE", _math(t, "MULTIPLY_ADD", _noise(t, w, 17.0, 8.0, 0.6).outputs[0], 2.0, -1.0))
-    fine = _noise(t, w, 60.0, 6.0, 0.65).outputs[0]
-    high = _math(t, "ADD", _math(t, "MULTIPLY_ADD", big, -0.85, 0.75), _math(t, "MULTIPLY_ADD", blocks, 0.5, _math(t, "MULTIPLY", chips, -0.3)))
-    tone = _math(t, "ADD", _math(t, "MULTIPLY", high, 0.7), _math(t, "MULTIPLY_ADD", fine, 0.35, -0.05))
-    skin = _ramp(t, tone, [(0.2, _tone(rgba, 0.25, -0.1)), (0.45, _tone(rgba, 0.7)), (0.68, rgba), (0.95, _tone(rgba, 1.6, 0.12))])
-    return dict(colour=skin, rough=0.9, bump=(_math(t, "MULTIPLY_ADD", fine, 0.6, _math(t, "MULTIPLY", chips, -0.9)), 0.02), lift=(high, LIFT["rock"]), glow=(skin, glow))
+    """Broken stone: flat faces and sharp chips, a few cracks, and grains for a close view."""
+    w = _bent(t, 7.0, 0.05)  # so that no edge is a straight line
+    (big, face), (small, chip) = _chips(t, w, 3.0), _chips(t, _bent(t, 16.0, 0.02), 9.0)
+    at = _node(t, "TexCoord").outputs["Object"]
+    lumps, fine = _noise(t, at, 6.0, 9.0, 0.62).outputs[0], _noise(t, at, 85.0, 5.0, 0.7).outputs[0]
+    edge = _node(t, "TexVoronoi", {"Vector": _bent(t, 4.0, 0.16), "Scale": 1.3, "Randomness": 1.0}, feature="DISTANCE_TO_EDGE").outputs["Distance"]
+    whole = _math(t, "MINIMUM", _math(t, "MULTIPLY_ADD", edge, 90.0, _ramp(t, _noise(t, at, 2.2, 1.0).outputs[0], [(0.36, 0.0), (0.44, 1.0)])), 1.0)  # 0 in a crack; cracks run out
+    high = _math(t, "MULTIPLY_ADD", big, 0.45, _math(t, "MULTIPLY_ADD", small, 0.2, _math(t, "MULTIPLY_ADD", lumps, 0.7, 0.08)))
+    tone = _math(t, "MULTIPLY_ADD", face, 0.06, _math(t, "MULTIPLY_ADD", chip, 0.05, _math(t, "MULTIPLY_ADD", fine, 0.75, _math(t, "MULTIPLY_ADD", lumps, 0.55, _math(t, "MULTIPLY_ADD", whole, 0.3, -0.48)))))
+    skin = _ramp(t, tone, [(0.1, _tone(rgba, 0.25, -0.1)), (0.38, _tone(rgba, 0.72)), (0.55, rgba), (0.8, _tone(rgba, 1.5, 0.05))])
+    return dict(colour=skin, rough=0.88, bump=(_math(t, "MULTIPLY_ADD", fine, 0.05, _math(t, "MULTIPLY_ADD", whole, 0.1, high)), 0.16), lift=(_math(t, "MINIMUM", _math(t, "MAXIMUM", _math(t, "MULTIPLY_ADD", lumps, 2.2, -0.55), 0.0), 1.1), LIFT["rock"]),
+                glow=(skin, glow))  # only the lumps are lifted: the edge of a crack or of a face would show the steps of the mesh
 
 
 def paste(t, rgba, glow):
-    """Packed powder: matte and even, with small dents and fine grains."""
+    """Packed powder or sand: matte and even, with small dents, and single grains for a close view."""
     at = _bent(t, 5.0, 0.05)
-    dents, fine = _noise(t, at, 7.0, 5.0, 0.5).outputs[0], _noise(t, at, 90.0, 4.0, 0.6).outputs[0]
-    skin = _ramp(t, _math(t, "MULTIPLY_ADD", dents, 0.6, _math(t, "MULTIPLY", fine, 0.4)), [(0.3, _tone(rgba, 0.62)), (0.52, rgba), (0.72, _tone(rgba, 1.35))])
-    return dict(colour=skin, rough=0.95, bump=(fine, 0.006), lift=(dents, LIFT["paste"]), glow=(skin, glow))
+    dents = _noise(t, at, 7.0, 5.0, 0.5).outputs[0]
+    n = _node(t, "TexVoronoi", {"Vector": _node(t, "TexCoord").outputs["Object"], "Scale": 210.0, "Randomness": 1.0})
+    round_, one = _math(t, "SUBTRACT", 1.0, _math(t, "POWER", n.outputs["Distance"], 2.0)), _node(t, "SeparateColor", {0: n.outputs["Color"]}).outputs[0]
+    skin = _ramp(t, _math(t, "MULTIPLY_ADD", dents, 0.5, _math(t, "MULTIPLY_ADD", one, 0.34, _math(t, "MULTIPLY", round_, 0.1))), [(0.3, _tone(rgba, 0.62)), (0.52, rgba), (0.72, _tone(rgba, 1.35))])
+    return dict(colour=skin, rough=0.95, bump=(round_, 0.0027), lift=(dents, LIFT["paste"]), glow=(skin, glow))
 
 
 def gel(t, rgba, glow):
@@ -91,7 +104,13 @@ def gel(t, rgba, glow):
     soft = _noise(t, at, 3.4, 2.0, 0.4).outputs[0]
     speck = _node(t, "TexVoronoi", {"Vector": at, "Scale": 70.0, "Randomness": 1.0}).outputs["Distance"]
     skin = _ramp(t, _math(t, "MULTIPLY_ADD", speck, 0.7, _math(t, "MULTIPLY", soft, 0.35)), [(0.15, _tone(rgba, 0.6)), (0.32, _tone(rgba, 0.85)), (0.6, rgba)])
-    return dict(colour=skin, rough=0.25, bump=(soft, 0.35), wet=1.0, glow=(skin, glow))
+    return dict(colour=skin, rough=0.25, bump=(soft, 0.35), wet=0.35, glow=(skin, glow))
+
+
+def water(t, rgba, glow):
+    """Clear and wet: what lies behind shows through its middle, its rim is stronger, and the light shines on it."""
+    ripple = _noise(t, _node(t, "TexCoord").outputs["Object"], 2.5, 2.0, 0.4).outputs[0]
+    return dict(colour=rgba, rough=0.04, bump=(ripple, 0.04), wet=0.0, clear=0.3, glow=(rgba, glow))
 
 
 def molten(t, rgba, glow):
@@ -135,13 +154,41 @@ def picture(t, file):
     return dict(colour=c, rough=0.62, bump=(high, 0.006), glow=(c, 0.0))
 
 
+def fit(t):
+    """For parts of any size, which may move: each object says by itself how fine its pattern is ("grain"), how deep its bumps are ("deep"), which piece of it it shows ("spot") and, as the
+    blue of its colour, what the time is. So a pebble and a boulder both look like rock, and molten rock that moves does not flicker."""
+    own = lambda name: _node(t, "Attribute", attribute_type="OBJECT", attribute_name=name).outputs["Fac"]  # noqa: E731
+    for n in list(t.nodes):
+        if n.type == "TEX_COORD":
+            ends = [k.to_socket for k in n.outputs["Object"].links]
+            near = _node(t, "VectorMath", {0: n.outputs["Object"], "Scale": own("grain")}, operation="SCALE").outputs[0]
+            near = _node(t, "VectorMath", {0: near, 1: _node(t, "Attribute", attribute_type="OBJECT", attribute_name="spot").outputs["Vector"]}, operation="ADD").outputs[0]
+            for end in ends:
+                t.links.new(near, end)
+        elif n.type == "BUMP":
+            t.links.new(_math(t, "MULTIPLY", own("deep"), n.inputs["Distance"].default_value), n.inputs["Distance"])
+        elif n.type == "BSDF_PRINCIPLED":
+            t.links.new(_math(t, "MULTIPLY", own("deep"), n.inputs["Subsurface Scale"].default_value), n.inputs["Subsurface Scale"])
+        elif n.type == "OBJECT_INFO":
+            for k in list(n.outputs["Location"].links):  # molten(): the way of an unmoved part tells the time
+                clock = k.to_node.outputs[0].links[0].to_node
+                t.links.new(_node(t, "SeparateColor", {0: n.outputs["Color"]}).outputs[2], clock.inputs[0])
+                clock.inputs[1].default_value = 1.0
+                t.links.remove(k)
+
+
 def build(t, kind, rgba, glow=0.0, file=None, relief=0.0):
     """The nodes of a material. Returns what goes into the output node: (surface, displacement or None)."""
-    m = picture(t, file) if kind == "picture" else {"rock": rock, "paste": paste, "gel": gel, "molten": molten, "metal": metal}[kind](t, tuple(rgba), glow)
+    m = picture(t, file) if kind == "picture" else {"rock": rock, "paste": paste, "gel": gel, "water": water, "molten": molten, "metal": metal}[kind](t, tuple(rgba), glow)
     light, power = m["glow"]
     p = _node(t, "BsdfPrincipled", {"Base Color": m["colour"], "Metallic": m.get("metal", 0.0), "Roughness": m["rough"], "Specular IOR Level": 0.4,
                                     "Normal": _node(t, "Bump", {"Strength": 1.0, "Distance": m["bump"][1], "Height": m["bump"][0]}).outputs[0],
                                     "Emission Color": light, "Emission Strength": power,
-                                    **({"Coat Weight": 1.0, "Coat Roughness": 0.06, "Subsurface Weight": 0.35, "Subsurface Scale": 0.05} if "wet" in m else {})})
+                                    **({"Coat Weight": 1.0, "Coat Roughness": 0.06, "Subsurface Weight": m["wet"], "Subsurface Scale": 0.05} if "wet" in m else {})})
     lift = "lift" in m and relief and _node(t, "Displacement", {"Height": _math(t, "MULTIPLY", m["lift"][0], _node(t, "Attribute", attribute_name="torn").outputs["Fac"]), "Midlevel": 0.0, "Scale": m["lift"][1] * relief}).outputs[0]
+    if "clear" in m:  # how solid it is where it faces us; a real bend of the light would need many more samples
+        rim = _math(t, "POWER", _node(t, "LayerWeight", {"Blend": 0.5}).outputs["Facing"], 2.5)
+        shine = _node(t, "BsdfGlossy", {"Color": (1, 1, 1, 1), "Roughness": m["rough"]}).outputs[0]
+        body = _node(t, "MixShader", {0: _math(t, "MULTIPLY_ADD", rim, 0.6, m["clear"]), 1: _node(t, "BsdfTransparent").outputs[0], 2: p.outputs[0]}).outputs[0]
+        return _node(t, "MixShader", {0: _math(t, "MULTIPLY_ADD", rim, 0.3, 0.06), 1: body, 2: shine}).outputs[0], None
     return p.outputs[0], lift or None

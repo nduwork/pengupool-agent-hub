@@ -15,6 +15,7 @@ CYCLE = True  # False when it does not end as it began
 # END
 
 # CHANGE SCENERY: the setting, every part under `name`, in any units, seen from -Y
+# In place of a colour a ready material works too, such as "rock" or ("metal", "#B87333"): templates.md says which one. It takes no rough= and no glow=
 NAME = "Model"
 SEA = 0.62  # height of the water in the model
 def land(x):

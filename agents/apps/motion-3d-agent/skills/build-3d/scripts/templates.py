@@ -105,9 +105,9 @@ def layered(st, name, parts, measure="radius", shape=None, half=(1, 1, 1), surfa
 def _shot(file, steps, place, mute, colours):
     """A Shot in the look `real` if one of these colours is or holds a ready material or a picture; a plain colour begins with "#"."""
     real = any(isinstance(x, str) and not x.startswith("#") for c in colours for x in (c if isinstance(c, (tuple, list)) else [c]))
-    st = Shot(file, steps, place, mute, **({"floor": "#4C5364", "wall": "#363E50"} if real and place == "studio" else {}))
+    st = Shot(file, steps, place, mute)
     if real:
-        st.look = "real"
+        st.real()
     return st
 
 
@@ -245,7 +245,7 @@ def mechanism(file, name, build, steps, front=(), tall=1.7, turn=24, close=None,
     joints: points where two parts stay together, see Shot.join. turn: degrees it is turned at the start; it turns to face us in step 1,
     or to the second angle of (24, -50) and stays there."""
     st = Shot(file, steps, place, mute)
-    st.lively = True
+    st.lively = st.each = True
     st.reveal = "turn the whole thing: TURN = (24, -50) ends at -50 degrees and stays there"
     if len(steps) < 2:
         raise ValueError("mechanism: give at least two steps: the whole thing first, then how it moves")
@@ -328,7 +328,7 @@ def process(file, name, scenery, actions, steps, tall=1.9, cycle=True, arrows=()
     actions: one function per step, do(st, n), that moves or shows parts during step n.
     arrows: [(step, from part, to part)]. free: parts that hang in the air; every other part must touch the setting. cycle: the last step ends as the first began."""
     st = Shot(file, steps, place, mute)
-    st.lively = True
+    st.lively = st.each = True
     if len(actions) != len(steps):
         raise ValueError(f"process: {len(steps)} steps, but {len(actions)} actions: give one function per step")
     st.make(name, scenery)
@@ -357,6 +357,7 @@ def sizes(file, things, steps, measure="height", place="outdoors", mute=False, s
     """How big: things side by side, all by one factor. things: [(part, mesh, colour)], or (part, make) with
     make(st, part) for one of several parts. Drawn in any units: the fact sheet's numbers set the sizes."""
     st = Shot(file, steps, place, mute)
+    st.each = True
     if not 2 <= len(things) <= 5:
         raise ValueError(f"sizes: 2 to 5 things, not {len(things)}")
     axis = {"height": 2, "length": 0, "width": 0, "radius": 0, "diameter": 0}.get(measure)

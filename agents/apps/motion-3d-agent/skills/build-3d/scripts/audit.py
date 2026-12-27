@@ -376,7 +376,7 @@ def judge(st, checks):
 
     # 21 labels: inside the safe area, apart, readable, long enough, pointing at something visible
     labels = [p for p in st.nodes.values() if p.role == "label" and p.name + ".text" in st.nodes]
-    boxes = {}
+    boxes, lines = {}, []
     for p in labels:
         text = st.nodes[p.name + ".text"]
         on = [i for i in range(n) if seen(p.name, i)]
@@ -427,6 +427,8 @@ def judge(st, checks):
             other, share = crossed(st, np.clip(t2, lo, hi), t2, part, i)
             if share > 0.06:
                 bad("21 labels", p.name, i, f"its line runs across {other} on the way to {part}", "WARN")
+            start = np.clip(t2, lo, hi)
+            lines.append((p.name, part, i, start + (t2 - start) * np.linspace(0, 1, 100)[:, None]))
             if any(st.nodes[x].mesh is not None for x in st.family(part)):
                 q, _ = project(st, st.family_verts(part, on[len(on) // 2]), on[len(on) // 2])
                 if np.ptp(q, axis=0).max() < 0.6 * text.fit[0] / k:  # the marker is 0.4 of a letter's height wide
@@ -464,6 +466,10 @@ def judge(st, checks):
             known = re.findall(r"\d+", json.dumps([e["claim"], e.get("number"), e.get("note"), e["check"]]).replace(",", ""))
             if set(told) - set(known):
                 bad("21 labels", p.name, on[0], f"says {' '.join(sorted(set(told) - set(known)))}, a number its fact {e['id']!r} does not hold", "WARN")
+    for name, part, i, line in lines:  # nor through the words of another label
+        for o, (lo, hi, there) in boxes.items():
+            if o != name and i in there and ((lo < line) & (line < hi)).all(axis=1).any():
+                bad("21 labels", name, i, f"its line runs across the words of {o} on the way to {part}", "WARN")
     names = sorted(boxes)
     for k, a in enumerate(names):
         for b in names[k + 1:]:

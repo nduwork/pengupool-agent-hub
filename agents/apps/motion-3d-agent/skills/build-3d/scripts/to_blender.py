@@ -7,6 +7,7 @@ import argparse
 import math
 import os
 import sys
+import zlib
 
 import bpy
 
@@ -77,7 +78,7 @@ def build(st):
     effects = {k for n in st.nodes.values() for k in n.paint if any((n.name, c) in st.channels for c in SHOWN) and not (n.role == "label" and st.look == "real")}
     mats, objs = {}, {}
     for name, p in st.paints.items():
-        m = look.matter(name, p["matter"], p["base"], p["glow"], p["file"], p["relief"]) if p["matter"] else look.shade(name, p["base"], 0.72 if getattr(st, "place_name", "") == "space" else 0.38) if p["halo"] == "dark" else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
+        m = look.matter(name, p["matter"], p["base"], p["glow"], p["file"], p["relief"], getattr(st, "each", False)) if p["matter"] else look.shade(name, p["base"], 0.72 if getattr(st, "place_name", "") == "space" else 0.38) if p["halo"] == "dark" else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
         if name in effects or p["shell"] is not None:
             see_through(m, p["shell"], st.sky, p["base"], st.look == "real")
         mats[name] = m
@@ -119,6 +120,10 @@ def build(st):
             o.visible_diffuse = o.visible_glossy = o.visible_transmission = False
             o.visible_camera = not getattr(n, "unseen", False)
         o.color = (0, 0, 0, 1)  # not dimmed, not glowing, solid: Blender's own default is white
+        if n.mesh is not None and getattr(st, "each", False) and any(st.paints[k]["matter"] for k in n.paint):
+            reach = float(np.ptp(n.mesh.v, axis=0).max()) / 2  # its own size, and that against a body of layers, where it is largest
+            o["grain"], o["deep"] = 1 / reach, reach / 0.825 * max(np.linalg.norm(st.world(n.name, i)[:3, :3], axis=0).max() for i in range(0, len(st.frames), 6))
+            o["spot"] = [b / 8 for b in zlib.crc32(n.name.encode()).to_bytes(4, "big")[:3]]  # by its name: two pebbles are no copies, and each looks the same in every render
         if n.text:
             bpy.context.view_layer.update()
             data.size *= min(1.0, n.fit[1] / max(o.dimensions.x, 1e-9))
@@ -152,9 +157,15 @@ def build(st):
         o = bpy.data.objects.new("Glow", data)
         scene.collection.objects.link(o)
         o.parent, o.location, o.visible_glossy = objs[part], at, False
+    seconds, clocks = (st.frames - st.first) / st.fps, set()
     for n in st.nodes.values():
-        if any(st.paints[k]["matter"] == "molten" for k in n.paint) and (n.name, "x") not in st.channels:
-            key_all(objs[n.name], "location", st.frames, n.rest["x"] + CLOCK * (st.frames - st.first) / st.fps, 0)  # tells the material the time
+        if not any(st.paints[k]["matter"] == "molten" for k in n.paint):
+            continue
+        if getattr(st, "each", False):
+            key_all(objs[n.name], "color", st.frames, seconds, 2)
+            clocks.add(n.name)
+        elif (n.name, "x") not in st.channels:
+            key_all(objs[n.name], "location", st.frames, n.rest["x"] + CLOCK * seconds, 0)  # tells the material the time
     if look.round and any(n.role == "label" for n in st.nodes.values()):
         # screen tracing would mirror the labels in every shiny surface behind them
         scene.eevee.ray_tracing_options.trace_max_roughness = 0.0
@@ -176,7 +187,7 @@ def build(st):
             n = len(st.frames)
             dim, lit, gone = (st.channels.get((name, c), np.zeros(n)) for c in ("dim", "glow", "fade"))
             words = st.look == "real" and st.nodes[name].role == "label"  # they are there or not: a colour that changes makes each picture slow
-            for k, v in enumerate((dim, lit, np.zeros(n), 1 - gone)) if not words else ():
+            for k, v in enumerate((dim, lit, seconds if name in clocks else np.zeros(n), 1 - gone)) if not words else ():
                 key_all(o, "color", st.frames, v, k)
             gone = gone > 0.995  # wholly clear parts still leave black marks, so take them out of the render
             for i in range(n):

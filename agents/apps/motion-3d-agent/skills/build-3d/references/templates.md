@@ -10,6 +10,7 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 | `STEPS` | One row for each spoken line: `("caption", "Part")`. No caption: `""`. No part to point at: `None`. Several: `["A", "B"]` | all |
 | `PARTS` | `(name, colour)` from the outside in | layers, presenter |
 | `PARTS` | In place of a colour a ready material, chosen from the table under this one: `"rock"`, or with its colour and how much it glows by itself, 0 to 2: `("metal", "#FFE9BE", 0.9)`. The first row takes a third value, what lies on the outside: a colour, a material, or a map of the globe beside `scene.py`, twice as wide as high: `("Crust", ("rock", "#9A7450"), "earth.png")`. One material or picture gives the whole shot the look `real` | layers |
+| Any colour in `SCENERY`, `ACTIONS`, `BUILD`, `THINGS` | In place of it a ready material as in `layers`: `st.part("Pipe", mesh, ("metal", "#B87333"), name)`, or for beads `st.colour(("metal", "#B87333"))`. One gives the whole shot the look `real`. Each part has the grain of its own size, so a pebble and a boulder both look like rock. Rock keeps smooth edges here, and there is no map picture. Clear: a plain colour and `shell=0.25` in `st.part`. `glow=`, `rough=` or `shell=` beside a ready material is refused: its glow is its third value. In this look a part that a step names gets its label, but does not light up | process, mechanism, sizes |
 | `PARTS` | `(name, mesh, colour, how far it sinks into the part below)` from the bottom up. The colour may be `("#9ED8EE", 0.25)` for something clear, or a ready material as in `layers`, which gives the whole shot the look `real`. Rock keeps smooth edges here, and there is no map picture | exploded |
 | `THINGS` | `(name, mesh, colour)`, or `(name, make)` for a thing of several parts: `def make(st, name)` adds them with `name` as their parent | sizes |
 | `BUILD` | A function that adds each part with `st.part` and moves it with `st.move` | mechanism, presenter |
@@ -29,20 +30,21 @@ else. Sizes, support, camera, label places, timing and `checks.json` are worked 
 
 Which material? Ask what the layer or part is made of, and take the first row that fits:
 
-| The layer is | Write | Not for |
+| The layer or part is | Write | Not for |
 | --- | --- | --- |
 | Hot and liquid: lava, melted metal | `"molten"` | Cool liquids; hot things that are solid |
 | Metal: steel, brass, copper, a solid iron core | `"metal"`; hot and solid: `("metal", "#FFB648", 1.15)` | Painted things that do not shine |
-| Soft and wet: gel, jelly, flesh, wet clay, fruit | `"gel"` | Water that you must see through |
+| Soft and wet: gel, jelly, flesh, wet clay, fruit | `"gel"` | Clear water: `"water"` |
+| Clear water, drops, beads and threads of water, in `process`, `mechanism` and `sizes` only | `"water"`, or tinted: `("water", "#3E8FD0")` | A body that stands inside another: `layers`, `exploded` |
 | Powder, paste or a dry even mass: battery paste, chalk, plaster, sand, concrete | `"paste"` | Broken stone |
 | Rough and broken: rock, soil, ore | `"rock"` | Anything smooth |
-| Glass or a clear sheet, in `exploded` only | `("#9ED8EE", 0.25)` | Alone it does not turn on the look `real` |
+| Glass or a clear sheet | `exploded`: `("#9ED8EE", 0.25)`; process, mechanism, sizes: a plain colour and `shell=0.25`; not in `layers` | Alone it does not turn on the look `real` |
 | None of these: plastic, paper, wood, paint | a plain colour such as `"#C8A06A"` | |
 
 - Give the colour of the real thing as the second value: `("paste", "#2E2E33")` is black battery paste.
 - A map of the globe: the person supplies the file, such as Blue Marble from NASA's Visible Earth site. It needs a credit: put it in the `note` of a row of `facts.json`: `{"shown": "simplified", "note": "The outside is a satellite map. Earth imagery: NASA Earth Observatory, Blue Marble Next Generation", "check": "note"}`, and in your report. That row does not show in the film: say in the report that the credit must stand below it. Only `.png` and `.jpg` work.
 - Leave the third value out unless the layer is hot enough to glow. Rock, paste and gel do not glow.
-- Two layers that touch need colours that differ clearly in brightness: they are told apart by that, not by their material.
+- Two layers or parts that touch need colours that differ clearly in brightness: they are told apart by that, not by their material.
 
 Keep every name that a marked part sets, such as `CYCLE` or `TILT`: change its value only.
 

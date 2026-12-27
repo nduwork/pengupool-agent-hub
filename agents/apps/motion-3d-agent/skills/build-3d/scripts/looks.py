@@ -98,11 +98,13 @@ class Look:
         _link(g, (shot.outputs[0], bloom.inputs[0]), (bloom.outputs[0], out.inputs[0]))
         s.compositing_node_group, s.render.compositor_device = g, "GPU"
 
-    def matter(self, name, kind, colour, glow=0.0, file=None, relief=0.0):
-        """A ready material."""
+    def matter(self, name, kind, colour, glow=0.0, file=None, relief=0.0, each=False):
+        """A ready material. each: its grain fits the size of each part, see matter.fit."""
         m = bpy.data.materials.new(name)
         t = _nodes(m)
         surface, lift = matter.build(t, kind, rgb(colour), glow, file, relief)
+        if each:
+            matter.fit(t)
         out = t.nodes.new("ShaderNodeOutputMaterial")
         _link(t, (surface, out.inputs["Surface"]), *([(lift, out.inputs["Displacement"])] if lift else ()))
         m.displacement_method = "BOTH" if lift else "BUMP"

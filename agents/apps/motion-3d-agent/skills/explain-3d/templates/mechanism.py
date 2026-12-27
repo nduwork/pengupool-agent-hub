@@ -16,6 +16,7 @@ STEPS = [("A pin tumbler lock", None), ("No key: blue pins block the shear line"
 
 # CHANGE BUILD: every part goes under `name`, in any units, facing -Y. Move parts with st.during(step, from, to), which
 # runs 0..1 between two shares of that step, whatever its length. Turn a wheel with st.spin(part, turns). FRONT: parts that fade away in step 1
+# In place of a colour a ready material works too, such as "metal" or ("metal", "#B87333"): templates.md says which one. It takes no rough= and no glow=
 # JOINTS: every point where two moving parts are held together: [("Rod", (x, y, z), "Pin", (x, y, z))], each point in its own mesh. None: []
 NAME, FRONT = "Lock", ["Case.front", "Plug.front"]
 JOINTS = []  # pins and key only slide past each other
