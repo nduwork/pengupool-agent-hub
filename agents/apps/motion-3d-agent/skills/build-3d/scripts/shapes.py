@@ -394,6 +394,69 @@ def patch(f, centre, out, shapes, lift=0.01, clear=None, rings=8, seg=40):
 
 
 # --- detail: uneven surfaces, and a second colour painted on ---
+def volume(v, f):
+    """How much a closed mesh holds; below 0 when it is inside out."""
+    t = np.array([(q[0], q[i], q[i + 1]) for q in f for i in range(1, len(q) - 1)])
+    return float(np.einsum("ij,ij->i", v[t[:, 0]], np.cross(v[t[:, 1]], v[t[:, 2]])).sum() / 6)
+
+
+def _facing(v, f):
+    """(the corners of each triangle, its normal, as long as twice its area)"""
+    t = np.array([(q[0], q[i], q[i + 1]) for q in f for i in range(1, len(q) - 1)])
+    return t, np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+
+
+def swell(m, by):
+    """The mesh with its surface moved outwards by a distance; below 0: inwards. by: a number, or a function of points (N, 3), such as lambda p: -0.05 - 0.05 * S.noise(0.3)(p)."""
+    far = np.broadcast_to(np.asarray(by(m.v) if callable(by) else by, float), (len(m.v),))[:, None]
+    t, n = _facing(m.v, m.f)
+    out, size = np.zeros_like(m.v), np.zeros(len(m.v))
+    for k in range(3):
+        np.add.at(out, t[:, k], n)
+        np.add.at(size, t[:, k], np.linalg.norm(n, axis=1))
+    sharp = np.maximum(np.linalg.norm(out, axis=1) / np.maximum(size, 1e-12), 0.5)[:, None]  # a point on an edge goes further, so that the faces beside it go as far as asked
+    unit = lambda a: a / np.maximum(np.linalg.norm(a, axis=1), 1e-12)[:, None]  # noqa: E731
+    out = way = unit(out)
+    plain = Mesh(m.v + out / sharp * far, m.f, m.m)
+    if folded(m.v, plain.v, m.f) <= 0.005:
+        return plain
+    # many points on a flat face: those beside a sharp edge have to lean over to it, or the next face moves in past them
+    ends = np.unique(np.sort([e for q in m.f for e in zip(q, q[1:] + q[:1])], axis=1), axis=0)
+    long, most = np.median(np.linalg.norm(m.v[ends[:, 0]] - m.v[ends[:, 1]], axis=1)), np.abs(far).max()
+    count = np.maximum(np.bincount(ends.ravel(), minlength=len(m.v)), 1)[:, None]
+
+    def even(a, much=0.5):
+        mid = np.zeros_like(a)
+        np.add.at(mid, ends[:, 0], a[ends[:, 1]])
+        np.add.at(mid, ends[:, 1], a[ends[:, 0]])
+        return a + much * (mid / count - a)
+    for _ in range(min(600, int((3 * most / long) ** 2))):
+        way = even(way)
+    way = unit(way)
+    shift = way / np.maximum((way * out).sum(axis=1), 0.5)[:, None] * far  # as far as asked, measured straight out of the surface
+    for _ in range(8):  # edges wear round, and what is left of a sharp corner lies flat
+        shift = np.where(far == 0, 0, even(m.v + shift) - m.v)
+    moved = Mesh(m.v + shift, m.f, m.m)
+    return plain if strays(m.v, moved.v, far) else moved
+
+
+def strays(was, new, far):
+    """Does a point end further away than such a move allows? In a corner it is up to twice as far."""
+    return bool(np.linalg.norm(new - was, axis=1).max() > 2.5 * np.abs(far).max() + 1e-9)
+
+
+def rounded(p, centre, radius):
+    """For X.reshape: a stone in a river. What lies further than radius from the centre comes in to it, so the corners go first."""
+    c = np.array(centre, float)
+    return c + (p - c) * np.minimum(1, radius / np.maximum(np.linalg.norm(p - c, axis=1), 1e-12))[:, None]
+
+
+def folded(v, new, f):
+    """The share of the surface that is turned over in the new shape."""
+    (_, a), (_, b) = _facing(v, f), _facing(new, f)
+    return float(np.linalg.norm(a, axis=1)[(a * b).sum(axis=1) < 0].sum() / np.linalg.norm(a, axis=1).sum())
+
+
 def noise(size, seed=1):
     """A smooth random field, about -1..1, whose bumps are `size` metres wide."""
     table = np.random.default_rng(seed).uniform(-1, 1, (24, 24, 24))

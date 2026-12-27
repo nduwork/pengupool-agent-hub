@@ -82,6 +82,8 @@ globe, where nobody sees it.
 | `st.spin(name, turns)` | The only way to turn a wheel, a gear or a crank. `axis="Z"`: like a top; `"X"`: a roller across the picture |
 | `st.step(n)` | First and last frame of step `n`, for `X.flow` and `X.appear` |
 | `st.colour("#E8483F", glow=0.5)` | A paint for `X.flow` |
+| `X.reshape(st, "Ice", -0.1, n, "smaller")` | A part grows, shrinks, is worn away or gets another shape: [changes.md](changes.md) |
+| `X.turn_into(st, "Gate", "#8C3B1E", n)` | A new colour or ready material spreads over a part: [changes.md](changes.md) |
 
 ## Ready things
 

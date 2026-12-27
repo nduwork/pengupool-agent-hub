@@ -26,6 +26,8 @@ What is explained must be right. A character beside it may be as cartoonish as y
 
 For a realistic look, give the parts ready materials, in every template but `presenter` and `turning`: "Which material?" in [templates.md](../build-3d/references/templates.md).
 
+A thing that changes while we watch, such as one that grows, melts, wears away, rusts or ripens: `process`, with an example of [changes.md](../build-3d/references/changes.md).
+
 A template that `new` does not know is not ready: take another row that fits, or stop and report. More about each way of showing: [references/techniques.md](references/techniques.md).
 
 ## Write the fact sheet: `<movie>/shots/<shot>/facts.json`

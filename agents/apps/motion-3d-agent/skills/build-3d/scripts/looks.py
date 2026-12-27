@@ -17,6 +17,7 @@ import bpy
 from mathutils import Vector
 
 import matter
+import spread
 
 
 def rgb(colour, scale=1.0):
@@ -98,18 +99,43 @@ class Look:
         _link(g, (shot.outputs[0], bloom.inputs[0]), (bloom.outputs[0], out.inputs[0]))
         s.compositing_node_group, s.render.compositor_device = g, "GPU"
 
-    def matter(self, name, kind, colour, glow=0.0, file=None, relief=0.0, each=False):
+    def matter(self, name, kind, colour, glow=0.0, file=None, relief=0.0, each=False, sticks=False):
         """A ready material. each: its grain fits the size of each part, see matter.fit."""
         m = bpy.data.materials.new(name)
         t = _nodes(m)
         surface, lift = matter.build(t, kind, rgb(colour), glow, file, relief)
         if each:
-            matter.fit(t)
+            matter.fit(t, sticks=sticks)
         out = t.nodes.new("ShaderNodeOutputMaterial")
         _link(t, (surface, out.inputs["Surface"]), *([(lift, out.inputs["Displacement"])] if lift else ()))
         m.displacement_method = "BOTH" if lift else "BUMP"
         m.cycles.emission_sampling = "NONE"  # it still glows; to sort all its faces as lamps costs 1 to 2 s a picture
         return m
+
+    def turn(self, m, mesh, turns, colour, sticks=False):
+        """Lay further looks over a material, each as far as it has spread. turns: [(what X.turn_into wrote down, its paint)]. Returns its colour now, for a light on it."""
+        t = m.node_tree
+        out = next(n for n in t.nodes if n.type == "OUTPUT_MATERIAL")
+        now, tint = out.inputs[0].links[0].from_socket, matter._node(t, "CombineXYZ", dict(enumerate(rgb(colour)[:3]))).outputs[0]
+        for k, (turn, p) in enumerate(turns):
+            known = {n.name for n in t.nodes}
+            if p["matter"]:
+                new, _ = matter.build(t, p["matter"], rgb(p["base"]), p["glow"])
+                matter.fit(t, known, sticks)
+            else:
+                new = self._smooth(t, p["base"], p["rough"], p["glow"])
+            on = spread.nodes(t, mesh, turn, k)
+            now = matter._node(t, "MixShader", {0: on, 1: now, 2: new}).outputs[0]
+            tint = matter._node(t, "Mix", {0: on, 4: tint, 5: rgb(p["base"])[:3]}, data_type="VECTOR").outputs[1]
+        _link(t, (now, out.inputs[0]))
+        return tint
+
+    def _smooth(self, t, colour, rough, glow):
+        p = t.nodes.new("ShaderNodeBsdfPrincipled")
+        for key, value in (("Base Color", rgb(colour)), ("Roughness", rough), ("Specular IOR Level", 0.35),
+                           ("Sheen Weight", 0.12), ("Emission Color", rgb(colour)), ("Emission Strength", glow)):
+            p.inputs[key].default_value = value
+        return p.outputs[0]
 
     def material(self, name, colour, rough=0.45, glow=0.0, shade=None, light=None):
         """A surface in this look. glow adds its own light; shade and light override the ink steps."""
@@ -117,11 +143,7 @@ class Look:
         t = _nodes(m)
         out = t.nodes.new("ShaderNodeOutputMaterial")
         if self.round:
-            p = t.nodes.new("ShaderNodeBsdfPrincipled")
-            for key, value in (("Base Color", rgb(colour)), ("Roughness", rough), ("Specular IOR Level", 0.35),
-                               ("Sheen Weight", 0.12), ("Emission Color", rgb(colour)), ("Emission Strength", glow)):
-                p.inputs[key].default_value = value
-            _link(t, (p.outputs[0], out.inputs[0]))
+            _link(t, (self._smooth(t, colour, rough, glow), out.inputs[0]))
             return m
         d, s, r, e = (t.nodes.new(n) for n in ("ShaderNodeBsdfDiffuse", "ShaderNodeShaderToRGB",
                                               "ShaderNodeValToRGB", "ShaderNodeEmission"))

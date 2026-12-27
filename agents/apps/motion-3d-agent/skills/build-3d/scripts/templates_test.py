@@ -19,6 +19,7 @@ import audit  # noqa: E402
 import make_checks  # noqa: E402
 import shapes  # noqa: E402
 import sheet  # noqa: E402
+import spread  # noqa: E402
 import to_blender  # noqa: E402
 import explain as X  # noqa: E402
 import parts  # noqa: E402
@@ -523,6 +524,94 @@ def pedals_and_chain(folder, source):
     assert not any(x[0] == "FAIL" for x in found), found
 
 
+def changing(folder, source):
+    """The examples of changes.md, as an author copies them, in plain colours and with a ready material; and every wrong call is refused."""
+    with open(os.path.join(HERE, "..", "references", "changes.md"), encoding="utf-8") as f:
+        examples = re.findall(r"(?ms)^```python\n(.*?)^```", f.read())
+    assert len(examples) == 3
+    made = []
+    for text in examples:
+        new = re.sub(r'(?m)^(ARROWS|FREE) = .*$', r"\1 = []", source)
+        for block, body in re.findall(r"(?ms)^# ([A-Z]+)\n(.*?)(?=^# [A-Z]+$|\Z)", text):
+            new = re.sub(rf"(?ms)^(# CHANGE {block}: [^\n]*\n).*?^# END$", lambda m: m[1] + body + "# END", new, count=1)  # noqa: B023
+        rows = [{"words": w, "check": "plain"} for w in re.findall(r'\("([^"]+)", (?:"|None)', new)]
+        rows += [{"part": p, "words": p, "check": "plain"} for p in ("Flame", "Candle", "Apple", "Ice", "Water", "Berry") if f'", "{p}")' in new]
+        made.append((new, rows))
+    candle, apple, berry = made
+    for new, rows in (candle, berry, apple, (apple[0].replace('"#5A3A1C"', '("rock", "#5A3A1C")').replace('"#7DB13F"', '("metal", "#7DB13F")'), apple[1])):
+        for seconds in (3, 9):
+            path = shot(folder, new, rows, seconds)
+            st = load(path)
+            found = run(path, make_checks.make(st))[0]
+            assert not [x for x in found if "no exact check" not in str(x)], found
+    turns = st.nodes["Apple"].turns
+    ends = [f - st.first for f in st.changes[0]["frames"]]
+    half = int(np.argmin(np.abs(turns[0]["share"] - 0.45)))
+    got = spread.covered(st, "Apple", turns[0], [0, half, ends[1]])
+    assert np.abs(np.array(got) - turns[0]["share"][[0, half, ends[1]]]).max() < 0.02, got
+    top = st.nodes["Apple"].mesh.v
+    early = spread.field(st.nodes["Apple"].mesh, top, turns[0])
+    assert early[top[:, 2] > 1].mean() < early[top[:, 2] < 0.2].mean(), "a look that comes from the top starts there"
+    scene, objs = to_blender.build(st)
+    to_blender.prove(st, scene, objs)
+    print("ok  changes: the three examples, with colours and with materials")
+    path = shot(folder, *apple, 4)
+    checks = make_checks.make(load(path))
+    for e in checks["changed"]:  # planted: the scene does something else than was said
+        e.update({"way": "larger"} if e["kind"] == "shape" else {"share": [0.5, 0.9]})
+    found = [str(x) for x in run(path, checks)[0] if x[1] == "28 change" and x[0] == "FAIL"]
+    assert any("is said to get larger" in x for x in found) and any("its new look covers 0% of it, but scene.py says 50%" in x for x in found), found
+    for a, b, say in (('"#C9281E", n, share=(0, 0.9)', '"#7DB140", n, share=(0, 0.9)', "nearly alike"), ("share=(0, 0.35)", "share=(0, 0.03)", "too little to see"), ('start="top", a=0.1, b=0.9', 'start="top", a=0.1, b=0.2', "too quick")):
+        assert a in apple[0], a
+        path = shot(folder, apple[0].replace(a, b), apple[1], 4)
+        found = run(path, make_checks.make(load(path)))[0]
+        assert any(x[0] == "WARN" and x[1] == "28 change" and say in str(x) for x in found), (say, found)
+    print("ok  caught: changes: another way or share than was said, too little, too quick, alike")
+    for (new, rows), a, b, say in ((candle, 'n, "smaller"', 'n, "larger"', "is said to get larger"), (candle, "candle(0.7), n", "S.ball(0.3), n", "built of other faces"), (candle, "candle(0.7), n", "-0.5, n", "folds over itself"),
+                                   (candle, '"larger", 0.1, 0.9', '"larger", 0.9, 0.1', "shares of the step"), (candle, 'X.reshape(st, "Pool", pool(0.8), n', 'X.reshape(st, "Pool", pool(0.8), n - 1', "still changing"),
+                                   (candle, 'X.reshape(st, "Candle"', "X.reshape(st, NAME", "only carries other parts"), (apple, 'start="top"', 'start="up"', "start must be"), (apple, "share=(0, 0.9)", "share=(0, 90)", "share is how much"),
+                                   (apple, '"#5A3A1C", n, share=(0, 0.35)', '"#C9281E", n, share=(0, 0.35)', "share must start with 0.9"), (apple, '"#C9281E"', '"#7DB13F"', "looks like"), (apple, '"#C9281E"', '"red"', "there is no 'red'"),
+                                   (apple, "CYCLE = False", "CYCLE = True", "keeps its new shape or look")):
+        assert a in new, a
+        refused(f"changes: {say}", folder, new.replace(a, b, 1), rows, say)
+    back = apple[0].replace("CYCLE = False", "CYCLE = True").replace('    X.turn_into(st, "Apple", "#5A3A1C", n, share=(0, 0.35), a=0.1, b=0.9)\n', '    X.turn_into(st, "Apple", "#C9281E", n, share=(0.9, 0), a=0.1, b=0.9)\n')
+    back = re.sub(r'(?m)^    X\.reshape\(st, "Apple".*\n', "", back)
+    assert len(load(shot(folder, back, apple[1], 4)).nodes["Apple"].turns) == 1, "the same look goes back"
+    print("ok  changes: a look that goes back closes a cycle")
+    first = candle[0].replace("CYCLE = False", "CYCLE = True").replace("pool(0.8), n", 'st.nodes["Pool"].mesh, n')
+    first = first.replace('st.nodes["Pool"].mesh, n, "larger"', 'st.nodes["Pool"].mesh, n, "smaller"').replace('    X.reshape(st, "Pool", pool(0.55)', '    X.reshape(st, "Candle", candle(0.7), n, "smaller", 0.1, 0.9)\n    X.reshape(st, "Pool", pool(0.55)')
+    first = re.sub(r'(?m)^    (lower = |st\.move\("(Wick|Flame)").*\n', "", first.replace('"Candle", candle(0.7), n, "smaller", 0.1, 0.9)\n    X.reshape(st, "Pool", st', '"Candle", st.nodes["Candle"].mesh, n, "larger", 0.1, 0.9)\n    X.reshape(st, "Pool", st'))
+    load(shot(folder, first, candle[1], 4))
+    print("ok  changes: the first shape comes back exactly")
+    # planted: a part that shrinks away from what it carries, and nothing else moves; and a mesh that is turned half round
+    loose = apple[0].replace("(p[:, 2] - 0.05) / 0.3, 0, 1)", "1, 1, 1)")
+    path = shot(folder, loose, apple[1], 4)
+    assert loose != apple[0] and any(x[1] == "17 one piece" for x in run(path, make_checks.make(load(path)))[0]), "a part that shrinks off its ground is not seen"
+    turned = candle[0].replace("candle(0.7), n", "S.Mesh(candle(1.6).v * (-1, -1, 0.9), candle(1.6).f, candle(1.6).m), n")
+    path = shot(folder, turned, candle[1], 4)
+    assert turned != candle[0] and any(x[0] == "WARN" and x[1] == "28 change" and "on the way to its new shape" in str(x) for x in run(path, make_checks.make(load(path)))[0]), "a mesh that collapses half way"
+    print("ok  caught: changes: loose after a change of shape, and a mesh that collapses on the way")
+    box = shapes.box((0, 0, 0.6), (0.6, 0.5, 0.6), 0.05)
+    room = (-0.7, -0.6, -0.1), (0.7, 0.6, 1.3)
+    ways = {"cylinder": shapes.lathe([(0, 0), (0.4, 0), (0.4, 1), (0, 1)]), "cone": shapes.lathe([(0, 0), (0.4, 0), (0, 1)]), "crystal": shapes.lathe([(0, 0), (0.4, 0), (0.4, 0.8), (0, 1.2)], 6),
+            "prism": shapes.prism([(0, 0), (1, 0), (1.2, 0.6), (0.4, 1)], 0.3), "tube": shapes.tube([(0, 0, 0), (0, 0, 1), (0.6, 0, 1.5)], 0.15), "ball": shapes.ball(0.5), "flat ball": shapes.ball(0.5, flat=-0.2),
+            "limb": shapes.limb(1, 0.2, 0.15), "capsule": shapes.capsule_mesh(1, 0.2, 0.15), "block": shapes.block((1, 0.8, 0.6)), "strip": shapes.strip([(x, 0, 0.5 + 0.2 * np.sin(3 * x)) for x in np.linspace(-1, 1, 20)], 0.5),
+            "skin": shapes.skin(box, *room, 0.05), "coarse skin": shapes.skin(box, *room, 0.2), "painted": shapes.painted(box, shapes.stripes(0.2), *room, 0.06), "join": shapes.join((shapes.ball(0.3), (0, 0, 0), 0), (shapes.ball(0.2), (1, 0, 0), 0))}
+    for kind, m in ways.items():
+        area, thin = np.linalg.norm(shapes._facing(m.v, m.f)[1], axis=1).sum() / 2, np.ptp(m.v, axis=0).min()
+        for share, room in ((-0.001, 0.08), (-0.1, 0.35), (0.1, 0.35)):  # the surface times the distance; over a longer way it gets smaller or larger itself
+            new = shapes.swell(m, share * thin)
+            got = (shapes.volume(new.v, m.f) - shapes.volume(m.v, m.f)) / (share * thin * area)
+            assert abs(got - 1) < room and not shapes.strays(m.v, new.v, share * thin), f"{kind} moved by {share} of its size: {got:.2f} of what was asked"
+    assert shapes.strays(ways["ball"].v, ways["ball"].v * 0.5, 0.01), "a point that goes 25 times too far"
+    print(f"ok  changes: {len(ways)} kinds of mesh move as far as asked")
+    block = shapes.skin(shapes.box((0, 0, 0.6), (0.6, 0.5, 0.6), 0.05), (-0.7, -0.6, -0.1), (0.7, 0.6, 1.3), 0.05)
+    small = shapes.swell(block, -0.2)
+    assert shapes.folded(block.v, small.v, block.f) == 0 and abs(shapes.volume(small.v, small.f) / (0.8 * 0.6 * 0.8) - 1) < 0.05, "a block that is worn away on all sides"
+    assert shapes.folded(block.v, shapes.rounded(block.v, (0, 0, 0.6), 0.55), block.f) < 0.005
+    print("ok  changes: a block wears away without a fold")
+
+
 def main():
     names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     names = names or ["parts", *sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(glob.escape(TEMPLATES), "*.py")))]
@@ -578,6 +667,8 @@ def main():
                 crank_and_piston(d, source)
                 pedals_and_chain(d, source)
                 gear_train(d, source)
+            if name == "process":
+                changing(d, source)
             if name == "process":  # a part that is not named in FREE may not hang loose
                 path = shot(d, source.replace('FREE = ["Sun", "Cloud"]', 'FREE = ["Sun"]'), rows, 4)
                 found = run(path, make_checks.make(load(path)))[0]
