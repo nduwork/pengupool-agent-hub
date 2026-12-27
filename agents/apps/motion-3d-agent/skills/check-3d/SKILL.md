@@ -14,7 +14,7 @@ Do this for one shot at a time. The rules that a script can decide have passed a
 [references/checks.md](references/checks.md) has the format, [references/contacts.md](references/contacts.md) the lists for contacts,
 feet and joints, and [references/facts.md](references/facts.md) what `check` in a row of `facts.json` can prove.
 
-1. Is every shot checked, and did `NEXT:` ask for the second look at the plan (below)? Then make the stills:
+1. Do what `NEXT:` says until it asks for stills. Then make them:
 
 ```bash
 python3 <helper>/skills/plan-3d/scripts/movie.py stills <movie> <shot>

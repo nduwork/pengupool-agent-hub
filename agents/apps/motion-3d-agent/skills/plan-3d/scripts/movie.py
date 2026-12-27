@@ -147,6 +147,7 @@ class Movie:
         self.read()
         if not os.path.isdir(self.state["scratch"]) or not allowed(self.state["scratch"]) or not self.mine():  # the system cleared it, or this folder is a copy: everything made there is made again
             self.state["scratch"] = new_scratch()
+            self.state.pop("seen", None)  # its pictures are gone, or belong to the original
             self.save()
             self.mine()
         self.scratch = self.state["scratch"]
@@ -158,7 +159,7 @@ class Movie:
         owner = data(note).decode() if os.path.exists(note) else ""
         if owner != os.path.realpath(self.dir):
             if owner and os.path.exists(os.path.join(owner, "movie.json")):
-                return False
+                return os.path.samefile(owner, self.dir)  # one folder has several spellings: upper and lower case, accents
             with open(note, "w", encoding="utf-8") as f:  # new, or the movie was moved
                 f.write(os.path.realpath(self.dir))
         return True
@@ -1019,12 +1020,13 @@ def do_look(m, a):
         fresh, every = iter(got), len(asked) == len(x["questions"])
         now = got if every else [k or next(fresh) for k in x["kept"]]
         copy = os.path.join(m.scratch, f"seen-{a.sheet}.png")
-        if every and os.path.exists(x["file"]):  # answers that were kept belong to the older picture
-            shutil.copyfile(x["file"], copy)
         with m.change() as state:
-            for y in state["shots"][s][stage]["sheets"]:
-                if y["id"] == a.sheet:
-                    y["answers"] = now
+            y = next((y for y in state["shots"][s].get(stage, {}).get("sheets", []) if y["id"] == a.sheet), None)
+            if not y or y["code"] != x["code"]:  # background work wrote a new one a moment ago
+                raise Refused(f"sheet {a.sheet} was made again while you answered", f"{me()} look {m.arg}")
+            y["answers"] = now
+            if every and os.path.exists(x["file"]):  # answers that were kept belong to the older picture
+                shutil.copyfile(x["file"], copy)
             state.setdefault("seen", {})[a.sheet] = {"file": copy, "at": x.get("at", h[s]), "said": dict(zip(keys(x), now))}
         bad = [w for w in findings(m, s, (stage,)) if w["text"].startswith(f"picture {a.sheet}:")]
         print(f"look: {a.sheet} is answered" + (f", with {len(bad)} fault(s) seen" if bad else ""))
@@ -1274,13 +1276,14 @@ QUESTIONS = {
     "stills": ["Does each thing look right: its shape, its material, its light, its size beside the others?",
                "Is each label correct, and does its line end on the thing that it names?",
                "Does each picture show what is said then? Is anything strange, or would the viewer stumble over it?"]}
+LIT = " With plain colours the part that a step names lights up and those beside it grow dim."
 MOVES = {  # what the helper cannot see in the plan: a film may tell of a change that its template never shows
-    "layers": "One thing stands cut open from the first picture on. Only the camera moves or cuts to a closer view, and labels come. Nothing in the thing moves, grows or changes; only `molten` material flows slowly.",
-    "presenter": "As in `layers`, a thing stands cut open and nothing in it changes. A character beside it talks and points at the part that is named.",
-    "exploded": "The parts of one thing move apart along one line, stand still, and close again. No part changes its shape or colour, and none is seen at work.",
-    "mechanism": "The parts move as `BUILD` says with `st.move`, `st.spin` or beads; what it does not move stands still. Parts named in `FRONT` fade away in step 1.",
-    "process": "Only what `ACTIONS` moves, grows, fades or sends along a path changes; the setting stands still.",
-    "sizes": "Things come up beside each other, one after the other, and the camera moves back. Nothing else moves, and no thing changes.",
+    "layers": "One thing stands cut open from the first picture on. Only the camera moves or cuts to a closer view, and labels come. Nothing in the thing moves, grows or changes; only `molten` material flows slowly." + LIT,
+    "presenter": "A character talks beside a thing and points at the part that is named, unless `WING` is False. With `T.layered` in `BUILD` the thing stands cut open and nothing in it changes; otherwise it is and moves as `BUILD` says." + LIT,
+    "exploded": "The parts of one thing move apart along one line, stand still, and close again. No part changes its shape or material, and none is seen at work." + LIT,
+    "mechanism": "The parts move as `BUILD` says with `st.move`, `st.spin` or beads. The whole thing turns once in step 1, as `TURN` says; with `CLOSE` the camera moves in later. The part that a step names lights up. Parts named in `FRONT` fade away in step 1.",
+    "process": "Only what `ACTIONS` moves, grows, fades or sends along a path changes; the setting stands still. The part that a step names lights up, and `ARROWS` come.",
+    "sizes": "Things come up beside each other, one after the other, and the camera moves back. Nothing else moves, and no thing changes." + LIT,
     "turning": "Bodies spin and go round each other in the light of a Sun, as `EVENTS` says. Nothing else changes."}
 UNCHECKED = "not checked by a stronger model"
 

@@ -483,6 +483,19 @@ def selftest():
             movie.STAGES.update(at)
             assert movie.Movie(q).shot("01")["stills"]["sheets"][0]["answers"] == ["yes", "no@31"], "an answer was lost"
 
+            change = movie.Movie.change
+
+            @contextlib.contextmanager
+            def late(self):  # a new sheet comes between reading the old one and writing the answers
+                with change(self) as state:
+                    state["shots"]["01"]["stills"]["sheets"][0]["code"] = movie.sha("9999")
+                    yield state
+            movie.Movie.change = late
+            try:
+                refused("answers for a sheet that was just made again", "look", q, "01-stills-1", "4821", "yes,yes", why="made again while you answered")
+            finally:
+                movie.Movie.change = change
+
             # two shots, and stills of the first one made too early: the plan is still seen
             two = os.path.join(d, "two")
             ok("new", two, "--shots", "ball,ball", "--size", "64x36", "--fps", "24", "--silent")
@@ -513,6 +526,13 @@ def selftest():
             assert sorted(os.listdir(own)) == before
             os.rename(copy, copy + "-moved")
             assert movie.Movie(copy + "-moved").scratch == other
+            with movie.Movie(q).change() as state:
+                state["seen"] = {"01-stills-1": {}}
+            shutil.copytree(q, copy)
+            assert "seen" not in movie.Movie(copy).state and "seen" in movie.Movie(q).state
+            other_case = os.path.join(d, "SECOND")
+            if os.path.exists(other_case):  # not on a disk that tells upper from lower case
+                assert movie.Movie(other_case).scratch == own == movie.Movie(q).scratch, "the same folder in another spelling lost its pictures"
             print("ok  a copied movie has a scratch folder of its own")
 
             # a draft voice can only make a file that says so
