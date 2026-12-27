@@ -212,6 +212,13 @@ FAULTS = [
     (25, r"", "The picture stands still.", "If this is a planned pause, accept the warning and name the pause. If not, scene.py: give the subject a small motion with sway(st.frames, st.fps)."),
     (26, r"", "Something flashes for one frame.",
      SEE + "scene.py: look for a key on this one frame in track(), X.appear or st.move, and for two surfaces in the same place."),
+    (28, r"on the way to its new shape|folds over itself", "Each point of {what} goes straight from its old place to its new one. The two shapes lie so differently that the part collapses on the way, or it lies folded at the end.", "scene.py: for a turn use st.move or st.spin, not X.reshape. For a large change of shape, make two or three smaller ones, one after the other."),
+    (28, r"inside out", "The new shape is turned over.", "scene.py: in X.reshape, move the surface of {what} less far, or give a mesh from the same S. call."),
+    (28, r"is said to get", "Another motion works against the new shape, such as a size in st.move.", "scene.py: let only X.reshape change the size of {what} in this step, or correct the word in that call."),
+    (28, r"its new look covers", "The share in the picture is not the share that was asked for.", "scene.py: take other changes of the size of {what} out of this step."),
+    (28, r"nearly alike", "Nobody can see the new look spread.", "scene.py: give X.turn_into for {what} a colour that is clearly lighter, darker or of another kind, or a ready material."),
+    (28, r"too little to see", "The change is there, but it is too small to notice.", "scene.py: let X.reshape move the surface of {what} further, or let X.turn_into cover a larger share. If the source says that it is small, accept the warning."),
+    (28, r"too quick to follow", "The change is over before a viewer sees it.", "scene.py: give X.reshape or X.turn_into of {what} more of its step, such as a=0.1, b=0.9."),
 ]
 
 # In a template the camera, the labels and checks.json are made by code, so another change is needed there: (rule, pattern, change)
@@ -237,6 +244,7 @@ IN_TEMPLATE = [
     (21, r"its dot lies", "scene.py: in STEPS, name a larger part that {o} belongs to, or make {o} wider on the side that faces the camera. {stop}"),
     (21, r"its line runs across", "scene.py: in STEPS, name {p} in another step, or move {o} out of the way. {stop}"),
     (21, r"contrast|letters are|safe area|covers|overlap or touch", WORDS + ", or name the part in another step. {stop}"),
+    (28, r"its new look covers", "scene.py: take other changes of the size of {what} out of this step. {stop}"),
     (23, r"", "scene.py: see whether everything is hidden on this frame: look at every fade in the marked parts."),
 ]
 BY_HAND = r"X\.label|X\.arrow|X\.zoom|st\.fit|st\.camera|checks\.json"  # what no marked part of a template holds
@@ -245,6 +253,8 @@ BY_HAND = r"X\.label|X\.arrow|X\.zoom|st\.fit|st\.camera|checks\.json"  # what n
 ERRORS = [
     (r"skin: the shape sticks out", "The box lo..hi of S.skin is smaller than the shape.", "Make lo smaller and hi larger by 0.1 on every side."),
     (r"skin: nothing inside", "S.skin found no surface.", "Put the box lo..hi around the shape, or use a cell a tenth as large as its thinnest part."),
+    (r"(reshape|turn_into): |only carries other parts|are shares of the step|is still changing when this change begins", "X.reshape or X.turn_into cannot do what this call asks.", "scene.py, ACTIONS: correct that call as the message says. Examples: changes.md of build-3d."),
+    (r"colour must look like", "This is no colour.", 'scene.py: write a colour such as "#E8483F", or a ready material such as "rock".'),
     (r"^X\.wire", "A wire needs a path.", "scene.py: give X.wire(st, name, parent, points, radius) at least two points, such as [(0, 0, 0), (0, 0, 2)]."),
     (r"^prism: the outline crosses", "The corners of a flat plate are not in order.", "scene.py: list the corners of S.prism once, in order round the edge, and do not go back over a line."),
     (r"tube: the arrow head", "The path is shorter than its arrow head.", "Use a longer path or a smaller radius."),

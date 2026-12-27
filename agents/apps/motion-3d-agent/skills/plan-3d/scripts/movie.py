@@ -53,7 +53,7 @@ MORE = {  # what a **name in a call may hold
             patch=True (lies on a surface and need not be closed), role="set" (scenery) or "sign" (a symbol: beads, a sun ray)""",
     "st.colour": "\n      paint: rough, glow, flat, shell, as in st.part",
     "st.move": "\n      values: x, y, z (place), rx, ry, rz (radians), sx, sy, sz (size, above 0), fade (0 shown, 1 hidden), glow, dim (0..1)"}
-NOT_THERE = ("label", "arrow", "zoom", "focus", "layers", "explode", "to_scale", "pill", "path_length", "loudness", "mouth", "gradient", "mesh")  # the template does these
+NOT_THERE = ("label", "arrow", "zoom", "focus", "layers", "explode", "to_scale", "pill", "path_length", "loudness", "mouth", "gradient", "mesh", "volume", "folded", "strays")  # the template does these
 TEMPLATES = os.path.join(SKILLS, "explain-3d", "templates")
 MAKE = os.path.join(BUILD, "make_checks.py")
 GPU = os.path.join(BUILD, "use_gpu.py")
@@ -1325,7 +1325,7 @@ MOVES = {  # what the helper cannot see in the plan: a film may tell of a change
     "presenter": "A character talks beside a thing and points at the part that is named, unless `WING` is False. With `T.layered` in `BUILD` the thing stands cut open and nothing in it changes; otherwise it is and moves as `BUILD` says." + LIT,
     "exploded": "The parts of one thing move apart along one line, stand still, and close again. No part changes its shape or material, and none is seen at work." + LIT,
     "mechanism": "The parts move as `BUILD` says with `st.move`, `st.spin` or beads. The whole thing turns once in step 1, as `TURN` says; with `CLOSE` the camera moves in later. With plain colours the part that a step names lights up. Parts named in `FRONT` fade away in step 1.",
-    "process": "Only what `ACTIONS` moves, grows, fades or sends along a path changes; the setting stands still. `ARROWS` come, and with plain colours the part that a step names lights up.",
+    "process": "Only what `ACTIONS` moves, grows, fades, sends along a path, gives another shape (`X.reshape`) or another look (`X.turn_into`) changes; the setting stands still. `ARROWS` come, and with plain colours the part that a step names lights up.",
     "sizes": "Things come up beside each other, one after the other, and the camera moves back. Nothing else moves, and no thing changes." + LIT,
     "turning": "Bodies spin and go round each other in the light of a Sun, as `EVENTS` says. Nothing else changes."}
 UNCHECKED = "not checked by a stronger model"

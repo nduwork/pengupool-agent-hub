@@ -1,7 +1,7 @@
 # Faults: how to spot and fix them
 
 "Exact" may block. "Hint" only warns. Rules 1-9 and 11-15 come from `check.py`, 10 and 16-21 from `build-3d`'s
-`preflight.py`, 22-26 from `frames.py`, 27 from `sources.py` of `plan-3d`. "Eye" means a question about the sheets.
+`preflight.py`, 22-26 from `frames.py`, 27 from `sources.py` of `plan-3d`, 28 from `preflight.py`. "Eye" means a question about the sheets.
 Each printed fault has its own `cause:` and `change:` lines; this table is the overview.
 
 ## Shape and parts
@@ -46,6 +46,15 @@ Each printed fault has its own `cause:` and `change:` lines; this table is the o
 | Jumps in one frame | 14, hint | Look for a wrapped angle or two keys on one frame |
 | Stiff start, stop or turn | Eye: strips | `motion.track`, `motion.act`; let hair, tails and ears follow late |
 | Everything moves in step | Eye: strips | Offset by a few frames |
+
+## Change of shape or look
+
+| Fault | Found by | Fix |
+| --- | --- | --- |
+| Gets larger where scene.py says smaller, or turns inside out | 28, exact | Correct `X.reshape`; let no other motion change its size |
+| Collapses or folds on the way to its new shape | 28, hint; exact when it is inside out | Turn it with `st.spin` or `st.move`; or two smaller changes, one after the other |
+| New look covers another share than scene.py says | 28, exact | Take other changes of its size out of that step; if it stays, stop and report |
+| Change too small, too quick, or old and new look alike | 28, hint | More of it, more time, another colour |
 
 ## Picture
 

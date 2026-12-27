@@ -2,9 +2,13 @@
 
 Which one suits which idea: ../../explain-3d/references/techniques.md
 """
+import re
+import zlib
+
 import numpy as np
 
 import shapes
+import spread
 from motion import TAU, along, smooth, track
 
 DEPTH = 0.3  # labels hang this many metres in front of the camera, so nothing in the scene can cover them
@@ -83,6 +87,78 @@ def flow(st, name, points, count, seconds, size, paint, f0=None, f1=None, parent
         st.move(n, x=at[:, 0], y=at[:, 1], z=at[:, 2], sx=grow, sy=grow, sz=grow, fade=on <= 0)
         names.append(n)
     return names
+
+
+def _change(st, call, part, n, a, b, kind):
+    """What reshape and turn_into have in common -> (the part, the frames of the change, 0..1 per frame)."""
+    st._known(part)
+    node = st.nodes[part]
+    if node.mesh is None:
+        raise ValueError(f"{call}: {part!r} only carries other parts. Name one of these: {', '.join(k for k in st.family(part) if st.nodes[k].mesh is not None)}")
+    if not 0 <= a < b <= 1:
+        raise ValueError(f"{call}: a and b are shares of the step, such as 0.1, 0.9; not {a}, {b}")
+    f0, f1 = st.step(n)
+    first, last = (round(f0 + k * (f1 - f0)) for k in (a, b))
+    if any(e["object"] == part and e["kind"] == kind and e["frames"][1] > first for e in st.changes):
+        raise ValueError(f"{call}: {part!r} is still changing when this change begins: put them in order, one after the other")
+    return node, [first, last], st.during(n, a, b)
+
+
+def reshape(st, part, to, n, way, a=0.0, b=1.0):
+    """In step n one part takes another shape: it grows, swells, shrinks, is worn away, melts, gets longer, bends.
+    to: how far its surface moves outwards, in the units of the model: a number, or a function of points (N, 3); below 0 it moves inwards. The function may
+    give the new points themselves, as S.rounded does. Or a mesh from the same S. call with other numbers. way: "larger", "smaller" or "other", what its volume does. Several one after the other start from where the last one ended."""
+    node, frames, on = _change(st, "reshape", part, n, a, b, "shape")
+    if way not in ("larger", "smaller", "other"):
+        raise ValueError(f"reshape: say what {part!r} becomes: \"larger\", \"smaller\" or \"other\"; not {way!r}")
+    m = node.mesh
+    was = m.v + sum((k - m.v for k in node.keys.values()), np.zeros_like(m.v))
+    if isinstance(to, shapes.Mesh):
+        if to.f != m.f:
+            raise ValueError(f"reshape: the new shape of {part!r} is built of other faces ({len(to.f)}, not {len(m.f)}). Make both with the same S. call and as many points, or give a number: how far its surface moves")
+        new = to.v
+    else:
+        new = np.asarray(to(was) if callable(to) else to, float)
+        if new.shape not in ((), (len(was),), was.shape):
+            raise ValueError(f"reshape: the function for {part!r} must give one distance for each point, or one new point; it gave {new.shape} for {len(was)} points")
+        if new.shape != was.shape:
+            far, new = new, shapes.swell(shapes.Mesh(was, m.f, m.m), new).v
+            if shapes.strays(was, new, far):
+                raise ValueError(f"reshape: the surface of {part!r} would move further than the {np.abs(far).max():g} that was asked for. Give a mesh from the same S. call with other numbers")
+        if shapes.folded(was, new, m.f) > 0.005:
+            raise ValueError(f"reshape: moved that far, the surface of {part!r} folds over itself. For the same shape in another size let the function give the new points: lambda p: p * (0.5, 0.5, 0.3). To wear a block unevenly, make it with S.skin(S.box(...)). Or give a mesh from the same S. call with other numbers")
+    old, now = shapes.volume(was, m.f), shapes.volume(new, m.f)
+    if now <= 0 or way == "larger" and now <= old or way == "smaller" and now >= old:
+        raise ValueError(f"reshape: {part!r} is said to get {way}, but its volume goes from {old:.4g} to {now:.4g}")
+    node.sticks |= way != "smaller"  # stone that is worn away shows what was inside it; a skin that swells or bends keeps its own pattern
+    key = f"shape{len(node.keys)}"
+    node.keys[key] = m.v + new - was
+    st.key(part, key, on)
+    st.changes.append({"object": part, "kind": "shape", "way": way, "frames": frames})
+
+
+def turn_into(st, part, new, n, share=(0.0, 1.0), start="spots", a=0.0, b=1.0):
+    """In step n a new colour or ready material spreads over a part: rust, a crust, ripening, a coat, cooling.
+    new: as for st.part, such as "#8C3B1E", "rock" or ("metal", "#B87333"). share: how much of its surface has the new look at the start and at the end, 0 to 1.
+    start: "spots", or the side it comes from, in the axes of the part: "left", "right", "top", "bottom", "front", "back". With the same `new` in a later step it goes on, or back: share=(1, 0)."""
+    node, frames, on = _change(st, "turn_into", part, n, a, b, "look")
+    if len(share) != 2 or not all(0 <= x <= 1 for x in share) or share[0] == share[1]:
+        raise ValueError(f"turn_into: share is how much of {part!r} is new at the start and at the end, such as (0, 1) or (0.2, 0.7); not {share}")
+    if start != "spots" and start not in spread.SIDES:
+        raise ValueError(f"turn_into: start must be \"spots\" or one of {', '.join(spread.SIDES)}; not {start!r}")
+    colour, _ = st._matter(new)
+    if not (isinstance(colour, str) and re.fullmatch("#[0-9A-Fa-f]{6}", colour)):
+        raise ValueError(f"{part!r}: colour must look like \"#E8483F\", not {new!r}")
+    paint, turns = st.colour(new), node.turns
+    if paint in node.paint and not turns:
+        raise ValueError(f"turn_into: {part!r} looks like {new!r} already: give another colour or material")
+    if not turns or turns[-1]["paint"] != paint:
+        turns.append({"paint": paint, "start": start, "seed": zlib.crc32(f"{part}{len(turns)}".encode()), "share": np.full(len(st.frames), float(share[0]))})
+    curve = turns[-1]["share"]
+    if abs(curve[-1] - share[0]) > 1e-6:
+        raise ValueError(f"turn_into: {part!r} has {curve[-1]:g} of its new look by then, so share must start with {curve[-1]:g}, not {share[0]:g}")
+    curve += (share[1] - share[0]) * on
+    st.changes.append({"object": part, "kind": "look", "layer": len(turns) - 1, "share": [float(x) for x in share], "frames": frames})
 
 
 def wire(st, name, parent, points, radius, seconds=2.0, f0=None, colour="#2B2B33", beads="#FFD21F", bend=6.0, f1=None):

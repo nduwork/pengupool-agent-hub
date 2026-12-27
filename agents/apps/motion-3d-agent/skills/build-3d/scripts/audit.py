@@ -11,9 +11,10 @@ from collections import Counter
 
 import numpy as np
 
+import spread
 from meshes import winding
 from physics import span
-from shapes import Mesh
+from shapes import Mesh, folded, volume
 from stage import rotation, tris
 
 
@@ -227,7 +228,7 @@ def judge(st, checks):
             i = f - st.first
             root = np.linalg.inv(st.world(name, i))
             large = np.linalg.norm(st.world(name, i)[:3, 0])  # a gap in a thing that is still growing is too small to be seen
-            now = np.array([[*(root @ st.world(k, i)).ravel(), st.value(k, "fade", i), large] for k in st.family(name)])
+            now = np.concatenate([[*(root @ st.world(k, i)).ravel(), st.value(k, "fade", i), large, *(st.value(k, "#" + x, i) for x in st.nodes[k].keys)] for k in st.family(name)])
             if was is None or np.abs(now - was).max() > 1e-6:  # nothing moved or grew: same answer as before
                 found, was = loose_parts(name, i, e.get("free", ())), now
             for o, level in sorted(found.items()):
@@ -278,11 +279,12 @@ def judge(st, checks):
         return out
     for e in checks["in_frame"]:
         edge = e.get("margin", 0.02)
+        shaped = [c["frames"][0] for c in checks.get("changed", []) if c["kind"] == "shape" and c["object"] in st.family(e["object"])]  # from then on it is meant to have another size
         for f in span(e, checks):
             i = f - st.first
             v = st.family_verts(e["object"], i)
             high = np.ptp(v[:, 2])
-            if "tall" in e and abs(high / e["tall"] - 1) > (0.05 if f == span(e, checks)[0] else 0.3):  # room for a squash
+            if "tall" in e and f <= min(shaped, default=f) and abs(high / e["tall"] - 1) > (0.05 if f == span(e, checks)[0] else 0.3):  # room for a squash
                 bad("20 framing", f"{e['object']} size", i, f"{high:.2f} m tall, planned {e['tall']:g}", "WARN")
             uv, far = project(st, v, i)
             if far.min() < 0.1:
@@ -515,10 +517,49 @@ def judge(st, checks):
             shown = [i for i in look if st.value(k, "fade", i) < 0.5]
             if part and 0 < len(shown) < len(look):
                 return True
+            if any(np.ptp(turn["share"][look]) > 0.02 for turn in st.nodes[k].turns):
+                return True
             v = [st.verts(k, i) for i in shown]
             return any(np.abs(b - a).max() > 0.01 * wide for a, b in zip(v, v[1:]))
         if not any(lives(k, True) for k in parts) and not any(lives(k, False) for k in flows):
             bad("20 framing", e["object"], f0, "nothing but the camera moves in this step" + (f", but lines.json promises: {e['says']}" if "says" in e else ""), "WARN")
+    # 28 a part that changes its shape or its look does what scene.py says, and one can see it
+    for e in checks.get("changed", []):
+        name, ends = e["object"], [f - st.first for f in e["frames"]]
+        node, seconds = st.nodes[name], (ends[1] - ends[0]) / st.fps
+        if e["kind"] == "shape":
+            v = [st.verts(name, i) for i in ends]
+            old, new = (volume(x, node.mesh.f) for x in v)
+            if new <= 0:
+                bad("28 change", name, ends[1], "its new shape is inside out")
+            elif e["way"] == "larger" and new <= old or e["way"] == "smaller" and new >= old:
+                bad("28 change", name, ends[1], f"is said to get {e['way']}, but its volume goes from {old:.4g} to {new:.4g} in the scene")
+            a, b = (st.local(name, i) for i in ends)
+            for share in (0.25, 0.5, 0.75) if new > 0 else ():  # every point goes straight to its new place, and what lies between was never drawn
+                half = a + share * (b - a)
+                left, least = volume(half, node.mesh.f), min(volume(a, node.mesh.f), volume(b, node.mesh.f))
+                if left <= 0 or left < 0.6 * least or folded(a, half, node.mesh.f) > 0.02:
+                    said = "is inside out" if left <= 0 else f"keeps only {left / least * 100:.0f}% of its volume" if left < 0.6 * least else "folds over itself"
+                    bad("28 change", name, round(ends[0] + share * (ends[1] - ends[0])), f"{said} on the way to its new shape", "FAIL" if left <= 0 else "WARN")
+                    break
+            else:
+                if new > 0 and folded(a, b, node.mesh.f) > 0.02:
+                    bad("28 change", name, ends[1], "folds over itself in its new shape", "WARN")
+            much = np.linalg.norm(v[1] - v[0], axis=1).max() / np.ptp(v[0], axis=0).max()
+        else:
+            turn = node.turns[e["layer"]]
+            got = spread.covered(st, name, turn, ends)
+            for i, have, said in zip(ends, got, e["share"]):
+                if abs(have - said) > 0.03:
+                    bad("28 change", name, i, f"its new look covers {have * 100:.0f}% of it, but scene.py says {said * 100:.0f}%")
+            much = abs(got[1] - got[0])
+            new, was = (st.paints[k] for k in (turn["paint"], node.turns[e["layer"] - 1]["paint"] if e["layer"] else node.paint[0]))
+            if new["matter"] == was["matter"] and max(abs(int(new["base"][k:k + 2], 16) - int(was["base"][k:k + 2], 16)) for k in (1, 3, 5)) < 40:
+                bad("28 change", name, ends[0], "its old and its new look are nearly alike", "WARN")
+        if much < 0.05:
+            bad("28 change", name, ends[1], f"changes by only {much * 100:.0f}%: too little to see", "WARN")
+        if seconds < 1:
+            bad("28 change", name, ends[0], f"changes within {seconds:.1f} s: too quick to follow", "WARN")
     # 12 two parts share a point on every frame, or the machine has come apart
     for e in checks.get("joined", []):
         gap = np.array([np.linalg.norm((st.world(e["part"], i) @ [*e["at"], 1] - st.world(e["to"], i) @ [*e["there"], 1])[:3]) for i in range(n)])

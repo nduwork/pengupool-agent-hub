@@ -154,14 +154,16 @@ def picture(t, file):
     return dict(colour=c, rough=0.62, bump=(high, 0.006), glow=(c, 0.0))
 
 
-def fit(t):
+def fit(t, known=(), sticks=False):
     """For parts of any size, which may move: each object says by itself how fine its pattern is ("grain"), how deep its bumps are ("deep"), which piece of it it shows ("spot") and, as the
-    blue of its colour, what the time is. So a pebble and a boulder both look like rock, and molten rock that moves does not flicker."""
+    blue of its colour, what the time is. So a pebble and a boulder both look like rock, and molten rock that moves does not flicker.
+    known: names of nodes to leave alone. sticks: the pattern lies on the skin of a part that changes its shape, and not in space."""
     own = lambda name: _node(t, "Attribute", attribute_type="OBJECT", attribute_name=name).outputs["Fac"]  # noqa: E731
-    for n in list(t.nodes):
+    for n in [n for n in t.nodes if n.name not in known]:
         if n.type == "TEX_COORD":
             ends = [k.to_socket for k in n.outputs["Object"].links]
-            near = _node(t, "VectorMath", {0: n.outputs["Object"], "Scale": own("grain")}, operation="SCALE").outputs[0]
+            at = _node(t, "Attribute", attribute_name="rest").outputs["Vector"] if sticks else n.outputs["Object"]
+            near = _node(t, "VectorMath", {0: at, "Scale": own("grain")}, operation="SCALE").outputs[0]
             near = _node(t, "VectorMath", {0: near, 1: _node(t, "Attribute", attribute_type="OBJECT", attribute_name="spot").outputs["Vector"]}, operation="ADD").outputs[0]
             for end in ends:
                 t.links.new(near, end)

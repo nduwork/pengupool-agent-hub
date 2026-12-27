@@ -33,6 +33,7 @@ class Node:
         self.paint = [paint] if isinstance(paint, str) else list(paint or [])
         self.keys, self.patch, self.role, self.text = keys or {}, patch, role, text
         self.rest = dict(zip(CHANNELS, [*at, *turn, 1, 1, 1]))
+        self.turns, self.sticks = [], False  # see X.turn_into; sticks: its pattern stays on its skin, see X.reshape
 
 
 class Stage:
@@ -42,6 +43,7 @@ class Stage:
         self.first, self.last, self.fps, self.size, self.look, self.sky = first, last, fps, size, look, sky
         self.frames = np.arange(first, last + 1)
         self.nodes, self.channels, self.paints, self.voiced, self.arrows = {}, {}, {}, set(), {}
+        self.changes = []  # what X.reshape and X.turn_into said they do, for the checks
         self.lamps = []  # look real: (part, a point in its axes, watts, colour), the light of something that glows
         self.winds = []  # see X.wind: (names, lay(radius), parent, where they end)
         self.lens, self.key_from, self.focus, self.floor, self._cache = 50, (-4, -5, 6), None, None, {}

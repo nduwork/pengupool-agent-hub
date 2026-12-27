@@ -30,6 +30,8 @@ python3 <helper>/skills/plan-3d/scripts/movie.py calls
 python3 <helper>/skills/plan-3d/scripts/movie.py check <movie> <shot>
 ```
 
+   A part that grows, wears away, melts, rusts, ripens or gets a coat: copy an example of [references/changes.md](references/changes.md).
+
 7. Exit 5 or `NOT FINISHED`: it is still working. The same command waits for its result.
 8. `FAIL` or `BAD INPUT`: read its `change:` line. Make that one change at the place in `where:`. Go to step 6.
 9. `passed`: do what `NEXT:` says. It checks every shot first, then asks for a second look at the plan, then for the stills: `check-3d`. The warnings are settled there; correct one now if its `change:` line is easy.

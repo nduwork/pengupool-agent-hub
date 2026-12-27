@@ -427,7 +427,7 @@ class Shot(Stage):
             for f in frames:
                 if self.value(k, "fade", f - self.first) < 0.5:
                     m = self.world(k, f - self.first)
-                    pts.append(self.outer[k] @ m[:3, :3].T + m[:3, 3])
+                    pts.append((self.local(k, f - self.first) if self.nodes[k].keys else self.outer[k]) @ m[:3, :3].T + m[:3, 3])
         pts = np.concatenate(pts)
         pts = pts[np.unique(np.concatenate([np.einsum("nj,kj->nk", pts, w).argmax(axis=0) for w in np.split(ways, 8)]))]
         self.outer[key] = pts
@@ -512,7 +512,7 @@ class Shot(Stage):
         if len(out) > 60:
             out = out[:20] + out[20::len(out) // 40 + 1]
         back, middle = np.linalg.inv(self.world(part, i)), self.world(part, i)[:3, 3]
-        ways = [[(True, back[:3, :3] @ p + back[:3, 3]), (False, p - middle)] for p in out]
+        ways = [[(True, self._skin(part, back[:3, :3] @ p + back[:3, 3], i)), (False, p - middle)] for p in out]
         at = np.zeros((len(out), 2, len(looks), 2))
         seen = np.zeros((len(out), 2, len(looks)), bool)
         for m, k in enumerate(looks):
@@ -532,10 +532,33 @@ class Shot(Stage):
         best = sorted(range(len(out)), key=lambda k: cost[k].min())
         return [ways[k][int(cost[k].argmin())] for k in best]
 
+    def _skin(self, part, point, a, b=None):
+        """The same spot of a part that changes its shape: from frame a to frame b; None is the shape it was made in."""
+        node = self.nodes[part]
+        if not node.keys:
+            return point
+        key = part, a, tuple(point)
+        if key not in self.outer:
+            v = node.mesh.v if a is None else self.local(part, a)
+            t = np.array([(q[0], q[k], q[k + 1]) for q in node.mesh.f for k in range(1, len(q) - 1)])
+            o, x, y = v[t[:, 0]], v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]
+            dot = lambda p, q: (p * q).sum(axis=1)  # noqa: E731
+            p, xx, xy, yy = point - o, dot(x, x), dot(x, y), dot(y, y)
+            flat = np.maximum(xx * yy - xy * xy, 1e-18)
+            s, u = (yy * dot(p, x) - xy * dot(p, y)) / flat, (xx * dot(p, y) - xy * dot(p, x)) / flat
+            w = np.maximum(np.stack([1 - s - u, s, u], axis=1), 0)
+            w /= w.sum(axis=1)[:, None]
+            near = int(np.linalg.norm(np.einsum("nk,nkj->nj", w, v[t]) - point, axis=1).argmin())
+            self.outer[key] = t[near], w[near]
+        corner, w = self.outer[key]
+        return w @ (node.mesh.v if b is None else self.local(part, b))[corner]
+
     def _tip(self, part, spot, i):
         """Where such a spot is on frame i, in the world."""
         rides, v = spot
         m = self.world(part, i)
+        if rides:
+            v = self._skin(part, v, None, i)
         return m[:3, :3] @ v + m[:3, 3] if rides else m[:3, 3] + v
 
     def _seen(self, w, i, spot=None):

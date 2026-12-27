@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True  # the installed helper folder is read-only
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np  # noqa: E402
 
+import spread  # noqa: E402
 from looks import Look, _link, rgb  # noqa: E402
 from preflight import load  # noqa: E402
 from matter import CLOCK, LIFT  # noqa: E402
@@ -33,7 +34,11 @@ def see_through(mat, shell, sky, colour, front=False):
     _link(t, (info.outputs["Color"], split.inputs[0]))
     for k, (c, most, power) in enumerate(((sky, 1.0, 0.9), (colour, 0.6, 1.5))):
         e, x, part = (t.nodes.new(n) for n in ("ShaderNodeEmission", "ShaderNodeMixShader", "ShaderNodeMath"))
-        e.inputs[0].default_value, e.inputs[1].default_value = rgb(c), power
+        e.inputs[1].default_value = power
+        if hasattr(c, "is_output"):  # the colour of a part whose look changes
+            t.links.new(c, e.inputs[0])
+        else:
+            e.inputs[0].default_value = rgb(c)
         part.operation, part.inputs[1].default_value = "MULTIPLY", most
         _link(t, (split.outputs[k], part.inputs[0]), (part.outputs[0], x.inputs[0]), (paint, x.inputs[1]), (e.outputs[0], x.inputs[2]))
         paint = x.outputs[0]
@@ -77,11 +82,14 @@ def build(st):
     look = Look(st.look, floor=st.floor["height"] if st.floor else 0.0)
     effects = {k for n in st.nodes.values() for k in n.paint if any((n.name, c) in st.channels for c in SHOWN) and not (n.role == "label" and st.look == "real")}
     mats, objs = {}, {}
-    for name, p in st.paints.items():
-        m = look.matter(name, p["matter"], p["base"], p["glow"], p["file"], p["relief"], getattr(st, "each", False)) if p["matter"] else look.shade(name, p["base"], 0.72 if getattr(st, "place_name", "") == "space" else 0.38) if p["halo"] == "dark" else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
+    for name, p, n in [(name, p, None) for name, p in st.paints.items()] + [(k, st.paints[k], n) for n in st.nodes.values() if n.turns or n.sticks for k in n.paint]:
+        own = f"{name} of {n.name}" if n else name  # a part that changes has materials of its own
+        m = look.matter(own, p["matter"], p["base"], p["glow"], p["file"], p["relief"], getattr(st, "each", False), n is not None and n.sticks) if p["matter"] else look.shade(name, p["base"], 0.72 if getattr(st, "place_name", "") == "space" else 0.38) if p["halo"] == "dark" else look.halo(name, p["base"], *(p["halo"] if isinstance(p["halo"], tuple) else (p["halo"],))) if p["halo"] else look.lit(name, p["base"]) if p["lamp"] else look.flat(name, p["base"], 1 + p["glow"]) if p["flat"] else look.material(name, p["base"], p["rough"], p["glow"], p["shade"], p["light"])
+        tint = look.turn(m, n.mesh, [(turn, st.paints[turn["paint"]]) for turn in n.turns], p["base"], n.sticks) if n and n.turns else p["base"]
         if name in effects or p["shell"] is not None:
-            see_through(m, p["shell"], st.sky, p["base"], st.look == "real")
-        mats[name] = m
+            see_through(m, p["shell"], st.sky, tint, st.look == "real")
+        mats[own] = m
+    every = {n.name: n.paint + [turn["paint"] for turn in n.turns] for n in st.nodes.values()}
     for n in st.nodes.values():
         if n.name == "Floor":
             wall = st.floor["wall"]
@@ -103,7 +111,9 @@ def build(st):
             data = bpy.data.meshes.new(n.name)
             data.from_pydata(n.mesh.v.tolist(), [], n.mesh.f)
             for k in n.paint:
-                data.materials.append(mats[k])
+                data.materials.append(mats[f"{k} of {n.name}" if n.turns or n.sticks else k])
+            if n.turns or n.sticks:
+                data.attributes.new("rest", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", n.mesh.v.astype(np.float32).ravel())
             if hasattr(n, "torn"):
                 data.attributes.new("torn", "FLOAT", "POINT").data.foreach_set("value", n.torn.astype(np.float32))
             data.polygons.foreach_set("material_index", n.mesh.m)
@@ -120,7 +130,7 @@ def build(st):
             o.visible_diffuse = o.visible_glossy = o.visible_transmission = False
             o.visible_camera = not getattr(n, "unseen", False)
         o.color = (0, 0, 0, 1)  # not dimmed, not glowing, solid: Blender's own default is white
-        if n.mesh is not None and getattr(st, "each", False) and any(st.paints[k]["matter"] for k in n.paint):
+        if n.mesh is not None and getattr(st, "each", False) and any(st.paints[k]["matter"] for k in every[n.name]):
             reach = float(np.ptp(n.mesh.v, axis=0).max()) / 2  # its own size, and that against a body of layers, where it is largest
             o["grain"], o["deep"] = 1 / reach, reach / 0.825 * max(np.linalg.norm(st.world(n.name, i)[:3, :3], axis=0).max() for i in range(0, len(st.frames), 6))
             o["spot"] = [b / 8 for b in zlib.crc32(n.name.encode()).to_bytes(4, "big")[:3]]  # by its name: two pebbles are no copies, and each looks the same in every render
@@ -159,7 +169,10 @@ def build(st):
         o.parent, o.location, o.visible_glossy = objs[part], at, False
     seconds, clocks = (st.frames - st.first) / st.fps, set()
     for n in st.nodes.values():
-        if not any(st.paints[k]["matter"] == "molten" for k in n.paint):
+        for k, turn in enumerate(n.turns):
+            objs[n.name][f"turn{k}"] = 0.0
+            key_all(objs[n.name], f'["turn{k}"]', st.frames, spread.levels(st, n.name, turn))
+        if not any(st.paints[k]["matter"] == "molten" for k in every[n.name]):
             continue
         if getattr(st, "each", False):
             key_all(objs[n.name], "color", st.frames, seconds, 2)
@@ -203,6 +216,7 @@ def build(st):
 
 def prove(st, scene, objs):
     """Blender must hold every part where the checks saw it, or the checks judged another scene."""
+    level = {}
     for i in sorted({0, len(st.frames) // 3, 2 * len(st.frames) // 3, len(st.frames) - 1}):
         scene.frame_set(int(st.frames[i]))
         dg = bpy.context.evaluated_depsgraph_get()
@@ -214,6 +228,10 @@ def prove(st, scene, objs):
             gap = np.abs(np.array(o.evaluated_get(dg).matrix_world) - st.world(name, i)).max()
             for k in st.nodes[name].keys:
                 gap = max(gap, abs(o.data.shape_keys.key_blocks[k].value - st.value(name, "#" + k, i)))
+            for k, turn in enumerate(st.nodes[name].turns):
+                if i not in level.setdefault((name, k), {}):
+                    level[name, k] = dict(enumerate(spread.levels(st, name, turn)))
+                gap = max(gap, abs(o[f"turn{k}"] - level[name, k][i]))
             if gap > 1e-3:
                 raise RuntimeError(f"{name!r} is {gap:.4f} off the checked scene at frame {st.frames[i]}")
 
