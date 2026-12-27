@@ -14,7 +14,7 @@ Do this for one shot at a time. The rules that a script can decide have passed a
 [references/checks.md](references/checks.md) has the format, [references/contacts.md](references/contacts.md) the lists for contacts,
 feet and joints, and [references/facts.md](references/facts.md) what `check` in a row of `facts.json` can prove.
 
-1. Make the stills:
+1. Is every shot checked, and did `NEXT:` ask for the second look at the plan (below)? Then make the stills:
 
 ```bash
 python3 <helper>/skills/plan-3d/scripts/movie.py stills <movie> <shot>
@@ -74,7 +74,8 @@ python3 <helper>/skills/plan-3d/scripts/movie.py advise <movie> plan
 ```
 
 1. Ask a fresh helper on the strongest model you have. Give it that sentence only, never your conversation.
-2. No stronger model, or no helpers: send the sentence to your team lead or the owner. Nobody can: write down `nobody` as printed, and go on.
+2. No stronger model, or no helpers: send the sentence to your team lead or the owner. Nobody can, or no answer came when you have nothing
+   else left to do: write down `nobody` as printed, and go on.
 3. Write down what they really said: `go`, or at most 3 things to fix.
 4. Correct each thing. If you do not agree, keep it. Say which with `--did`, as printed: the report shows both.
 5. You changed something: `NEXT:` asks once more, and never a third time.

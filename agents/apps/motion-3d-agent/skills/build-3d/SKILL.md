@@ -32,7 +32,7 @@ python3 <helper>/skills/plan-3d/scripts/movie.py check <movie> <shot>
 
 7. Exit 5 or `NOT FINISHED`: it is still working. The same command waits for its result.
 8. `FAIL` or `BAD INPUT`: read its `change:` line. Make that one change at the place in `where:`. Go to step 6.
-9. `passed`: go to `check-3d`. The warnings are settled there; correct one now if its `change:` line is easy.
+9. `passed`: do what `NEXT:` says. It checks every shot first, then asks for a second look at the plan, then for the stills: `check-3d`. The warnings are settled there; correct one now if its `change:` line is easy.
 
 Repair one fault at a time, the first one printed first. One change often removes several.
 
@@ -56,7 +56,7 @@ Also stop when the `change:` line of a FAIL or of BAD INPUT, or a `NEXT:` line, 
 
 ## Verdict
 
-- **PASS**: `check` printed `passed`. Go to `check-3d`.
+- **PASS**: `check` printed `passed`. Do what `NEXT:` says; go to `check-3d` when every shot is checked.
 - **FAIL**: the stop rule holds. Report and wait.
 
 A scene written by hand, without a template: [references/library.md](references/library.md). What the look may be, and why: [references/look.md](references/look.md). A subject no template has:

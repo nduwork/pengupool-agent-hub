@@ -344,7 +344,7 @@ def selftest():
             eye = "WARN 15 facts: row 2: frame 1 (1 frame(s)): no exact check: a reviewer compares it with the source\n  cause:  x\n"
             assert not movie.read_findings(eye, 0, "")
             assert [w["more"] for w in movie.read_findings(f"WARN {WARNING}\n  cause:  y\n" + eye, 0, "")] == [["  cause:  y"]]  # its lines go with it
-            eye = {"id": "row 2", "claim": "It is hot", "quote": "the sun is hot", "check": "eye"}
+            eye = {"shown": "true", "id": "row 2", "claim": "It is hot", "quote": "the sun is hot", "check": "eye"}
             png(os.path.join(d, "00001.png"), lambda x, y: (9, 9, 9), 64, 36)
             one = movie.facts_sheet(movie.Movie(p), "01", [1], d, d, {"facts": [eye, {**eye, "id": "row 3", "check": "note"}, {"id": "row 4", "check": {"kind": "count"}}]})
             assert [q["ask"][:5] for q in one["questions"]] == ["Row 2", "Row 3"]
@@ -445,9 +445,10 @@ def selftest():
             assert "--did" in ok("advise", q, "plan", helper, "Step 1: the ball is only told").split("NEXT: ")[-1]
             ok("advise", q, "plan", "--did", "Kept it, because the ball is there")
             assert "stills" in ok("status", q).split("NEXT: ")[-1]  # nothing was changed, so no repeat
-            with movie.Movie(q).change() as state:
-                state["advice"]["plan"]["got"][0]["changed"] = True
-            assert "the only repeat" in ok("status", q)
+            write(os.path.join(q, "shots", "01", "facts.json"), '[{"claim": "It is very hot", "words": "Hot"}]')  # corrected after --did
+            ok("sources", q, "01")
+            assert "the only repeat" in ok("check", q, "01")
+            refused("an answer without a package of its own", "advise", q, "plan", helper, "go", why="package was not made")
             ok("advise", q, "plan")
             ok("advise", q, "plan", helper, "Go.")
             refused("a third look", "advise", q, "plan", why="its one repeat")
@@ -456,6 +457,7 @@ def selftest():
             for i in [w["id"] for w in movie.open_warnings(movie.Movie(q), ["01"])]:
                 ok("answer", q, i, "the ball is meant to be large")
             assert "advise" in ok("status", q).split("NEXT: ")[-1]
+            refused("stills that were cleared away", "advise", q, "stills", why="cleared away")
             png(os.path.join(d, "x.png"), lambda x, y: (9, 9, 9), 64, 36)
             with movie.Movie(q).change() as state:
                 state["shots"]["01"]["stills"]["sheets"][0]["file"] = os.path.join(d, "x.png")
@@ -464,7 +466,54 @@ def selftest():
             assert "approve" in ok("advise", q, "stills", "nobody", "the lead is away").split("NEXT: ")[-1]
             said = movie.advice_report(movie.Movie(q))
             assert "Done about it: Kept it" in said[0] and said[1].endswith(helper + ": go") and said[2] == "- The stills: not checked by a stronger model. the lead is away", said
+            # two questions that read the same: the fault of the first one stays a fault. An answer that comes while a check runs stays too
+            at = dict(movie.STAGES)
+            with movie.Movie(q).change() as state:
+                x = state["shots"]["01"]["stills"]["sheets"][0]
+                x["questions"], x["answers"] = [x["questions"][1]] * 2, None
+            assert "with 1 fault(s)" in ok("look", q, "01-stills-1", "4821", "no@30,yes")
+            assert movie.Movie(q).shot("01")["stills"]["sheets"][0]["answers"] == ["no@30", "yes"]
+
+            def busy_check(m, s, h):
+                old = json.loads(json.dumps(m.shot(s)["stills"]))
+                ok("look", q, "01-stills-1", "4821", "yes,no@31")
+                return {**fake_check(m, s, h), "stills": old}
+            movie.STAGES["check"] = busy_check
+            ok("check", q, "01")
+            movie.STAGES.update(at)
+            assert movie.Movie(q).shot("01")["stills"]["sheets"][0]["answers"] == ["yes", "no@31"], "an answer was lost"
+
+            # two shots, and stills of the first one made too early: the plan is still seen
+            two = os.path.join(d, "two")
+            ok("new", two, "--shots", "ball,ball", "--size", "64x36", "--fps", "24", "--silent")
+            write(os.path.join(two, "plan.md"), PLAN)
+            write(os.path.join(two, "lines.json"), '[{"shot": "01", "seconds": 2}, {"shot": "02", "seconds": 2}]')
+            for s in ("01", "02"):
+                write(os.path.join(two, "shots", s, "facts.json"), "[]")
+                write(os.path.join(two, "shots", s, "scene.py"), TEMPLATE.replace("FILL IN", s))
+            ok("voice", two)
+            for s in ("01", "02"):
+                ok("sources", two, s)
+            ok("check", two, "01")
+            assert " check " in ok("stills", two, "01").split("NEXT: ")[-1]
+            assert " advise " in ok("check", two, "02").split("NEXT: ")[-1]
             print("ok  a second look: a package, go or 3 things, one repeat, and it stops nothing")
+
+            assert {os.path.basename(t)[:-3] for t in glob.glob(os.path.join(kept[2], "*.py"))} == set(movie.MOVES), "each template says what moves in it"
+
+            # a copy of a movie leaves the pictures of the original alone; the same movie, also when it was moved, keeps its own
+            own, copy = movie.Movie(q).scratch, os.path.join(d, "copy")
+            shutil.copytree(q, copy)
+            other = movie.Movie(copy).scratch
+            assert other != own and movie.Movie(copy).scratch == other and movie.Movie(q).scratch == own
+            before = sorted(os.listdir(own))
+            ok("voice", copy)
+            ok("sources", copy, "01")
+            ok("check", copy, "01")
+            assert sorted(os.listdir(own)) == before
+            os.rename(copy, copy + "-moved")
+            assert movie.Movie(copy + "-moved").scratch == other
+            print("ok  a copied movie has a scratch folder of its own")
 
             # a draft voice can only make a file that says so
             with m.change() as state:
@@ -508,7 +557,7 @@ def answers_stay(d, p):
     with open(facts, "wb") as f:
         f.write(kept)
 
-    eyes = [{"id": f"row {n}", "claim": c, "quote": "the sun is hot", "source": [{"url": "https://example.org/"}], "note": "a", "check": k} for n, c, k in ((1, "It is hot", "eye"), (2, "It is round", "eye"), (3, "Its colour", "note"))]
+    eyes = [{"shown": "true", "id": f"row {n}", "claim": c, "quote": "the sun is hot", "source": [{"url": "https://example.org/"}], "note": "a", "check": k} for n, c, k in ((1, "It is hot", "eye"), (2, "It is round", "eye"), (3, "Its colour", "note"))]
 
     def made(facts, light=9):
         png(os.path.join(d, "00001.png"), lambda x, y: (light,) * 3, 64, 36)
@@ -519,15 +568,17 @@ def answers_stay(d, p):
     assert one["answers"] is None and "kept" not in one
     copy = os.path.join(d, "seen.png")
     shutil.copyfile(one["file"], copy)
-    m.state["seen"] = {one["id"]: {"file": copy, "at": "x", "said": {movie.about(q): a for q, a in zip(one["questions"], ("yes", "voice", "yes"))}}}
+    m.state["seen"] = {one["id"]: {"file": copy, "at": "x", "said": dict(zip(movie.keys(one), ("yes", "voice", "yes")))}}
     assert made(eyes)["answers"] == ["yes", "voice", "yes"] == made(eyes, 10)["answers"]  # two renders of one scene differ by 1
     assert made([{**eyes[0], "note": "b"}, *eyes[1:]])["answers"] == ["yes", "voice", "yes"]
     assert made([{**eyes[2], "id": "row 1"}, {**eyes[0], "id": "row 2"}])["answers"] == ["yes", "yes"], "another number of the row is no other fact"
-    for new, n in (([{**eyes[0], "claim": "It is cold"}, *eyes[1:]], 0), ([eyes[0], {**eyes[1], "quote": "the sun is round"}, eyes[2]], 1), ([eyes[0], {**eyes[1], "source": [{"url": "https://example.com/"}]}, eyes[2]], 1), ([*eyes[:2], {**eyes[2], "note": "b"}], 2)):
+    for new, n in (([{**eyes[0], "claim": "It is cold"}, *eyes[1:]], 0), ([{**eyes[0], "number": "52 km"}, *eyes[1:]], 0), ([eyes[0], {**eyes[1], "quote": "the sun is round"}, eyes[2]], 1), ([eyes[0], {**eyes[1], "source": [{"url": "https://example.com/"}]}, eyes[2]], 1), ([*eyes[:2], {**eyes[2], "note": "b"}], 2)):
         got = made(new)
         assert got["answers"] is None and [q["ask"] for q in movie.open_questions(got)] == [got["questions"][n]["ask"]], "only the changed fact is asked again"
     got = made(eyes, 14)
     assert got["answers"] is None and len(movie.open_questions(got)) == 3, "another picture opens the whole sheet"
+    twice = made([eyes[0], {**eyes[0], "id": "row 2"}])
+    assert len(set(movie.keys(twice))) == 2 and twice["kept"] == ["yes", None], "two questions that read the same are two questions"
     print("ok  answers stay for the same picture and fact; a changed one is asked again")
 
 
