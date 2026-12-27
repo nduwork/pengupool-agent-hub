@@ -54,8 +54,8 @@ python3 <helper>/skills/plan-3d/scripts/movie.py new <movie> --shots <template>,
    appears when its word is spoken: put a *star* on both sides of that word. The label must begin with the starred word:
    for the label `Liquid iron`, star *liquid*. A name that is never spoken needs no star.
    `changes` says what moves, forms or changes on the screen while the line is spoken, or the word `nothing`. Moving the camera,
-   a label or lighting up a part is `nothing`. In a film that shows `how it happens`, only the first and the last line may say
-   `nothing`: show it, do not only tell it. The voice does not depend on `changes`.
+   a label or lighting up a part is `nothing`. In a film that shows `how it happens`, only the first and the last line of the whole film may
+   say `nothing`: show it, do not only tell it. The voice does not depend on `changes`.
 
 ```json
 [{"shot": "01", "say": "Here is the whole pump.", "after": 0.5, "changes": "nothing"},

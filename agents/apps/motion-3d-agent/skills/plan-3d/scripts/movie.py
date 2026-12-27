@@ -304,7 +304,7 @@ def spoken(m):
 ACTS = "process", "mechanism", "turning"  # the templates that show how something happens
 SHOWS = "how it happens", "what it is"
 # "changes" that change nothing: nothing itself, or only the camera, a label or a caption. The whole text must be made of these words.
-STILL = re.compile(r"""\W*((nothing|none|no|n/a)(\ (new|else|moves|changes|happens))*(\ on\ (the\ )?screen)?(,\ (a|the)\ (first|last|closing)\ (look|line))?
+STILL = re.compile(r"""\W*((nothing|none|no|n/a)(\ (new|else|moves|changes?|happens))*(\ on\ (the\ )?screen)?(,\ (a|the)\ (first|last|closing)\ (look|line))?
     |((only|just)\ )?((the|a|its)\ )?(camera|view|labels?|captions?)(\ (only|alone|moves?|turns?|zooms?|appears?|comes?|changes?|in|out|closer|back))*
     |zooms?(\ (in|out))?)?\W*""", re.I | re.X)
 
@@ -322,7 +322,7 @@ def told_only(m):
     said, rows = [c for s in m.shots for c in changes(m, s)], lines_of(m)
     ends = [i for i in (0, len(rows) - 1) if rows[i].get("changes")] if any(said) else []  # a first look and a closing line may stand still
     still = [str(i + 1) for i, c in enumerate(said) if not c and i not in ends]
-    cannot = sorted(set(m.state["templates"].values()) - set(ACTS))
+    cannot = sorted({m.state["templates"][rows[int(i) - 1]["shot"]] for i in still} - set(ACTS))
     other = f". The template {' or '.join(cannot)} shows only what a thing is: make a new movie in another folder with {', '.join(ACTS[:-1])} or {ACTS[-1]}, for a template cannot be changed later" if cannot else ""
     return [{**finding("WARN", f"lines.json: the film shows how it happens, but in line {', '.join(still)} nothing changes on the screen: \"changes\" is missing or says so",
                        ["  cause:  the viewer would hear it and see a thing that stands still",
@@ -373,7 +373,7 @@ def todo(m, stop_at=None):
             yield "plan", shot, f"{name} line {line} still says {BLANK}", f"write your answer there: {m.path(name)}"
             if not shot:
                 return
-        if name == "plan.md" and written(m, "Shows") not in ("", *SHOWS):  # an older plan has no such line
+        if name == "plan.md" and written(m, "Shows") not in SHOWS and re.search(r"^\W*shows\s*:", text, re.I | re.M):  # an older plan has no such line at all
             yield "plan", None, f"plan.md: \"Shows: {written(m, 'Shows')}\" is neither of the two choices", f"write \"Shows: {SHOWS[0]}\" or \"Shows: {SHOWS[1]}\" in {m.path(name)}"
             return
         for line in (STILLS, CODE) if name == "plan.md" else ():
@@ -381,11 +381,12 @@ def todo(m, stop_at=None):
                 yield "plan", None, unnamed(m, line), f"ask who decides that, and write \"{line}: <name>\" on one line of {m.path(name)}. Never fill in a name that you were not given"
                 return
     v = m.state["voice"]
+    real = f"{me()} voice {m.arg} --file <voice> --times <words.json>   (this movie has a finished voice: give it again. Without --file a draft takes its place)" if v and v["wav"] and not v["draft"] else ""
     if not v or v["lines"] != spoken(m):
-        yield "voice", None, "lines.json is new or was changed", f"{me()} voice {m.arg}" + ("" if m.state["silent"] else "   (draft), or with --file <voice> --times <words.json> for the real voice")
+        yield "voice", None, "lines.json is new or was changed", real or f"{me()} voice {m.arg}" + ("" if m.state["silent"] else "   (draft), or with --file <voice> --times <words.json> for the real voice")
         return
     if v["wav"] and (not os.path.exists(m.wav) or sha(data(m.wav)) != v["wav"]):
-        yield "voice", None, "the working copy of the voice is gone or was changed", f"{me()} voice {m.arg}   (draft), or with --file <voice> --times <words.json> for the real voice"
+        yield "voice", None, "the working copy of the voice is gone or was changed", real or f"{me()} voice {m.arg}   (draft), or with --file <voice> --times <words.json> for the real voice"
         return
     if m.state["stop"]:
         s, fault = next(iter(m.state["stop"].items()))
