@@ -28,6 +28,7 @@ Lost your place: `python3 skills/plan-3d/scripts/movie.py status <movie>`.
    warns, needs a written answer, and the owner reads it in the report.
 4. What is being explained must be right: every claim in the picture has a source and a quote from it, and what is
    simplified or not to scale is marked. Characters may be as cartoonish as the brief likes.
+   A stronger model looks at the plan and at the stills when `NEXT:` asks for it (`advise`, in `check-3d`): advice only.
 5. No hand gesture that could read as rude, a thumbs-up included. Signal with a clear non-hand
    symbol.
 6. After 3 failed repairs of the same fault, stop and report it. Do not guess on.
