@@ -50,13 +50,16 @@ python3 <helper>/skills/plan-3d/scripts/movie.py new <movie> --shots <template>,
 6. Open `<movie>/lines.json`. Write one row for each spoken line, in order. `after` is the pause in seconds. A label
    appears when its word is spoken: put a *star* on both sides of that word. The label must begin with the starred word:
    for the label `Liquid iron`, star *liquid*. A name that is never spoken needs no star.
+   `changes` says what moves, forms or changes on the screen while the line is spoken, or `nothing`. Moving the camera or
+   lighting up a part is `nothing`. Is the goal how something forms, works or happens? Then show it in almost every line, not only
+   tell it: choose the template that can. The voice does not depend on `changes`.
 
 ```json
-[{"shot": "01", "say": "The *crust* is the thin skin we live on.", "after": 0.5},
- {"shot": "02", "say": "The *core* is solid metal.", "after": 0.5}]
+[{"shot": "01", "say": "Here is the whole pump.", "after": 0.5, "changes": "nothing"},
+ {"shot": "01", "say": "The *piston* pushes the water out.", "after": 0.5, "changes": "the piston moves down and water runs out"}]
 ```
 
-   In a silent movie, one row is one step: `{"shot": "01", "seconds": 4}`.
+   In a silent movie, one row is one step: `{"shot": "01", "seconds": 4, "changes": "the lid opens"}`.
 7. Do steps 1 to 4 of `explain-3d` for each shot.
 8. Make the voice. Use the first command for a draft or a silent movie, the second for a finished voice.
 

@@ -496,6 +496,27 @@ def selftest():
             finally:
                 movie.Movie.change = change
 
+            # what a line promises for the picture: it opens the check, not the voice, and the goal decides about the warning
+            lines = lambda *c: write(os.path.join(q, "lines.json"), json.dumps([{"shot": "01", "seconds": 2, **({"changes": x} if x is not None else {})} for x in c]))  # noqa: E731
+            goal = lambda text: write(os.path.join(q, "plan.md"), PLAN.replace("See both", text))  # noqa: E731
+            before = movie.Movie(q).full("01"), movie.Movie(q).hash("01")
+            lines("the ball grows")
+            m2 = movie.Movie(q)
+            assert m2.full("01") != before[0] and m2.hash("01") == before[1] and "voice" not in [w for w, *_ in movie.todo(m2)]
+            for text, change, warned in (("How a ball grows", "the ball grows", 0), ("How a ball grows", "nothing", 1), ("How a ball grows", "Only the camera moves.", 1), ("How a ball grows", None, 1), ("How a ball grows", "", 1),
+                                         ("How a ball grows", "no water is left", 0), ("How big a ball is", "nothing", 0), ("See both", None, 0), ("What happens in a ball", None, 1)):
+                goal(text)
+                lines(change)
+                assert len(movie.told_only(movie.Movie(q))) == warned, (text, change)
+            assert "line 1 nothing changes" in ok("status", q).split("NOW:")[1]
+            ok("check", q, "01")  # it warns, and stops nothing
+            ok("answer", q, movie.told_only(movie.Movie(q))[0]["id"], "this line is the first look")
+            assert "nothing changes" not in ok("status", q).split("NOW:")[1]
+            write(os.path.join(q, "lines.json"), '[{"shot": "01", "seconds": 2, "changes": 5}]')
+            refused("changes that are no sentence", "status", q, why="one sentence")
+            lines(None)
+            goal("See both")
+
             # two shots, and stills of the first one made too early: the plan is still seen
             two = os.path.join(d, "two")
             ok("new", two, "--shots", "ball,ball", "--size", "64x36", "--fps", "24", "--silent")

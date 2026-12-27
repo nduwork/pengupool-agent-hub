@@ -172,7 +172,7 @@ FAULTS = [
     (20, r"real materials are ready", "This place throws its own colour on the materials, such as green from the lawn on metal.",
      "scene.py: write PLACE = \"studio\", or \"space\" for a thing in space. To keep the place, write plain colours in PARTS."),
     (20, r"nothing but the camera", "Nothing of the subject moves while this line is spoken, so the picture explains nothing new.",
-     "scene.py: let a part move, or beads or an arrow run, in this step. Or join this line with the one before it."),
+     "scene.py: let a part move, or beads or an arrow run, in this step. Or join this line with the one before it. Or lines.json: write \"changes\": \"nothing\" when that is meant."),
     (21, r"^its line runs across (?P<o>.+) on the way to (?P<p>.+)", "The line of the label lies over {o}, so it is not clear which part it names.",
      'scene.py: move place=(across, up) of X.label(st, "{what}", ...) to the side where {p} is, or right beside it.'),
     (21, r"is half see-through", "While a card fades, the renderer draws it as grey grain, and nobody can read it.",

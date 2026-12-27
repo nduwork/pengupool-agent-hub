@@ -43,6 +43,8 @@ def make(shot):
     return {"frames": [shot.first, shot.last], "tolerance": {"metres": 0.004, "degrees": 1.0},
             **{k: shot.plan.get(k, []) for k in SECTIONS}, "facts": facts, "plain_labels": plain,
             "lively": [{"object": f"Step{n}", "frames": list(shot.step(n)), "from": f"scene.py, STEPS, step {n}"} for n in range(1, len(shot.steps) + 1)] if shot.lively else [],
+            "promised": [{"object": f"Step{n}", "frames": list(shot.step(n)), "says": c, "from": f"lines.json, \"changes\", and scene.py, STEPS, step {n}"}
+                         for n, c in enumerate((shot.voice or {}).get("changes", []), 1) if c and not shot.lively],
             "cuts": {"frames": [v[2] for v in shot.views[1:] if v[0] in shot.cuts], "objects": sorted(shot.family("Camera"))},
             "shows": shot.shows, "joined": shot.joined, "loose": shot.loose, "odd": shot.odd,
             "origins": origins, "parts": {n: source(n) for n in shot.nodes}}
