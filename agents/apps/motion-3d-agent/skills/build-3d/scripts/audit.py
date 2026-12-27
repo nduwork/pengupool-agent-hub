@@ -497,11 +497,12 @@ def judge(st, checks):
     for e in checks.get("odd", []):
         bad("15 facts", e["object"], e["frames"][0] - st.first, f"its words say {e['says']!r}, but EVENTS shows {e['event']!r} in this step", "WARN")
     # 20 a step in which only the camera and the words move explains nothing
-    for e in checks.get("lively", []):
+    talkers = {k for e in checks.get("talking", []) for k in st.family(e.split(".")[0])}  # a character sways and points in every step
+    for e in checks.get("lively", []) + checks.get("promised", []):
         f0, f1 = (f - st.first for f in e["frames"])
         look = (f0 + (f1 - f0) * np.array([0, 0.13, 0.31, 0.57, 0.83, 1])).astype(int)  # uneven: beads come round again at even times
         flows = [p.name for p in solid if p.role == "sign"]
-        parts = [p.name for p in solid if p.role not in ("sign", "set", "backdrop")]
+        parts = [p.name for p in solid if p.role not in ("sign", "set", "backdrop") and p.name not in talkers]
         wide = np.ptp(np.concatenate([st.verts(k, f0) for k in parts]), axis=0).max()
 
         def lives(k, part):
@@ -511,7 +512,7 @@ def judge(st, checks):
             v = [st.verts(k, i) for i in shown]
             return any(np.abs(b - a).max() > 0.01 * wide for a, b in zip(v, v[1:]))
         if not any(lives(k, True) for k in parts) and not any(lives(k, False) for k in flows):
-            bad("20 framing", e["object"], f0, "nothing but the camera moves in this step", "WARN")
+            bad("20 framing", e["object"], f0, "nothing but the camera moves in this step" + (f", but lines.json promises: {e['says']}" if "says" in e else ""), "WARN")
     # 12 two parts share a point on every frame, or the machine has come apart
     for e in checks.get("joined", []):
         gap = np.array([np.linalg.norm((st.world(e["part"], i) @ [*e["at"], 1] - st.world(e["to"], i) @ [*e["there"], 1])[:3]) for i in range(n)])

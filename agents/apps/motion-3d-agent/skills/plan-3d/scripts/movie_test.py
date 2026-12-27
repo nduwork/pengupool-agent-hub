@@ -175,6 +175,14 @@ def selftest():
             for _ in range(2):  # the same command works again
                 ok("voice", p, "--file", voice, "--times", times)
             assert [movie.data(x) for x in (voice, times)] == mine, "a file of the author was changed"
+            for lost in ("the lines", "the working copy"):  # a finished voice is asked for again: the command as printed never makes a draft
+                m = movie.Movie(p)
+                if lost == "the lines":
+                    m.state["voice"]["lines"] = "x"
+                else:
+                    m.state["voice"]["wav"] = "x"
+                line = next(d for w, _, _, d in movie.todo(m) if w == "voice")
+                assert line.split("   ")[0].endswith("--file <voice> --times <words.json>") and "a draft takes its place" in line, (lost, line)
 
             refused("sources skipped", "check", p, "01", why="sources")
             for s in ("01", "02"):
@@ -495,6 +503,65 @@ def selftest():
                 refused("answers for a sheet that was just made again", "look", q, "01-stills-1", "4821", "yes,yes", why="made again while you answered")
             finally:
                 movie.Movie.change = change
+
+            # what a line promises for the picture: it opens the check, not the voice, and the goal decides about the warning
+            lines = lambda *c: write(os.path.join(q, "lines.json"), json.dumps([{"shot": "01", "seconds": 2, **({"changes": x} if x is not None else {})} for x in c]))  # noqa: E731
+            shows = lambda text: write(os.path.join(q, "plan.md"), PLAN + (f"Shows: {text}\n" if text else ""))  # noqa: E731
+            before = movie.Movie(q).full("01"), movie.Movie(q).hash("01")
+            lines("the ball grows")
+            m2 = movie.Movie(q)
+            assert m2.full("01") != before[0] and m2.hash("01") == before[1] and "voice" not in [w for w, *_ in movie.todo(m2)]
+            grows, none = "the ball grows", "nothing"
+            for how, said, named_ in (("how it happens", [grows], ""), ("how it happens", [none], "1"), ("how it happens", [None], "1"), ("what it is", [none, None], ""), ("", [none, None], ""),
+                                      ("how it happens", [none, grows, none], ""), ("how it happens", [None, grows, none, grows, ""], "1, 3, 5"), ("how it happens", [none, none], "1, 2"),
+                                      ("how it happens", ["Nothing, a first look", "only the camera", "The camera moves closer.", "zoom in", "a label appears", "nothing changes on the screen", "nothing new", "No change."], "1, 2, 3, 4, 5, 6, 7, 8"),
+                                      ("how it happens", ["only the camera and the sand grains move", "just the camera drops and the lid opens", "no water is left", "nothing is left of the ice"], "")):
+                shows(how)
+                lines(*said)
+                got = movie.told_only(movie.Movie(q))
+                assert (re.search(r"in line ([\d, ]+) nothing", got[0]["text"])[1] if got else "") == named_, (how, said, got)
+            lines("the ball\n grows")
+            assert movie.changes(movie.Movie(q), "01") == [grows]
+            for wrong in ("how a ball grows", "\n", "\n- Shows: how it happens", "\nshows: how it happens"):  # only a plan without any such line is an old one
+                shows(wrong)
+                refused("a third choice", "sources", q, "01", why="neither of the two choices")
+            shows("how it happens")
+            lines(none)
+            assert "line 1 nothing changes" in ok("status", q).split("NOW:")[1]
+            ok("check", q, "01")  # it warns, and stops nothing
+            ok("answer", q, movie.told_only(movie.Movie(q))[0]["id"], "this line is the first look")
+            assert "nothing changes" not in ok("status", q).split("NOW:")[1]
+            # a voice made before there were "changes" stays when they are added
+            lines(None)
+            with movie.Movie(q).change() as state:
+                state["voice"]["lines"] = movie.sha(movie.data(os.path.join(q, "lines.json")))
+            ok("status", q)
+            lines(grows)
+            assert "voice" not in [w for w, *_ in movie.todo(movie.Movie(q))], "a finished voice would be replaced by a draft"
+            write(os.path.join(q, "lines.json"), '[{"shot": "01", "seconds": 2, "changes": 5}]')
+            refused("changes that are no sentence", "status", q, why="one sentence")
+            lines(None)
+            shows("")
+
+            # the warning blames only the template of a shot that has such a line
+            mix = os.path.join(d, "mix")
+            ok("new", mix, "--shots", "ball,ball", "--size", "64x36", "--fps", "24", "--silent")
+            write(os.path.join(mix, "plan.md"), PLAN + "Shows: how it happens\n")
+            write(os.path.join(mix, "lines.json"), json.dumps([{"shot": s, "seconds": 2, "changes": c} for s, c in (("01", "it grows"), ("02", "nothing"), ("02", "it melts"))]))
+            for kinds, blamed in ((("sizes", "process"), False), (("process", "sizes"), True)):
+                both = movie.Movie(mix)
+                both.state["templates"] = dict(zip(("01", "02"), kinds))
+                assert ("template sizes" in " ".join(movie.told_only(both)[0]["more"])) == blamed, kinds
+
+            # a film that only tells how a thing forms
+            stone = os.path.join(d, "stone")
+            ok("new", stone, "--shots", "ball", "--size", "64x36", "--fps", "24", "--silent")
+            plan = movie.data(os.path.join(stone, "plan.md")).decode()
+            assert "Shows: FILL IN: how it happens | what it is" in plan
+            plan = plan.replace("Goal: FILL IN", "Goal: A hard round stone ball grows inside soft sandstone when minerals glue the sand grains together").replace("Shows: FILL IN: how it happens | what it is", "Shows: how it happens")
+            write(os.path.join(stone, "plan.md"), plan)
+            write(os.path.join(stone, "lines.json"), json.dumps([{"shot": "01", "seconds": 2, "changes": c} for c in ("nothing", "the camera moves closer", "nothing", "a label appears", "nothing", "zoom out", "nothing")]))
+            assert "in line 1, 2, 3, 4, 5, 6, 7 nothing" in movie.told_only(movie.Movie(stone))[0]["text"]
 
             # two shots, and stills of the first one made too early: the plan is still seen
             two = os.path.join(d, "two")

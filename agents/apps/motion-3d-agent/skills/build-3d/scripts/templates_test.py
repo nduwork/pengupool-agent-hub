@@ -592,6 +592,15 @@ def main():
                 for old, new, word in (("full\")}", "blue\")}", "no event"), ("1.4)", "0.5)", "would hit"), ('"moon", 0.3', '"cheese", 0.3', "the look of"), ('"sun", 0.5)', '"#FFFFFF", 0.5)', "0 suns")):
                     assert old in source, old
                     refused(f"turning: {word}", d, source.replace(old, new), rows, word)
+            if name in ("layers", "presenter", "exploded"):  # a line promises a change: a camera, a light or a talking character is none
+                path = shot(d, source, rows, 4)
+                with open(os.path.join(d, "voice.json"), encoding="utf-8") as f:
+                    voice = json.load(f)
+                with open(os.path.join(d, "voice.json"), "w", encoding="utf-8") as f:
+                    json.dump({**voice, "changes": ["", "it changes"] + [""] * (len(voice["lines"]) - 2)}, f)
+                got = [x for x in run(path, make_checks.make(load(path)))[0] if "nothing but the camera" in str(x)]
+                assert len(got) == (name != "exploded") and all(x[0] == "WARN" and "it changes" in str(x) for x in got), (name, got)
+                print(f"ok  {name}: a change that a line promises is " + ("missed" if got else "there"))
             if name in ("layers", "presenter"):
                 dots_on_the_cut(name, d, source.replace("VIEWS = None", "VIEWS = [(1, \"wide\")]"), rows)
             if name == "layers":  # a picture for each step, cut hard, or the author's own list

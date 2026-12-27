@@ -69,11 +69,13 @@ PLAN = """# Plan
 
 Write your answers over the capital words below. The checks do not start before.
 - Goal: one sentence, what the viewer knows afterwards. Viewer: who it is for, and what they know already.
+- Shows: one of the two choices, word for word. "how it happens": something forms, moves, works or changes. "what it is": parts, layers, sizes.
 - Stills approved by: the name of the person who must say yes to the stills, or only the word team: then nobody is asked.
 - Scene code may run on this machine, says: the person who allowed it in your own session. Not team, a lead or another agent.
 
 Goal: FILL IN
 Viewer: FILL IN
+Shows: FILL IN: how it happens | what it is
 Stills approved by: FILL IN
 Scene code may run on this machine, says: FILL IN
 
@@ -211,8 +213,8 @@ class Movie:
         return sha(mine, self.voice()[s], helper())
 
     def full(self, s):
-        """The same with every word of facts.json: what a check, and the report, are about."""
-        return sha(self.hash(s), data(self.path("shots", s, "facts.json")))
+        """The same with every word of facts.json and what lines.json promises: what a check, and the report, are about."""
+        return sha(self.hash(s), data(self.path("shots", s, "facts.json")), changes(self, s))
 
     def work(self, s, h=None):
         return os.path.join(self.scratch, f"{s}-{(h or self.hash(s))[:12]}")
@@ -284,12 +286,47 @@ def lines_of(m):
             raise Refused(f"lines.json, line {i}: \"shot\" must be one of {', '.join(m.shots)}", f"{fix}: {want}")
         if silent and not (isinstance(r.get("seconds"), (int, float)) and r["seconds"] > 0) or not silent and not str(r.get("say", "")).strip():
             raise Refused(f"lines.json, line {i}: \"{'seconds' if silent else 'say'}\" is missing", f"{fix}: {want}")
-        for k in set(r) - {"shot", "seconds", "say", "after"}:
+        if not isinstance(r.get("changes", ""), str):
+            raise Refused(f"lines.json, line {i}: \"changes\" is one sentence", f"{fix}: {want}")
+        for k in set(r) - {"shot", "seconds", "say", "after", "changes"}:
             raise Refused(f"lines.json, line {i}: unknown key {k!r}", f"{fix}: {want}")
         order.append(r["shot"])
     if order != sorted(order) or set(order) != set(m.shots):
         raise Refused("lines.json must have the shots in order, and at least one line for each of " + ", ".join(m.shots), fix)
     return rows
+
+
+def spoken(m):
+    """What the voice depends on: lines.json without what it promises for the picture."""
+    return sha([{k: v for k, v in r.items() if k != "changes"} for r in lines_of(m)])
+
+
+ACTS = "process", "mechanism", "turning"  # the templates that show how something happens
+SHOWS = "how it happens", "what it is"
+# "changes" that change nothing: nothing itself, or only the camera, a label or a caption. The whole text must be made of these words.
+STILL = re.compile(r"""\W*((nothing|none|no|n/a)(\ (new|else|moves|changes?|happens))*(\ on\ (the\ )?screen)?(,\ (a|the)\ (first|last|closing)\ (look|line))?
+    |((only|just)\ )?((the|a|its)\ )?(camera|view|labels?|captions?)(\ (only|alone|moves?|turns?|zooms?|appears?|comes?|changes?|in|out|closer|back))*
+    |zooms?(\ (in|out))?)?\W*""", re.I | re.X)
+
+
+def changes(m, s):
+    """What each line of this shot promises to change on the screen; "" for nothing."""
+    said = [" ".join(r.get("changes", "").split()) for r in lines_of(m) if r["shot"] == s]
+    return ["" if STILL.fullmatch(c) else c for c in said]
+
+
+def told_only(m):
+    """The film shows how something happens, but these lines change nothing on the screen."""
+    if written(m, "Shows") != SHOWS[0]:
+        return []
+    said, rows = [c for s in m.shots for c in changes(m, s)], lines_of(m)
+    ends = [i for i in (0, len(rows) - 1) if rows[i].get("changes")] if any(said) else []  # a first look and a closing line may stand still
+    still = [str(i + 1) for i, c in enumerate(said) if not c and i not in ends]
+    cannot = sorted({m.state["templates"][rows[int(i) - 1]["shot"]] for i in still} - set(ACTS))
+    other = f". The template {' or '.join(cannot)} shows only what a thing is: make a new movie in another folder with {', '.join(ACTS[:-1])} or {ACTS[-1]}, for a template cannot be changed later" if cannot else ""
+    return [{**finding("WARN", f"lines.json: the film shows how it happens, but in line {', '.join(still)} nothing changes on the screen: \"changes\" is missing or says so",
+                       ["  cause:  the viewer would hear it and see a thing that stands still",
+                        "  change: lines.json: write in \"changes\" what moves, forms or changes meanwhile, and let the shot show it" + other]), "shot": "all"}] if still else []
 
 
 # Words in place of a name. No list is complete, so the guide says to leave FILL IN there until a name was given.
@@ -336,23 +373,28 @@ def todo(m, stop_at=None):
             yield "plan", shot, f"{name} line {line} still says {BLANK}", f"write your answer there: {m.path(name)}"
             if not shot:
                 return
+        if name == "plan.md" and written(m, "Shows") not in SHOWS and re.search(r"^\W*shows\s*:", text, re.I | re.M):  # an older plan has no such line at all
+            yield "plan", None, f"plan.md: \"Shows: {written(m, 'Shows')}\" is neither of the two choices", f"write \"Shows: {SHOWS[0]}\" or \"Shows: {SHOWS[1]}\" in {m.path(name)}"
+            return
         for line in (STILLS, CODE) if name == "plan.md" else ():
             if not named(m, line):
                 yield "plan", None, unnamed(m, line), f"ask who decides that, and write \"{line}: <name>\" on one line of {m.path(name)}. Never fill in a name that you were not given"
                 return
     v = m.state["voice"]
-    lines_of(m)
-    said = sha(data(m.path("lines.json")))
-    if not v or v["lines"] != said:
-        yield "voice", None, "lines.json is new or was changed", f"{me()} voice {m.arg}" + ("" if m.state["silent"] else "   (draft), or with --file <voice> --times <words.json> for the real voice")
+    real = f"{me()} voice {m.arg} --file <voice> --times <words.json>   (this movie has a finished voice: give it again. Without --file a draft takes its place)" if v and v["wav"] and not v["draft"] else ""
+    if not v or v["lines"] != spoken(m):
+        yield "voice", None, "lines.json is new or was changed", real or f"{me()} voice {m.arg}" + ("" if m.state["silent"] else "   (draft), or with --file <voice> --times <words.json> for the real voice")
         return
     if v["wav"] and (not os.path.exists(m.wav) or sha(data(m.wav)) != v["wav"]):
-        yield "voice", None, "the working copy of the voice is gone or was changed", f"{me()} voice {m.arg}   (draft), or with --file <voice> --times <words.json> for the real voice"
+        yield "voice", None, "the working copy of the voice is gone or was changed", real or f"{me()} voice {m.arg}   (draft), or with --file <voice> --times <words.json> for the real voice"
         return
     if m.state["stop"]:
         s, fault = next(iter(m.state["stop"].items()))
         yield "stop", s, f"shot {s}: {TRIES} repairs of the same fault failed: {fault}", \
             f"stop and report it to the person or agent you work for. When you have their answer: {me()} answer {m.arg} STOP \"<their answer>\""
+    for w in told_only(m):  # early, before a scene is built for it; like every warning it stops only the export
+        if w["id"] not in m.state["answers"]:
+            yield "answer", "all", f"warning {w['id']} has no answer: {w['text']}", f"correct lines.json, or accept it: {me()} answer {m.arg} {w['id']} \"<why it is right as it is>\""
     for s in m.shots:
         source, template = data(m.path("shots", s, "scene.py")).decode("utf-8", "replace"), os.path.join(TEMPLATES, m.state["templates"][s] + ".py")
         now = data(template).decode("utf-8")
@@ -436,7 +478,7 @@ def whole_film(m):
 
 def findings(m, s, stages):
     """The warnings of one shot, with those that came from the answers about its pictures."""
-    out, h = [whole_film(m)] if s == m.shots[0] and "sources" in stages else [], m.hash(s)
+    out, h = [*told_only(m), whole_film(m)] if s == m.shots[0] and "sources" in stages else [], m.hash(s)
     for stage in stages:
         r = m.shot(s).get(stage, {})
         if r.get("hash") != (sha(data(m.path("shots", s, "facts.json"))) if stage == "sources" else m.full(s) if stage == "check" else h):
@@ -559,7 +601,7 @@ def align(rows, times):
 
 def do_voice(m, a):
     rows, fps = lines_of(m), m.state["fps"]
-    record = {"lines": sha(data(m.path("lines.json"))), "wav": None, "draft": False}
+    record = {"lines": spoken(m), "wav": None, "draft": False}
     if m.state["silent"]:
         t, spans = 0.0, []
         for r in rows:
@@ -624,7 +666,7 @@ def do_check(m, s, h):
             shutil.rmtree(old, ignore_errors=True)
     shutil.copytree(m.path("shots", s), d, ignore=shutil.ignore_patterns("__pycache__", ".*"), dirs_exist_ok=True)
     with open(os.path.join(d, "voice.json"), "w", encoding="utf-8") as f:
-        json.dump(m.voice()[s], f)
+        json.dump({**m.voice()[s], "changes": changes(m, s)}, f)
     if m.full(s) != h:
         raise Refused("a file of the shot was changed while the check began", f"{me()} check {m.arg} {s}")
     log, scene, checks = os.path.join(d, "check.log"), os.path.join(d, "scene.py"), os.path.join(d, "checks.json")
@@ -1195,6 +1237,7 @@ def do_new(a):
                 f.write(text)
     put(os.path.join(folder, "plan.md"), PLAN + "".join(f"| {s} | FILL IN |\n" for s in ids))
     first = {"seconds": 5} if a.silent else {"say": BLANK + ": one spoken line, with a *star* on both sides of each word that needs a label", "after": 0.5}
+    first["changes"] = BLANK + ": what moves, forms or changes on the screen meanwhile; or only: nothing"
     put(os.path.join(folder, "lines.json"), "[\n" + ",\n".join("  " + json.dumps({"shot": s, **first}) for s in ids) + "\n]\n")
     row = {"claim": BLANK, "source": BLANK, "quote": BLANK, "shown": "true"}
     for s, n in zip(ids, names):
@@ -1300,7 +1343,7 @@ def package(m, moment):
     out += ["## Plan", "", *plan_rows(m), ""]
     for s in m.shots:
         out += [f"### Shot {s}, template `{m.state['templates'][s]}`", "", "What is said, one step for each line:", "",
-                *[f"{n}. {r['say'] if 'say' in r else str(r['seconds']) + ' s, silent'}" for n, r in enumerate([r for r in lines_of(m) if r["shot"] == s], 1)], ""]
+                *[f"{n}. {r['say'] if 'say' in r else str(r['seconds']) + ' s, silent'}" + f"  (changes on the screen: {r.get('changes', 'not said')})" for n, r in enumerate([r for r in lines_of(m) if r["shot"] == s], 1)], ""]
         if moment == "plan":
             scene = data(m.path("shots", s, "scene.py")).decode("utf-8", "replace")
             rows = [r for r in load(m.path("shots", s, "facts.json")) if r.get("check") != "plain"]
@@ -1317,7 +1360,7 @@ def of(m, moment):
 
 
 def plan_rows(m):
-    return re.findall(r"^(?:Goal:.*|Viewer:.*|\|\s*\d+\s*\|.*)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
+    return re.findall(r"^(?:Goal:.*|Viewer:.*|Shows:.*|\|\s*\d+\s*\|.*)$", data(m.path("plan.md")).decode("utf-8", "replace"), re.M)
 
 
 def advice_due(m, moment):
@@ -1458,6 +1501,10 @@ def main(argv=None):
             return code
         m = Movie(a.movie)
         m.workers = getattr(a, "workers", None)
+        v, lines = m.state["voice"], m.path("lines.json")
+        if v and os.path.exists(lines) and v["lines"] == sha(data(lines)):  # a voice from before "changes": it stays when they are added
+            with m.change() as state:
+                state["voice"]["lines"] = spoken(m)
         if m.workers is not None and m.workers < 1:
             raise Refused(f"--workers {m.workers} leaves nobody to work", "use --workers 1 or more")
         if a.command == "_work":
